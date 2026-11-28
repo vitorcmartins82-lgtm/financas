@@ -1,0 +1,8 @@
+# Finanças
+
+Sistema pessoal de finanças. Site estático (GitHub Pages) + Supabase (login, banco e comprovantes).
+
+- `index.html`, `app.js`, `app.css`: o app (JS puro, sem build).
+- `config.js`: URL do Supabase e chave publicável (pode ser pública; a segurança vem do login + RLS). Nunca coloque a service_role aqui.
+- `supabase/`: migrações SQL na ordem aplicada.
+- Abra com `?demo` para testar com dados de exemplo salvos só no navegador.
