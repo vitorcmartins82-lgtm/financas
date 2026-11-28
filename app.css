@@ -335,3 +335,15 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 }
 .alert svg { width: 18px; height: 18px; flex: 0 0 18px; opacity: .8; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
+.caixa-seg { margin: 4px 0 12px; }
+.seg button.on.obra { background: rgba(234,179,8,.18); color: #eab308; }
+.hero.obra {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(234,179,8,.55), transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, rgba(249,115,22,.30), transparent 60%),
+    linear-gradient(160deg, #2b2410, #17140a);
+}
+:root[data-theme="light"] .hero.obra { background: radial-gradient(120% 140% at 100% 0%, rgba(250,204,21,.95), transparent 55%), linear-gradient(160deg, #b45309, #78350f); }
+.bar-row.click { cursor: pointer; border-radius: 10px; }
+.bar-row.click:active { background: var(--card-2); }
+.sug { font-size: 13px; color: var(--accent-2); min-height: 18px; margin: 6px 4px 0; }
