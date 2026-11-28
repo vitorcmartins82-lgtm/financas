@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -823,6 +823,7 @@
       id: null, tipo: 'despesa', cents: 0, categoria_id: null, conta_id: contaPadrao, conta_destino_id: null, data: hoje(),
       descricao: '', observacao: '', etiquetas: '', pago: true, comprovante_path: null, file: null, showAll: false, showMore: false, confirmDel: false
     };
+    if (!l) aplicarContaObra();
     openSheet('', body => renderLancSheet(body), () => { F = null; });
     document.addEventListener('keydown', keypadKeys);
   }
@@ -885,6 +886,17 @@
       $$('[data-cat]', body).forEach(b => b.classList.toggle('on', b.dataset.cat === F.categoria_id));
       if (sg) sg.innerHTML = F.sugInfo;
     }
+  }
+
+  // Conta com "obra" no nome (ex.: Cartão Obra) puxa a categoria Caixa da obra
+  const contaDaObra = id => /obra/i.test(contaMap()[id]?.nome || '');
+  function aplicarContaObra() {
+    if (!F || F.tipo === 'transferencia' || F.catManual) return false;
+    const top = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra');
+    if (!top) return false;
+    if (contaDaObra(F.conta_id)) { if (F.categoria_id === top.id) return false; F.categoria_id = top.id; F.catAuto = true; F.sugInfo = '🏗️ Conta da obra · Caixa da obra'; return true; }
+    if (F.catAuto && F.categoria_id === top.id && F.sugInfo && F.sugInfo.startsWith('🏗️')) { F.categoria_id = null; F.catAuto = false; F.sugInfo = ''; return true; }
+    return false;
   }
 
   function syncForm(body) {
@@ -1007,7 +1019,7 @@
       $$('[data-cat]', body).forEach(b => b.classList.toggle('on', b.dataset.cat === F.categoria_id));
       return;
     }
-    if (t.dataset.conta) { F.contaManual = true; F.conta_id = t.dataset.conta; if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null; $$('[data-conta]', body).forEach(b => b.classList.toggle('on', b.dataset.conta === F.conta_id)); return; }
+    if (t.dataset.conta) { F.contaManual = true; F.conta_id = t.dataset.conta; if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null; if (aplicarContaObra()) { syncForm(body); renderLancSheet(body); return; } $$('[data-conta]', body).forEach(b => b.classList.toggle('on', b.dataset.conta === F.conta_id)); return; }
     if (t.dataset.destino) { F.conta_destino_id = t.dataset.destino; $$('[data-destino]', body).forEach(b => b.classList.toggle('on', b.dataset.destino === F.conta_destino_id)); return; }
     syncForm(body);
     if (t.dataset.tipo) { F.tipo = t.dataset.tipo; if (F.categoria_id) { const c = catMap()[F.categoria_id]; const tt = c && topCat(c).tipo; if (F.tipo === 'transferencia' || (F.tipo === 'receita') !== (tt === 'receita')) F.categoria_id = null; } renderLancSheet(body); return; }
