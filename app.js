@@ -369,8 +369,8 @@
       if (itau) {
         const base = [
           ['Platinum', '9927', 'cartao-platinum', 10, 28, 3309.00, '#ea580c'],
-          ['Passaí Gold', '3712', 'cartao-passai', 21, 14, 2846.51, '#b8913f'],
-          ['Mercado Pago', null, 'cartao-mercadopago', 16, 9, null, '#06b6d4'],
+          ['Passaí Gold', '3712', 'cartao-passai', 21, 14, 3081.00, '#b8913f'],
+          ['Mercado Pago', null, 'cartao-mercadopago', 16, 11, 1100.00, '#06b6d4'],
           ['Pierre', '0046', 'cartao-pierre', 16, 11, 1400.00, '#334155']
         ];
         try {
@@ -381,8 +381,11 @@
       }
     }
     // correção: Pierre vence dia 16 e fecha dia 11 (o cadastro inicial tinha 10/3 provisório)
-    const pierre = !api.demo && (S.cartoes || []).find(c => c.etiqueta === 'cartao-pierre' && c.dia_vencimento === 10 && c.dia_fechamento === 3);
-    if (pierre) { try { await api.cartoes.save({ id: pierre.id, dia_vencimento: 16, dia_fechamento: 11 }); S.cartoes = await api.cartoes.list(); } catch (e) {} }
+    // correções do cadastro inicial (só troca se ainda estiver com o valor provisório)
+    const ajustes = [['cartao-pierre', c => c.dia_vencimento === 10 && c.dia_fechamento === 3, { dia_vencimento: 16, dia_fechamento: 11 }],
+      ['cartao-passai', c => Number(c.limite) === 2846.51, { limite: 3081 }],
+      ['cartao-mercadopago', c => c.dia_fechamento === 9 && c.limite == null, { dia_fechamento: 11, limite: 1100 }]];
+    if (!api.demo) { let mudou = false; for (const [tag, cond, patch] of ajustes) { const c = (S.cartoes || []).find(x => x.etiqueta === tag); if (c && cond(c)) { try { await api.cartoes.save({ id: c.id, ...patch }); mudou = true; } catch (e) {} } } if (mudou) S.cartoes = await api.cartoes.list(); }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
