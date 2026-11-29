@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.6.2';
+  const VERSION = '1.7.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -421,7 +421,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao'].includes(v)) S.view = v;
     render();
   }
 
@@ -430,6 +430,7 @@
       await loadAll();
       if (S.buscaRes && S.busca) S.buscaRes = await runSearch(S.busca);
       if (S.view === 'catdet' && S.det) await carregarDetalhe();
+      if (S.prev) S.prev = null;
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
   }
@@ -483,11 +484,12 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao };
     $('#app').innerHTML = (views[S.view] || viewPainel)();
     const navView = ['contas', 'categorias', 'cartoes'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
+    if (S.view === 'previsao' && !S.prev) carregarPrevisao();
   }
 
   function go(view) {
@@ -688,7 +690,7 @@
           <div class="pill"><div class="k"><span style="color:#5ef0a0">${ICON.up}</span>Entradas</div><div class="v num">${fmt(P.entr)}</div>${P.entrPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.entrPrev)} previsto</div>` : ''}</div>
           <div class="pill"><div class="k"><span style="color:#ff9aa5">${ICON.down}</span>Saídas</div><div class="v num">${fmt(P.said)}</div>${P.saidPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.saidPrev)} a pagar</div>` : ''}</div>
         </div>
-        <div class="forecast"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)}</span><b class="num">${fmt(P.previsao)}</b></div>
+        <div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>
         ${heroNota}
       </section>
       <div class="alerts">${alerts.join('')}</div>
@@ -865,6 +867,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
+        ${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}
         ${row('💳', 'Cartões', `${listaCartoes().length} cartõ${listaCartoes().length === 1 ? 'ão' : 'es'} · faturas e limite`, 'data-go="cartoes"')}
         ${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas`, 'data-go="fixas"')}
@@ -1676,6 +1679,95 @@
   }
 
   // =====================================================================
+  // PREVISÃO MÊS A MÊS
+  // =====================================================================
+  const MESES_PREV = 6;
+  async function carregarPrevisao() {
+    const h = hoje(), ate = mesRange(addMeses(mesDe(h), MESES_PREV - 1)).fim;
+    try { S.prev = { pend: await api.lanc.pendentes(ate) }; } catch (e) { S.prev = { pend: [] }; toast('Erro ao carregar: ' + e.message); }
+    if (S.view === 'previsao') render();
+  }
+
+  function calcPrevisao() {
+    const h = hoje(), mes0 = mesDe(h), cm = contaMap(), ids = obraIds(), m = catMap();
+    const meses = Array.from({ length: MESES_PREV }, (_, i) => addMeses(mes0, i));
+    const conta = id => cm[id] && cm[id].ativa && cm[id].incluir_no_total;
+    const doModo = l => noCaixa(l, ids);
+    // itens reais pendentes
+    const itens = [];
+    (S.prev.pend || []).forEach(l => {
+      if (!doModo(l) || isAjuste(l)) return;
+      if (l.tipo === 'transferencia') { const v = (conta(l.conta_destino_id) ? 1 : 0) - (conta(l.conta_id) ? 1 : 0); if (v && S.caixa !== 'obra') itens.push({ ...l, sinal: v, mes: l.data < h ? mes0 : l.data.slice(0, 7) }); return; }
+      if (!conta(l.conta_id)) return;
+      itens.push({ ...l, sinal: l.tipo === 'receita' ? 1 : -1, mes: l.data < h ? mes0 : l.data.slice(0, 7) });
+    });
+    // fixas projetadas nos meses que ainda não foram gerados
+    S.fixas.filter(f => f.ativa).forEach(f => {
+      const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mes0, -1);
+      meses.forEach(mm => {
+        if (mm <= ult || mm < mesDe(f.inicio) || (f.fim && mm > mesDe(f.fim))) return;
+        const l = { id: 'fx:' + f.id + ':' + mm, virtual: true, fixa_id: f.id, tipo: f.tipo, valor: +f.valor, data: diaNoMes(mm, f.dia_vencimento), descricao: f.descricao, conta_id: f.conta_id, categoria_id: f.categoria_id, etiquetas: [], pago: false };
+        if (!doModo(l) || !conta(l.conta_id)) return;
+        itens.push({ ...l, sinal: f.tipo === 'receita' ? 1 : -1, mes: mm });
+      });
+    });
+    const P = calcPainel();
+    let saldo = P.saldoTotal;
+    return meses.map(mm => {
+      const its = itens.filter(x => x.mes === mm).sort((a, b) => a.data.localeCompare(b.data));
+      const ent = its.filter(x => x.sinal > 0).reduce((t, x) => t + +x.valor, 0);
+      const sai = its.filter(x => x.sinal < 0).reduce((t, x) => t + +x.valor, 0);
+      const ini = saldo; saldo = ini + ent - sai;
+      return { mes: mm, ini, ent, sai, fim: saldo, itens: its };
+    });
+  }
+
+  function viewPrevisao() {
+    const titulo = topbar('Previsão', 'Como cada mês começa e termina', '', 'painel');
+    if (!S.prev) return titulo + caixaSeg() + '<div class="loading" style="height:40vh"><div class="spinner"></div></div>';
+    const R = calcPrevisao(), h = hoje(), mes0 = mesDe(h);
+    const sel = R.find(x => x.mes === S.prevMes) || R[0];
+    const max = Math.max(...R.map(x => Math.max(Math.abs(x.fim), x.ent, x.sai)), 1);
+    const linhas = R.map(x => `
+      <button class="prow ${x.mes === sel.mes ? 'on' : ''}" data-action="prev-mes" data-m="${x.mes}">
+        <div class="prow-m">${MESES[+x.mes.slice(5) - 1].slice(0, 3)}<small>${x.mes.slice(2, 4)}</small></div>
+        <div class="prow-b">
+          <div class="prow-l"><span class="pos">+${fmt(x.ent)}</span><span class="neg">−${fmt(x.sai)}</span></div>
+          <div class="bar"><i style="width:${(Math.max(x.fim, 0) / max * 100).toFixed(1)}%;background:${x.fim < 0 ? 'var(--red)' : 'var(--green)'}"></i></div>
+        </div>
+        <div class="prow-v num ${x.fim < 0 ? 'neg' : ''}">${fmt(x.fim)}</div>
+      </button>`).join('');
+    const m = catMap(), cm = contaMap();
+    const lista = cs => cs.length ? `<div class="list">${agruparFaturas(cs.filter(x => !x.virtual)).concat(cs.filter(x => x.virtual)).sort((a, b) => a.data.localeCompare(b.data)).map(x => x.virtual
+      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${x.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(x.categoria_id, m).cor, .16)}">${catVisual(x.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(x.descricao)}</div><div class="meta">${fmtCurto(x.data)} · fixa (prevista) · ${esc(cm[x.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${x.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(x.valor, x.tipo)}</div></div></div>`
+      : itemOuFatura(x, { m, cm, showDate: true })).join('')}</div>` : '<div class="card empty" style="padding:18px">Nada previsto.</div>';
+    const ent = sel.itens.filter(x => x.sinal > 0), sai = sel.itens.filter(x => x.sinal < 0);
+    const atual = sel.mes === mes0;
+    const diasRest = atual ? Number(mesRange(mes0).fim.slice(8)) - Number(h.slice(8)) + 1 : Number(mesRange(sel.mes).fim.slice(8));
+    const margem = atual ? sel.fim : sel.ent - sel.sai;
+    const porDia = margem > 0 ? margem / diasRest : 0;
+    const negFut = R.find(x => x.fim < 0);
+    return `${titulo}${caixaSeg()}
+      <div class="card prev-hero">
+        <div class="k">Margem livre de ${nomeMes(sel.mes)}</div>
+        <div class="v num ${margem < 0 ? 'neg' : ''}">${fmt(margem)}</div>
+        <div class="muted" style="font-size:13.5px">${margem > 0 ? `Dá para gastar cerca de <b>${fmt(porDia)} por dia</b> (${diasRest} dias) além do previsto${atual ? '' : ', sem mexer no saldo que já tem'}.` : atual ? 'Sem margem: o previsto já passa do que você tem.' : 'As saídas previstas do mês passam das entradas.'}</div>
+        <div class="prev-grid">
+          <div><span>${atual ? 'Saldo hoje' : 'Começa com'}</span><b class="num">${fmt(sel.ini)}</b></div>
+          <div><span>Entradas previstas</span><b class="num pos">+${fmt(sel.ent)}</b></div>
+          <div><span>Saídas previstas</span><b class="num neg">−${fmt(sel.sai)}</b></div>
+        </div>
+        <div class="forecast" style="margin-top:10px"><span>Termina ${nomeMes(sel.mes)} com </span><b class="num ${sel.fim < 0 ? 'neg' : ''}">${fmt(sel.fim)}</b></div>
+        ${negFut ? `<div class="neg" style="font-size:12.5px;margin-top:6px">Atenção: ${nomeMes(negFut.mes)} termina negativo (${fmt(negFut.fim)}).</div>` : ''}
+      </div>
+      <div class="section-title">Próximos ${MESES_PREV} meses</div>
+      <div class="card" style="padding:6px 10px">${linhas}</div>
+      <div class="section-title">Entradas de ${nomeMes(sel.mes)} · ${fmt(sel.ent)}</div>${lista(ent)}
+      <div class="section-title">Saídas de ${nomeMes(sel.mes)} · ${fmt(sel.sai)}</div>${lista(sai)}
+      <div class="faint" style="font-size:12px;margin:12px 4px">Conta só o que está lançado como "a pagar/a receber", as faturas dos cartões e as contas fixas dos próximos meses. Gastos do dia a dia não entram: a sobra é o que fica para eles. ${S.caixa === 'pessoal' ? 'Modo Pessoal: a obra fica de fora.' : ''}</div>`;
+  }
+
+  // =====================================================================
   // CARTÕES
   // =====================================================================
   function painelCartoes() {
@@ -1796,7 +1888,7 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || [])].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || []), ...((S.prev && S.prev.pend) || [])].find(l => l.id === id);
   async function editarPorId(id) {
     let l = findLanc(id);
     if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
@@ -1816,6 +1908,7 @@
       case 'expandir': { const k = a.dataset.k; S.expand = S.expand || new Set(); S.expand.has(k) ? S.expand.delete(k) : S.expand.add(k); render(); break; }
       case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
       case 'abrir-det': abrirDetalhe(a.dataset.kind, id); break;
+      case 'prev-mes': S.prevMes = a.dataset.m; render(); break;
       case 'novo-cartao': abrirCartao(null); break;
       case 'editar-cartao': abrirCartao(listaCartoes().find(c => c.etiqueta === a.dataset.tag)); break;
       case 'nova-compra': abrirLancamento(null, { cartao: a.dataset.tag }); break;

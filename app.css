@@ -408,3 +408,23 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .ccard-lim { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; margin-bottom: 6px; }
 .ccard-body .btn { height: 44px; font-size: 14.5px; }
 .toast { pointer-events: none; } .toast.show button { pointer-events: auto; }
+
+/* ---- Previsão ---- */
+.forecast.click { cursor: pointer; }
+.forecast.click u { text-decoration: none; opacity: .75; font-size: 12px; }
+.prev-hero { margin-top: 12px; padding: 18px; }
+.prev-hero .k { color: var(--muted); font-size: 13.5px; }
+.prev-hero .v { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 2px 0 6px; }
+.prev-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.prev-grid > div { background: var(--card-2); border-radius: 12px; padding: 9px 10px; min-width: 0; }
+.prev-grid span { display: block; font-size: 11.5px; color: var(--muted); }
+.prev-grid b { font-size: 13px; display: block; overflow-wrap: anywhere; }
+.prow { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 10px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.prow:last-child { border-bottom: 0; }
+.prow.on { background: var(--card-2); border-radius: 12px; }
+.prow-m { font-weight: 750; text-transform: capitalize; font-size: 15px; line-height: 1.1; }
+.prow-m small { display: block; color: var(--muted); font-weight: 500; font-size: 11px; }
+.prow-l { display: flex; gap: 10px; font-size: 12px; }
+.prow-l .pos { color: var(--green); } .prow-l .neg { color: var(--red); }
+.prow-b .bar { margin-top: 5px; }
+.prow-v { font-weight: 750; font-size: 14.5px; }
