@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -562,7 +562,7 @@
     return `<div class="item" role="button" tabindex="0" data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">
       <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
       <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} compra${g.n > 1 ? 's' : ''}${late ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
-      <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button></div></div>`;
+      <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">Marcar paga</button></div></div>`;
   }
   const itemOuFatura = (x, opts) => x.fatura ? itemFatura(x) : itemLanc(x, opts);
 
@@ -619,10 +619,11 @@
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
     const tags = (l.etiquetas || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
-    const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : '<span class="badge pend">a pagar</span>') : (opts.showPaid ? `<span class="badge ok">${l.tipo === 'receita' ? 'recebido' : 'pago'}</span>` : '');
+    const rec = l.tipo === 'receita';
+    const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
     const right = opts.payBtn && !l.pago
-      ? `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div><button class="pay-btn" data-action="pagar" data-id="${l.id}" style="margin-top:4px">${l.tipo === 'receita' ? 'Recebi' : 'Paguei'}</button></div>`
+      ? `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}<button class="pay-btn" data-action="pagar" data-id="${l.id}">${rec ? 'Marcar recebido' : 'Marcar pago'}</button></div>`
       : `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}</div>`;
     return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}">
       <div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>
@@ -905,7 +906,7 @@
     const linhaFatura = g => `<div class="item" role="button" ${g.pagamento ? `data-action="editar" data-id="${g.id}"` : `data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}"`}>
         <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
         <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">${g.pagamento ? `paga em ${fmtCurto(g.data)} · pelo extrato` : `vence ${fmtCurto(g.data)} · ${g.n} lançamento${g.n > 1 ? 's' : ''}`}</div></div>
-        <div class="right"><div class="amount num">− ${fmt(g.tot)}</div>${g.pend ? (g.data < h ? '<span class="badge late">atrasada</span>' : `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button>`) : '<span class="badge ok">paga</span>'}</div></div>`;
+        <div class="right"><div class="amount num">− ${fmt(g.tot)}</div>${g.pend ? (g.data < h ? '<span class="badge late">atrasada</span>' : `<span class="badge pend">a pagar</span><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">Marcar paga</button>`) : '<span class="badge ok">✓ paga</span>'}</div></div>`;
     // 3) fechamento: gastos por categoria (mês atual e passados)
     let fechamento = '';
     if (mes <= mes0) {
@@ -928,19 +929,31 @@
       if (l.tipo === 'receita') l.pago ? entR += v : entP += v; else l.pago ? saiR += v : saiP += v;
     });
     const ent = entR + entP, sai = saiR + saiP, rest = ent - sai;
-    const saldoMes = `<div class="card mes-saldo">
-        <div class="mes-saldo-h"><span>Saldo do mês</span><span class="badge ${consolidado ? 'ok' : 'pend'}">${consolidado ? 'consolidado' : 'a consolidar'}</span></div>
-        <div class="prev-grid" style="margin-top:8px">
-          <div><span>Entrada</span><b class="num pos">${fmt(ent)}</b>${!consolidado && entP ? `<small>${fmt(entP)} previsto</small>` : ''}</div>
-          <div><span>Saída</span><b class="num neg">${fmt(sai)}</b>${!consolidado && saiP ? `<small>${fmt(saiP)} a pagar</small>` : ''}</div>
-          <div><span>Restante</span><b class="num ${rest < 0 ? 'neg' : ''}">${fmt(rest)}</b></div>
-        </div>
-        <div class="faint" style="font-size:11.5px;margin-top:8px">${consolidado ? 'Só o que foi pago e recebido.' : 'O que já aconteceu mais o previsto (fixas, faturas e parcelas). Gastos do dia a dia ainda vão entrar.'} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
+    const futuro = mes > mes0, nm = nomeMes(mes);
+    const cel = (rot, val, cls, sub) => `<div><span>${rot}</span><b class="num ${cls}">${fmt(val)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    let corpo, nota, selo;
+    if (consolidado) {
+      selo = '<span class="badge ok">consolidado</span>';
+      corpo = cel('Entrou', ent, 'pos') + cel('Saiu', sai, 'neg') + cel(rest < 0 ? 'Faltou' : 'Sobrou', Math.abs(rest), rest < 0 ? 'neg' : '');
+      nota = 'Só o que foi pago e recebido.';
+    } else if (futuro) {
+      selo = '<span class="badge pend">ainda não aconteceu</span>';
+      corpo = cel('Vai entrar', ent, 'prev', 'previsto') + cel('Vai sair', sai, 'prev', 'a pagar') + cel(rest < 0 ? 'Vai faltar' : 'Deve sobrar', Math.abs(rest), rest < 0 ? 'neg' : 'prev', 'previsto');
+      nota = `Nada de ${nm} foi pago nem recebido ainda. São só as fixas, faturas e parcelas previstas; gastos do dia a dia ainda vão entrar.`;
+    } else {
+      selo = '<span class="badge pend">em andamento</span>';
+      corpo = cel('Já entrou', entR, 'pos', entP ? `+ ${fmt(entP)} a receber` : '') + cel('Já saiu', saiR, 'neg', saiP ? `+ ${fmt(saiP)} a pagar` : '') + cel(rest < 0 ? 'Vai faltar' : 'Deve sobrar', Math.abs(rest), rest < 0 ? 'neg' : 'prev', 'com o previsto');
+      nota = 'Os números grandes são o que já aconteceu. "A receber" e "a pagar" ainda não aconteceram.';
+    }
+    const saldoMes = `<div class="card mes-saldo ${futuro ? 'fut' : ''}">
+        <div class="mes-saldo-h"><span>${futuro ? 'Previsão do mês' : 'Saldo do mês'}</span>${selo}</div>
+        <div class="prev-grid" style="margin-top:8px">${corpo}</div>
+        <div class="faint" style="font-size:11.5px;margin-top:8px">${nota} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
       </div>`;
     return `${top}${caixaSeg()}${nav}${saldoMes}
-      <div class="summary">
-        <div class="s"><div class="k">Fixas + cartões</div><div class="v num neg">${fmt(totSai)}</div><div class="k">${totSai - pagoSai > 0.004 ? `${fmt(totSai - pagoSai)} a pagar` : 'tudo pago'}</div></div>
-        <div class="s"><div class="k">Entradas fixas</div><div class="v num pos">${fmt(totEnt)}</div><div class="k">${totEnt - recebido > 0.004 ? `${fmt(totEnt - recebido)} a receber` : totEnt ? 'tudo recebido' : ''}</div></div>
+      <div class="summary ${futuro ? 'fut' : ''}">
+        <div class="s"><div class="k">Fixas + cartões${futuro ? ' (previsto)' : ''}</div><div class="v num neg">${fmt(totSai)}</div><div class="k">${totSai - pagoSai > 0.004 ? `${fmt(totSai - pagoSai)} a pagar` : 'tudo pago'}</div></div>
+        <div class="s"><div class="k">Entradas fixas${futuro ? ' (previstas)' : ''}</div><div class="v num pos">${fmt(totEnt)}</div><div class="k">${totEnt - recebido > 0.004 ? `${fmt(totEnt - recebido)} a receber` : totEnt ? 'tudo recebido' : ''}</div></div>
       </div>
       <div class="section-title">Contas fixas</div>
       ${fixasMes.length ? `<div class="list">${fixasMes.map(linhaFixa).join('')}</div>` : '<div class="card empty" style="padding:18px">Nenhuma conta fixa neste mês.</div>'}
@@ -1310,7 +1323,7 @@
       case 'cats-less': F.showAll = false; renderLancSheet(body); break;
       case 'more': F.showMore = true; renderLancSheet(body); break;
       case 'pago':
-        if (!F.pago && F.data > hoje() && ehCompraCartao(F.etiquetas)) { toast('Compra de cartão: ela fica paga quando você toca em "Paguei esta fatura".'); break; }
+        if (!F.pago && F.data > hoje() && ehCompraCartao(F.etiquetas)) { toast('Compra de cartão: ela fica paga quando você toca em "Marcar fatura como paga".'); break; }
         F.pago = !F.pago; renderLancSheet(body); break;
       case 'salvar': salvarLanc(body); break;
       case 'apagar':
@@ -1383,7 +1396,7 @@
     openSheet(`<h2><span>💳 Fatura ${esc(nomeCartao(tag))}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:14px;margin-bottom:10px">Vence ${fmtCurto(data)} · ${itens.length} compra${itens.length > 1 ? 's' : ''} · <b class="num" style="color:var(--text)">${fmt(tot)}</b>. Toque numa compra para editar.</div>
       <div class="list">${itens.map(l => itemLanc(l, { m, cm })).join('')}</div>
-      ${pend ? `<button class="btn" data-act="pagar" style="margin-top:14px">Paguei esta fatura</button>` : '<div class="badge ok" style="display:inline-block;margin-top:12px">Fatura paga</div>'}`, body => {
+      ${pend ? `<button class="btn" data-act="pagar" style="margin-top:14px">Marcar fatura como paga</button>` : '<div class="badge ok" style="display:inline-block;margin-top:12px">Fatura paga</div>'}`, body => {
       body.onclick = ev => {
         const it = ev.target.closest('[data-action="editar"]');
         if (it) { ev.stopPropagation(); const id = it.dataset.id; closeSheet(true); editarPorId(id); return; }
@@ -1917,7 +1930,7 @@
         <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
           <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
           <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `${f.fechada ? 'fechada' : 'aberta'} · vence ${fmtCurto(f.data)} · ${f.n} compra${f.n > 1 ? 's' : ''}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
-          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}" style="margin-top:4px">Paguei</button>` : ''}</div>
+          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">Marcar paga</button>` : ''}</div>
         </div>`; }).join('')}</div>`;
   }
 
@@ -1955,7 +1968,7 @@
     }).join('');
     return `${topbar('Cartões', 'Faturas, vencimento e limite', S.semTabelaCartoes && !api.demo ? '' : add, 'mais')}${aviso}
       ${tiles || `<div class="card empty"><div class="e">💳</div>Nenhum cartão ainda.</div>`}
-      <div class="faint" style="font-size:12px;margin:12px 4px">Cada compra entra como "a pagar" na conta que paga a fatura, com a data do vencimento. Ao pagar, toque em "Ver compras" → "Paguei esta fatura".</div>`;
+      <div class="faint" style="font-size:12px;margin:12px 4px">Cada compra entra como "a pagar" na conta que paga a fatura, com a data do vencimento. Ao pagar, toque em "Ver compras" → "Marcar fatura como paga".</div>`;
   }
 
   function abrirCartao(c) {
