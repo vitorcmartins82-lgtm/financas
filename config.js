@@ -3,5 +3,6 @@
 // dados é o login + as regras de RLS do banco. NUNCA coloque a service_role aqui.
 window.FIN_CONFIG = {
   SUPABASE_URL: 'https://oxdbxmqgcsjgietithoa.supabase.co',
-  SUPABASE_KEY: 'sb_publishable_i7kDeNNomei0dZK35htOVA_44JWBhTs'
+  SUPABASE_KEY: 'sb_publishable_i7kDeNNomei0dZK35htOVA_44JWBhTs',
+  NOME: 'Vitor' // nome na saudação do painel
 };

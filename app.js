@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.7.3';
+  const VERSION = '1.7.4';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -398,7 +398,7 @@
     if (store.get('fin_sem_limpeza', false)) return false;
     const h = hoje();
     const dataCompra = x => { if (!tagCartao(x)) return x.data; const m1 = /^cartao-[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})/.exec(x.hash_importacao || ''); if (m1) return m1[1]; const m2 = /Compra em (\d{2})\/(\d{2})\/(\d{4})/.exec(x.observacao || ''); return m2 ? `${m2[3]}-${m2[2]}-${m2[1]}` : x.data; };
-    const cands = S.pend.filter(l => l.fixa_id && !l.pago && l.data <= addDays(h, 5));
+    const cands = S.pend.filter(l => l.fixa_id && !l.pago && !tagCartao(l) && l.data <= addDays(h, 5));
     if (!cands.length) return false;
     const ini = cands.reduce((a, l) => l.data < a ? l.data : a, h), fim = cands.reduce((a, l) => l.data > a ? l.data : a, ini);
     let pool;
@@ -711,7 +711,8 @@
     const heroLabel = P.modo === 'obra' ? '🏗️ Caixa da obra' : P.modo === 'pessoal' ? '👤 Seu saldo pessoal' : 'Saldo em contas';
     const heroNota = P.modo === 'tudo' && P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Desse total, da obra</span><b class="num">${fmt(P.sObra)}</b></div>` : (P.modo === 'pessoal' ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Contas ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}</span></div>` : '');
 
-    return `${topbar(`${saud} 👋`, mes.charAt(0).toUpperCase() + mes.slice(1), `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
+    const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
+    return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, mes.charAt(0).toUpperCase() + mes.slice(1), `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
       ${caixaSeg()}
       <section class="hero ${P.modo === 'obra' ? 'obra' : ''}">
         <div class="label">${heroLabel}</div>
@@ -872,10 +873,11 @@
       if (l.pago) return `<span class="badge ok">${f.tipo === 'receita' ? 'recebida' : 'paga'}</span>`;
       return l.data < h ? '<span class="badge late">atrasada</span>' : '<span class="badge pend">pendente</span>';
     };
-    const item = f => { const v = catVisual(f.categoria_id, m); return `
+    const parcelas = f => (S.cartAbertos || []).filter(l => l.fixa_id === f.id && !l.pago).length;
+    const item = f => { const v = catVisual(f.categoria_id, m); const np = parcelas(f); return `
       <div class="item" role="button" data-action="editar-fixa" data-id="${f.id}" style="${f.ativa ? '' : 'opacity:.5'}">
         <div class="avatar" style="background:${hexA(v.cor, .16)}">${v.icone}</div>
-        <div class="main"><div class="title">${esc(f.descricao)}</div><div class="meta">Dia ${pad(f.dia_vencimento)} · ${esc(cm[f.conta_id]?.nome || '?')}${f.debito_auto ? ' · débito automático' : ''}${f.fim ? ' · até ' + fmtCurto(f.fim) + '/' + f.fim.slice(2, 4) : ''}</div></div>
+        <div class="main"><div class="title">${esc(f.descricao)}</div><div class="meta">Dia ${pad(f.dia_vencimento)} · ${np ? `💳 faltam ${np} parcela${np > 1 ? 's' : ''} · ` : ''}${esc(cm[f.conta_id]?.nome || '?')}${f.debito_auto ? ' · débito automático' : ''}${f.fim ? ' · até ' + fmtCurto(f.fim) + '/' + f.fim.slice(2, 4) : ''}</div></div>
         <div class="right"><div class="amount num ${f.tipo === 'receita' ? 'pos' : ''}">${fmt(f.valor)}</div>${f.ativa ? statusMes(f) : '<span class="badge" style="background:var(--card-2);color:var(--faint)">pausada</span>'}</div>
       </div>`; };
     return `${topbar('Contas fixas', 'Geradas sozinhas todo mês', `<button class="icon-btn" data-action="nova-fixa" aria-label="Nova fixa">${ICON.plus}</button>`)}
@@ -885,7 +887,18 @@
       </div>
       <div class="section-title">Ativas · status de ${MESES[new Date().getMonth()]}</div>
       ${ativas.length ? `<div class="list">${ativas.map(item).join('')}</div>` : `<div class="card empty"><div class="e">🔁</div>Nenhuma conta fixa. Toque no <b>+</b> acima.</div>`}
+      ${cartoesFixas()}
       ${inativas.length ? `<div class="section-title">Pausadas</div><div class="list">${inativas.map(item).join('')}</div>` : ''}`;
+  }
+  function cartoesFixas() {
+    const cs = listaCartoes(); if (!cs.length) return '';
+    return `<div class="section-title">Faturas dos cartões <button data-go="cartoes">Ver cartões</button></div>
+      <div class="list">${cs.map(c => { const R = resumoCartao(c), f = R.atual; return `
+        <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
+          <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
+          <div class="main"><div class="title">Fatura ${esc(c.nome)}</div><div class="meta">Dia ${pad(c.dia_vencimento)} · ${f ? `próxima ${fmtCurto(f.data)} · ${f.n} lanç.` : 'sem fatura em aberto'}${R.faturas.length > 1 ? ` · +${R.faturas.length - 1} fatura${R.faturas.length > 2 ? 's' : ''} futura${R.faturas.length > 2 ? 's' : ''}` : ''}</div></div>
+          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<span class="badge ${f.atrasada ? 'late' : 'pend'}">${f.atrasada ? 'atrasada' : f.fechada ? 'fechada' : 'aberta'}</span>` : ''}</div>
+        </div>`; }).join('')}</div>`;
   }
 
   // =====================================================================
