@@ -467,3 +467,19 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .fe-abre { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .fe-abre span { color: var(--muted); }
 .fe-abre small { display: block; font-size: 11.5px; color: var(--faint); }
+.perdas { padding: 4px 14px; }
+.perda { padding: 10px 0; border-top: 1px solid var(--line); }
+.perda:first-child { border-top: 0; }
+.perda-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-weight: 650; font-size: 14.5px; }
+.perda-h b { white-space: nowrap; }
+.perda-d { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.aviso-r { margin-top: 10px; }
+.av-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+.av-form select { height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); padding: 0 10px; font: inherit; font-size: 14px; }
+.av-form .input { margin-top: 8px; }
+.input.frase { margin: 10px 0 2px; border-style: dashed; font-size: 14.5px; }
+.rat-bts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 5px; }
+.rat-bts .pay-btn { margin: 0; display: inline-flex; align-items: center; text-decoration: none; }
+.pay-btn.wa { color: #25d366; border-color: rgba(37,211,102,.45); }
+.rat-ed { display: grid; grid-template-columns: minmax(0, 1.3fr) 76px minmax(0, 1.2fr) 30px; gap: 6px; margin-top: 6px; align-items: center; }
+.rat-ed .input { height: 40px; padding: 0 8px; font-size: 14px; min-width: 0; }
