@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.9.0';
+  const VERSION = '1.9.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -398,8 +398,11 @@
     if (store.get('fin_sem_limpeza', false)) return false;
     const h = hoje();
     const dataCompra = x => { if (!tagCartao(x)) return x.data; const m1 = /^cartao-[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})/.exec(x.hash_importacao || ''); if (m1) return m1[1]; const m2 = /Compra em (\d{2})\/(\d{2})\/(\d{4})/.exec(x.observacao || ''); return m2 ? `${m2[3]}-${m2[2]}-${m2[1]}` : x.data; };
-    const cands = S.pend.filter(l => l.fixa_id && !l.pago && !tagCartao(l) && l.data <= addDays(h, 5));
-    if (!cands.length) return false;
+    // marcados para apagar (observação começa com "DUPLICADO:"), só se ainda não pagos
+    const marcados = [...new Map([...S.pend, ...S.atual].filter(l => !l.pago && /^DUPLICADO:/i.test(l.observacao || '')).map(l => [l.id, l])).values()];
+    const cands = S.pend.filter(l => l.fixa_id && !l.pago && !tagCartao(l) && l.data <= addDays(h, 5) && !marcados.includes(l));
+    if (!cands.length && !marcados.length) return false;
+    if (!cands.length) return apagarComDesfazer(marcados);
     const ini = cands.reduce((a, l) => l.data < a ? l.data : a, h), fim = cands.reduce((a, l) => l.data > a ? l.data : a, ini);
     let pool;
     try { pool = await api.lanc.range(addDays(ini, -12), addDays(fim, 12)); } catch (e) { return false; }
@@ -410,10 +413,14 @@
         && (x.pago || tagCartao(x)) && Math.abs((new Date(dataCompra(x)) - new Date(f.data)) / 864e5) <= 12);
       if (par) { usados.add(par.id); apagar.push(f); }
     });
+    return apagarComDesfazer(apagar.concat(marcados));
+  }
+
+  async function apagarComDesfazer(apagar) {
     if (!apagar.length) return false;
     try {
       for (const f of apagar) await api.lanc.remove(f.id);
-      setTimeout(() => toast(`Tirei ${apagar.length} conta${apagar.length > 1 ? 's' : ''} fixa${apagar.length > 1 ? 's' : ''} repetida${apagar.length > 1 ? 's' : ''} (já paga${apagar.length > 1 ? 's' : ''}): ${apagar.map(f => f.descricao).join(', ')}`, 'Desfazer', async () => {
+      setTimeout(() => toast(`Tirei ${apagar.length > 1 ? apagar.length + ' lançamentos repetidos' : '1 lançamento repetido'}: ${apagar.map(f => `${f.descricao} ${fmt(f.valor)}`).join(', ')}`, 'Desfazer', async () => {
         for (const f of apagar) { const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined }); }
         store.set('fin_sem_limpeza', true); await refresh();
       }), 600);
