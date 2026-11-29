@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -144,6 +144,10 @@
         };
       })(),
       async saldos() { const r = await q(sb.from('saldos').select('*')); return Object.fromEntries(r.map(x => [x.conta_id, Number(x.saldo)])); },
+      meta: {
+        async get(k) { const { data } = await sb.auth.getUser(); return (data.user && data.user.user_metadata && data.user.user_metadata[k]) ?? null; },
+        set: (k, v) => q(sb.auth.updateUser({ data: { [k]: v } }))
+      },
       lanc: {
         range: (ini, fim) => q(sb.from('lancamentos').select('*').gte('data', ini).lte('data', fim).order('data', { ascending: false }).order('criado_em', { ascending: false })),
         pendentes: ate => q(sb.from('lancamentos').select('*').eq('pago', false).lte('data', ate).order('data')),
@@ -287,6 +291,7 @@
       cats: crud('cats', byOrd),
       fixas: crud('fixas', (a, b) => a.dia_vencimento - b.dia_vencimento),
       cartoes: crud('cartoes', byOrd),
+      meta: { async get(k) { return clone((db.meta || {})[k] ?? null); }, async set(k, v) { db.meta = db.meta || {}; db.meta[k] = clone(v); save(); } },
       async saldos() {
         const r = {};
         db.contas.forEach(c => {
@@ -396,6 +401,7 @@
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     if (!S._limpando) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
+    try { S.fechamentos = (await api.meta.get('fechamentos')) || {}; } catch (e) { S.fechamentos = S.fechamentos || {}; }
     // obra paga com dinheiro pessoal (desde o corte): sai do caixa da obra e vai para o pessoal
     S.obraPes = { rec: 0, desp: 0 };
     try {
@@ -472,7 +478,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar'].includes(v)) S.view = v;
     render();
   }
 
@@ -483,6 +489,7 @@
       if (S.view === 'catdet' && S.det) await carregarDetalhe();
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
+      if (S.fech) S.fech.calc = null;
       S.fxCache = {};
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -537,12 +544,13 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar };
     $('#app').innerHTML = (views[S.view] || viewPainel)();
-    const navView = ['contas', 'categorias', 'cartoes'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = ['contas', 'categorias', 'cartoes', 'fechar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
+    if (S.view === 'fechar') mountFechar();
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
   }
 
@@ -775,6 +783,7 @@
     if (P.vence2.length) alerts.push(`<button class="alert amber" data-action="ver-pendentes"><span class="ico">📅</span><span class="t"><b>${P.vence2.length}</b> vence${P.vence2.length > 1 ? 'm' : ''} hoje ou amanhã · ${fmt(P.vence2.reduce((s, l) => s + +l.valor, 0))}</span>${ICON.next}</button>`);
     if (P.modo === 'pessoal' && P.saldoTotal < 0) alerts.push(`<button class="alert red" data-action="caixa" data-c="obra"><span class="ico">🏗️</span><span class="t">Seu pessoal está <b>negativo em ${fmt(Math.abs(P.saldoTotal))}</b>: pelo lançado, a obra deveria ter ${fmt(P.sObra)} e suas contas têm ${fmt(P.saldoContas)}. Falta lançar gastos da obra ou dinheiro dela foi usado no pessoal.</span>${ICON.next}</button>`);
     if (P.modo !== 'obra' && P.previsao < 0) alerts.push(`<div class="alert amber"><span class="ico">📉</span><span class="t">A previsão para o fim do mês fica <b>negativa</b> (${fmt(P.previsao)}).</span></div>`);
+    { const mf = mesParaFechar(); if (mf && !(S.fechamentos || {})[mf]) alerts.push(`<button class="alert blue" data-go="fechar"><span class="ico">🧾</span><span class="t"><b>Fechar ${nomeMes(mf)}</b>: confira o saldo real de cada conta</span>${ICON.next}</button>`); }
     if (P.classificar.length) alerts.push(`<button class="alert blue" data-action="ver-classificar"><span class="ico">🏷️</span><span class="t"><b>${P.classificar.length}</b> lançamento${P.classificar.length > 1 ? 's' : ''} a classificar este mês</span>${ICON.next}</button>`);
     if (!alerts.length) alerts.push(`<div class="alert blue"><span class="ico">✅</span><span class="t">Nada atrasado. Tudo em dia.</span></div>`);
 
@@ -1089,7 +1098,13 @@
       corpo = cel('Já entrou', entR, 'pos', entP ? `+ ${fmt(entP)} a receber` : '') + cel('Já saiu', saiR, 'neg', saiP ? `+ ${fmt(saiP)} a pagar` : '') + cel(rest < 0 ? 'Vai faltar' : 'Deve sobrar', Math.abs(rest), rest < 0 ? 'neg' : 'prev', 'com o previsto');
       nota = 'Os números grandes são o que já aconteceu. "A receber" e "a pagar" ainda não aconteceram.';
     }
-    const saldoMes = `<div class="card mes-saldo ${futuro ? 'fut' : ''}">
+    const fAnt = (S.fechamentos || {})[addMeses(mes, -1)];
+    let abertura = '';
+    if (fAnt) {
+      const abre = Object.entries(fAnt.contas || {}).filter(([id]) => S.caixa === 'tudo' || (S.caixa === 'obra' ? contaObra(id) : !contaObra(id))).reduce((t, [, c]) => t + c.real, 0);
+      abertura = `<div class="fe-abre"><span>Abriu o mês com <small>fechamento de ${nomeMes(addMeses(mes, -1))}</small></span><b class="num">${fmt(abre)}</b></div>`;
+    }
+    const saldoMes = `<div class="card mes-saldo ${futuro ? 'fut' : ''}">${abertura}
         <div class="mes-saldo-h"><span>${futuro ? 'Previsão do mês' : 'Saldo do mês'}</span>${selo}</div>
         <div class="prev-grid" style="margin-top:8px">${corpo}</div>
         <div class="faint" style="font-size:11.5px;margin-top:8px">${nota} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
@@ -1157,6 +1172,7 @@
       <div class="list" style="margin-top:6px">
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
         ${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}
+        ${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}
         ${row('💳', 'Cartões', `${listaCartoes().length} cartõ${listaCartoes().length === 1 ? 'ão' : 'es'} · faturas e limite`, 'data-go="cartoes"')}
         ${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas`, 'data-go="fixas"')}
@@ -1975,6 +1991,125 @@
   }
 
   // =====================================================================
+  // FECHAR MÊS: saldo real x calculado por conta, no último dia do mês
+  // =====================================================================
+  function mesParaFechar() {
+    const h = hoje(), dia = Number(h.slice(8)), fimMes = Number(mesRange(mesDe(h)).fim.slice(8));
+    if (dia >= fimMes - 1) return mesDe(h);
+    if (dia <= 10) return addMeses(mesDe(h), -1);
+    return null;
+  }
+
+  async function carregarFechar() {
+    const F = S.fech, data = mesRange(F.mes).fim, key = F.mes;
+    F.calc = 'carregando';
+    try {
+      const depois = (await api.lanc.range(addDays(data, 1), '2100-12-31')).filter(l => l.pago);
+      const calc = {};
+      S.contas.filter(c => c.ativa).forEach(c => {
+        let v = S.saldos[c.id] || 0;
+        depois.forEach(l => {
+          if (l.data < (c.data_saldo_inicial || '0000')) return;
+          if (l.conta_id === c.id) v -= l.tipo === 'receita' ? +l.valor : -l.valor;
+          else if (l.conta_destino_id === c.id && l.tipo === 'transferencia') v -= +l.valor;
+        });
+        calc[c.id] = Math.round(v * 100) / 100;
+      });
+      if (S.fech && S.fech.mes === key) { S.fech.calc = calc; S.fech.real = S.fech.real || {}; }
+    } catch (e) { if (S.fech) S.fech.calc = {}; toast('Erro ao calcular: ' + e.message); }
+    if (S.view === 'fechar') render();
+  }
+
+  function viewFechar() {
+    const h = hoje();
+    if (!S.fech) S.fech = { mes: mesParaFechar() || mesDe(h), calc: null, ajuste: true };
+    const F = S.fech, data = mesRange(F.mes).fim, feito = (S.fechamentos || {})[F.mes];
+    const titulo = topbar('Fechar mês', 'Saldo real de cada conta no último dia', '', 'mais');
+    const nav = `<div class="monthnav card" style="padding:8px">
+        <button class="icon-btn" data-action="fe-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(F.mes).replace(/^./, c => c.toUpperCase())}</div>
+        <button class="icon-btn" data-action="fe-mes" data-n="1" aria-label="Próximo mês" style="border:0;background:var(--card-2)" ${F.mes >= mesDe(h) ? 'disabled' : ''}>${ICON.next}</button></div>`;
+    const hist = Object.keys(S.fechamentos || {}).sort().reverse().map(k => {
+      const f = S.fechamentos[k], dif = Object.values(f.contas || {}).reduce((t, c) => t + (c.real - c.calc), 0);
+      return `<div class="item" role="button" data-action="fe-ver" data-m="${k}"><div class="avatar" style="background:var(--card-2)">🧾</div><div class="main"><div class="title">${nomeMes(k).replace(/^./, c => c.toUpperCase())}</div><div class="meta">fechado em ${fmtCurto(f.em.slice(0, 10))} · saldo final ${fmt(Object.values(f.contas || {}).reduce((t, c) => t + c.real, 0))}</div></div><div class="right"><div class="amount num ${Math.abs(dif) < 0.005 ? '' : 'neg'}">${Math.abs(dif) < 0.005 ? 'bateu' : (dif > 0 ? '+' : '−') + ' ' + fmt(Math.abs(dif))}</div></div></div>`;
+    }).join('');
+    const histHtml = hist ? `<div class="section-title">Meses fechados</div><div class="list">${hist}</div>` : '';
+    if (F.mes === mesDe(h) && Number(h.slice(8)) < Number(data.slice(8)) - 1)
+      return `${titulo}${nav}<div class="card empty" style="padding:20px;margin-top:12px">${nomeMes(F.mes)} ainda não terminou. Dá para fechar a partir de ${fmtCurto(addDays(data, -1))}.</div>${histHtml}`;
+    if (!F.calc || F.calc === 'carregando') return `${titulo}${nav}<div class="loading" style="height:30vh"><div class="spinner"></div></div>`;
+    const contas = S.contas.filter(c => c.ativa);
+    const linhas = contas.map(c => {
+      const calc = F.calc[c.id] || 0, salvo = feito && feito.contas && feito.contas[c.id];
+      const real = F.real[c.id] != null ? F.real[c.id] : (salvo ? salvo.real : calc);
+      const dif = Math.round((real - calc) * 100) / 100;
+      return `<div class="fe-row" data-conta="${c.id}">
+        <div class="fe-n"><span>${esc(c.icone || '')} ${esc(c.nome)}</span><small>pelo app: ${fmt(calc)}</small></div>
+        <input class="fe-in num" inputmode="decimal" data-conta="${c.id}" data-calc="${calc}" value="${String(real.toFixed(2)).replace('.', ',')}" aria-label="Saldo real ${esc(c.nome)}">
+        <div class="fe-d num ${Math.abs(dif) < 0.005 ? 'ok' : 'neg'}" data-dif="${c.id}">${Math.abs(dif) < 0.005 ? '✓ bateu' : (dif > 0 ? '+ ' : '− ') + fmt(Math.abs(dif))}</div>
+      </div>`;
+    }).join('');
+    return `${titulo}${nav}
+      <div class="card" style="margin-top:12px">
+        <div class="muted" style="font-size:13px;margin-bottom:8px">Digite o saldo que o banco mostra em <b>${fmtCurto(data)}</b>. A diferença é o que falta lançar (ou foi lançado a mais).${feito ? ` <b>Já fechado em ${fmtCurto(feito.em.slice(0, 10))}</b>; dá para refazer.` : ''}</div>
+        ${linhas}
+        <div class="fe-tot"><span>Diferença total</span><b class="num" id="fe-tot">—</b></div>
+        <label class="fe-chk"><input type="checkbox" id="fe-ajuste" ${F.ajuste ? 'checked' : ''}> Lançar a diferença como ajuste "a identificar" em ${fmtCurto(data)}, para ${nomeMes(addMeses(F.mes, 1))} começar com o saldo certo. Quando achar o que faltou, apague o ajuste e lance o certo.</label>
+        <button class="btn" data-action="fe-salvar" style="margin-top:12px">Fechar ${nomeMes(F.mes)}</button>
+      </div>
+      ${histHtml}`;
+  }
+
+  function mountFechar() {
+    const F = S.fech;
+    if (F && !F.calc && !(F.mes === mesDe(hoje()) && Number(hoje().slice(8)) < Number(mesRange(F.mes).fim.slice(8)) - 1)) { carregarFechar(); return; }
+    const atualiza = () => {
+      let tot = 0;
+      $$('.fe-in').forEach(inp => {
+        const v = parseMoney(inp.value), calc = +inp.dataset.calc, id = inp.dataset.conta;
+        if (!isNaN(v)) F.real[id] = v;
+        const dif = isNaN(v) ? 0 : Math.round((v - calc) * 100) / 100; tot += dif;
+        const el = $(`[data-dif="${id}"]`);
+        if (el) { el.className = 'fe-d num ' + (Math.abs(dif) < 0.005 ? 'ok' : 'neg'); el.textContent = isNaN(v) ? '?' : Math.abs(dif) < 0.005 ? '✓ bateu' : (dif > 0 ? '+ ' : '− ') + fmt(Math.abs(dif)); }
+      });
+      const t = $('#fe-tot'); if (t) t.textContent = Math.abs(tot) < 0.005 ? 'tudo bateu' : (tot > 0 ? '+ ' : '− ') + fmt(Math.abs(tot));
+    };
+    $$('.fe-in').forEach(inp => { inp.addEventListener('input', atualiza); inp.addEventListener('focus', () => inp.select()); });
+    const chk = $('#fe-ajuste'); if (chk) chk.addEventListener('change', () => { F.ajuste = chk.checked; });
+    atualiza();
+  }
+
+  async function salvarFechamento() {
+    const F = S.fech, data = mesRange(F.mes).fim, m = catMap();
+    const contas = S.contas.filter(c => c.ativa), reg = {};
+    for (const c of contas) {
+      const calc = F.calc[c.id] || 0, real = F.real[c.id] != null ? F.real[c.id] : calc;
+      if (isNaN(real)) { toast(`Confira o valor de ${c.nome}`); return; }
+      reg[c.id] = { nome: c.nome, calc, real: Math.round(real * 100) / 100 };
+    }
+    const catAcerto = S.cats.find(c => c.nome === 'Acerto de saldo'), topObra = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra');
+    try {
+      if (F.ajuste) {
+        for (const c of contas) {
+          const dif = Math.round((reg[c.id].real - reg[c.id].calc) * 100) / 100;
+          if (Math.abs(dif) < 0.01) continue;
+          await api.lanc.save({ tipo: dif > 0 ? 'receita' : 'despesa', valor: Math.abs(dif), data, pago: true, conta_id: c.id, conta_destino_id: null,
+            categoria_id: contaObra(c.id) && topObra ? topObra.id : (catAcerto ? catAcerto.id : null),
+            descricao: `Ajuste do fechamento de ${nomeMes(F.mes)} (a identificar)`,
+            observacao: `Pelo app ${fmt(reg[c.id].calc)}, no banco ${fmt(reg[c.id].real)}. Quando achar o que faltou, apague este ajuste e lance o certo.`,
+            etiquetas: ['acerto', 'a-identificar', `fechamento-${F.mes}`], origem: 'manual' });
+        }
+      }
+      const todos = { ...(S.fechamentos || {}), [F.mes]: { data, em: new Date().toISOString(), contas: reg, ajuste: !!F.ajuste } };
+      await api.meta.set('fechamentos', todos);
+      S.fechamentos = todos;
+      const dif = Object.values(reg).reduce((t, c) => t + (c.real - c.calc), 0);
+      toast(Math.abs(dif) < 0.005 ? `${nomeMes(F.mes)} fechado: tudo bateu ✓` : `${nomeMes(F.mes)} fechado. Diferença de ${fmt(Math.abs(dif))}${F.ajuste ? ' lançada como ajuste a identificar' : ''}.`);
+      S.fech.calc = null; S.fech.real = {};
+      await refresh();
+    } catch (e) { toast('Erro ao fechar: ' + (e.message || e)); }
+  }
+
+  // =====================================================================
   // PREVISÃO MÊS A MÊS
   // =====================================================================
   const MESES_PREV = 6;
@@ -2206,6 +2341,9 @@
       case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
       case 'abrir-det': abrirDetalhe(a.dataset.kind, id); break;
       case 'prev-mes': S.prevMes = a.dataset.m; render(); break;
+      case 'fe-mes': { const nm = addMeses(S.fech.mes, +a.dataset.n); if (nm > mesDe(hoje())) break; S.fech = { mes: nm, calc: null, ajuste: S.fech.ajuste }; render(); break; }
+      case 'fe-ver': S.fech = { mes: a.dataset.m, calc: null, ajuste: S.fech ? S.fech.ajuste : true }; render(); window.scrollTo(0, 0); break;
+      case 'fe-salvar': a.disabled = true; await salvarFechamento(); break;
       case 'fx-mes': S.fxMes = addMeses(S.fxMes || mesDe(hoje()), +a.dataset.n); render(); window.scrollTo(0, 0); break;
       case 'fx-cadastro': S.fxCadastro = !S.fxCadastro; render(); break;
       case 'fx-porcat': { const mm = S.fxMes || mesDe(hoje()); S.mes = mm; S.lancMes = mm === mesDe(hoje()) ? S.atual : (S.fxCache && S.fxCache[mm]) || []; S.filtroCat = null; go('porcat'); break; }

@@ -454,3 +454,16 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .pos-alerta { margin-top: 8px; padding: 9px 11px; border-radius: 12px; background: var(--amber-soft); color: var(--text); font-size: 13px; line-height: 1.4; }
 .pos-alerta.neg { background: var(--red-soft); }
 .pos-alerta.ok { background: var(--card-2); color: var(--muted); }
+.fe-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px; grid-template-areas: "n in" "d d"; gap: 4px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.fe-n { grid-area: n; min-width: 0; }
+.fe-n span { display: block; font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-n small { color: var(--muted); font-size: 12px; }
+.fe-in { grid-area: in; height: 40px; border-radius: 11px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); padding: 0 10px; font: inherit; font-size: 15px; text-align: right; width: 100%; }
+.fe-d { grid-area: d; font-size: 12.5px; text-align: right; font-weight: 600; }
+.fe-d.ok { color: var(--green); }
+.fe-tot { display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1px solid var(--line); font-weight: 700; }
+.fe-chk { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+.fe-chk input { margin-top: 2px; width: 18px; height: 18px; flex: none; }
+.fe-abre { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.fe-abre span { color: var(--muted); }
+.fe-abre small { display: block; font-size: 11.5px; color: var(--faint); }
