@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -454,6 +454,7 @@
     </header>${api.demo ? '<div class="demo-banner">Modo demonstração: dados de exemplo, salvos só neste navegador.</div>' : ''}`;
 
   // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
+  const ehCompraCartao = et => (Array.isArray(et) ? et : String(et || '').split(',')).some(t => /^#?cartao-/.test(t.trim()));
   const tagCartao = l => (l.etiquetas || []).find(t => /^cartao-/.test(t));
   const NOMES_CARTAO = { passai: 'Passaí', platinum: 'Platinum', mercadopago: 'Mercado Pago', 'mercado-pago': 'Mercado Pago', obra: 'Obra' };
   const nomeCartao = tag => { const k = tag.replace(/^cartao-/, ''); if (NOMES_CARTAO[k]) return NOMES_CARTAO[k]; const n = k.replace(/-/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); };
@@ -1074,7 +1075,9 @@
       case 'cats-all': F.showAll = true; renderLancSheet(body); break;
       case 'cats-less': F.showAll = false; renderLancSheet(body); break;
       case 'more': F.showMore = true; renderLancSheet(body); break;
-      case 'pago': F.pago = !F.pago; renderLancSheet(body); break;
+      case 'pago':
+        if (!F.pago && F.data > hoje() && ehCompraCartao(F.etiquetas)) { toast('Compra de cartão: ela fica paga quando você toca em "Paguei esta fatura".'); break; }
+        F.pago = !F.pago; renderLancSheet(body); break;
       case 'salvar': salvarLanc(body); break;
       case 'apagar':
         if (!F.confirmDel) { F.confirmDel = true; renderLancSheet(body); setTimeout(() => { if (F && F.confirmDel) { F.confirmDel = false; renderLancSheet(); } }, 3500); }
@@ -1097,7 +1100,7 @@
       const payload = {
         tipo: F.tipo, valor: Math.round(F.cents) / 100, data: F.data, descricao: F.descricao.trim() || null,
         observacao: (F.observacao || '').trim() || null, conta_id: F.conta_id,
-        conta_destino_id: F.tipo === 'transferencia' ? F.conta_destino_id : null, categoria_id, pago: F.pago,
+        conta_destino_id: F.tipo === 'transferencia' ? F.conta_destino_id : null, categoria_id, pago: F.pago && !(F.data > hoje() && ehCompraCartao(F.etiquetas)),
         etiquetas: (F.etiquetas || '').split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean), comprovante_path
       };
       if (F.id) payload.id = F.id;
