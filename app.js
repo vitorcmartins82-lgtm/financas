@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -141,6 +141,7 @@
         save: async o => { const { id, ...rest } = o; if (id) return q(sb.from('lancamentos').update(rest).eq('id', id).select().single()); return q(sb.from('lancamentos').insert(rest).select().single()); },
         remove: id => q(sb.from('lancamentos').delete().eq('id', id)),
         marcarPagos: (ids, pago) => q(sb.from('lancamentos').update({ pago }).in('id', ids)),
+        get: id => q(sb.from('lancamentos').select('*').eq('id', id).single()),
         atualizarFuturosDaFixa: (fixaId, patch, desde) => q(sb.from('lancamentos').update(patch).eq('fixa_id', fixaId).eq('pago', false).gte('data', desde)),
         apagarFuturosDaFixa: (fixaId, desde) => q(sb.from('lancamentos').delete().eq('fixa_id', fixaId).eq('pago', false).gte('data', desde))
       },
@@ -283,6 +284,7 @@
         },
         remove: async id => { db.lanc = db.lanc.filter(x => x.id !== id); save(); },
         marcarPagos: async (ids, pago) => { db.lanc.forEach(l => { if (ids.includes(l.id)) l.pago = pago; }); save(); },
+        get: async id => clone(db.lanc.find(l => l.id === id)),
         atualizarFuturosDaFixa: async (fid, patch, desde) => { db.lanc.forEach(l => { if (l.fixa_id === fid && !l.pago && l.data >= desde) Object.assign(l, patch); }); save(); },
         apagarFuturosDaFixa: async (fid, desde) => { db.lanc = db.lanc.filter(l => !(l.fixa_id === fid && !l.pago && l.data >= desde)); save(); }
       },
@@ -464,7 +466,7 @@
   }
   function itemFatura(g) {
     const late = g.data < hoje();
-    return `<div class="item" role="button" tabindex="0" data-action="buscar" data-q="#${esc(g.tag)}">
+    return `<div class="item" role="button" tabindex="0" data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">
       <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
       <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} compra${g.n > 1 ? 's' : ''}${late ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
       <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button></div></div>`;
@@ -639,7 +641,8 @@
     const filtros = [['todos', 'Todos'], ['despesa', 'Despesas'], ['receita', 'Receitas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar'], ['classificar', 'A classificar']];
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
-    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${esc(fc.nome)} ✕</button>` : `<button class="chip" data-action="ver-cat" data-id="">📊 Por categoria</button>`;
+    const fcPai = fc && fc.pai_id ? catMap()[fc.pai_id] : null;
+    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${fcPai ? esc(fcPai.nome) + ' › ' : ''}${esc(fc.nome)} ✕</button><button class="chip" data-action="editar-cat-atual">✏️</button>` : `<button class="chip" data-action="ver-cat" data-id="">📊 Por categoria</button>`;
     return `${topbar('Lançamentos')}
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
@@ -791,16 +794,16 @@
 
   function viewCategorias() {
     const tops = S.cats.filter(c => !c.pai_id);
-    return `${topbar('Categorias', 'Mesmos nomes do Pierre', `<button class="icon-btn" data-action="nova-cat" aria-label="Nova categoria">${ICON.plus}</button>`, 'mais')}
+    return `${topbar('Categorias', 'Toque para ver os gastos · ✏️ para editar', `<button class="icon-btn" data-action="nova-cat" aria-label="Nova categoria">${ICON.plus}</button>`, 'mais')}
       ${tops.map(t => {
         const subs = S.cats.filter(c => c.pai_id === t.id);
         return `<div class="card" style="margin-top:10px;${t.ativa ? '' : 'opacity:.5'}">
-          <div style="display:flex;align-items:center;gap:12px" role="button" data-action="editar-cat" data-id="${t.id}">
+          <div style="display:flex;align-items:center;gap:12px" role="button" data-action="ver-cat" data-id="${t.id}">
             <div class="avatar" style="background:${hexA(t.cor, .18)}">${esc(t.icone)}</div>
             <div style="flex:1"><div style="font-weight:650">${esc(t.nome)}</div><div class="meta muted" style="font-size:12.5px">${t.tipo === 'receita' ? 'Receita' : t.tipo === 'neutro' ? 'Não entra nos gastos' : 'Despesa'} · ${subs.length} sub</div></div>
-            <span class="muted">${ICON.next}</span>
+            <button class="chip" data-action="editar-cat" data-id="${t.id}" aria-label="Editar categoria">✏️ Editar</button>
           </div>
-          <div class="chips" style="flex-wrap:wrap;overflow:visible">${subs.map(s => `<button class="chip" data-action="editar-cat" data-id="${s.id}" style="${s.ativa ? '' : 'opacity:.45;text-decoration:line-through'}">${esc(s.nome)}</button>`).join('')}
+          <div class="chips" style="flex-wrap:wrap;overflow:visible">${subs.map(s => `<button class="chip" data-action="ver-cat" data-id="${s.id}" style="${s.ativa ? '' : 'opacity:.45;text-decoration:line-through'}">${esc(s.nome)}</button>`).join('')}
             <button class="chip" data-action="nova-sub" data-id="${t.id}" style="color:var(--accent-2)">+ sub</button></div>
         </div>`;
       }).join('')}`;
@@ -847,6 +850,7 @@
   // =====================================================================
   let F = null;
   function abrirLancamento(l) {
+    closeSheet(true);
     const contasAtivas = S.contas.filter(c => c.ativa);
     if (!contasAtivas.length) { toast('Cadastre uma conta primeiro'); go('contas'); return; }
     const last = store.get('fin_last_conta', null);
@@ -1120,6 +1124,27 @@
     } catch (e) { toast('Erro ao apagar: ' + (e.message || e)); }
   }
 
+  async function verFatura(tag, data) {
+    let itens = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || [])].filter(l => l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).values()];
+    if (!itens.length) { try { itens = (await api.lanc.porEtiqueta(tag)).filter(l => l.data === data); } catch (e) {} }
+    S.extra = itens;
+    const tot = itens.reduce((t, l) => t + (l.tipo === 'receita' ? -l.valor : +l.valor), 0);
+    const pend = itens.some(l => !l.pago);
+    const m = catMap(), cm = contaMap();
+    openSheet(`<h2><span>💳 Fatura ${esc(nomeCartao(tag))}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:14px;margin-bottom:10px">Vence ${fmtCurto(data)} · ${itens.length} compra${itens.length > 1 ? 's' : ''} · <b class="num" style="color:var(--text)">${fmt(tot)}</b>. Toque numa compra para editar.</div>
+      <div class="list">${itens.map(l => itemLanc(l, { m, cm })).join('')}</div>
+      ${pend ? `<button class="btn" data-act="pagar" style="margin-top:14px">Paguei esta fatura</button>` : '<div class="badge ok" style="display:inline-block;margin-top:12px">Fatura paga</div>'}`, body => {
+      body.onclick = ev => {
+        const it = ev.target.closest('[data-action="editar"]');
+        if (it) { ev.stopPropagation(); const id = it.dataset.id; closeSheet(true); editarPorId(id); return; }
+        const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') closeSheet();
+        if (b.dataset.act === 'pagar') { closeSheet(); pagarFatura(tag, data); }
+      };
+    });
+  }
+
   async function pagarFatura(tag, data) {
     const ids = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || [])].filter(l => !l.pago && l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).keys()];
     if (!ids.length) return;
@@ -1328,7 +1353,7 @@
   }
   function verCategoria(id) {
     S.filtroCat = id; S.filtro = 'todos'; S.busca = ''; S.buscaRes = null;
-    if (S.view !== 'lancamentos') { S.mes = mesDe(hoje()); S.lancMes = S.atual; }
+    if (S.view !== 'lancamentos' && S.view !== 'porcat') { S.mes = mesDe(hoje()); S.lancMes = S.atual; }
     go('lancamentos');
   }
 
@@ -1351,9 +1376,9 @@
         const t = topCat(c, m);
         key = t ? t.id : '_'; nome = t ? t.nome : 'A classificar'; icone = t ? t.icone : '❓'; cor = t ? t.cor : '#94a3b8'; catId = t ? t.id : null;
       }
-      const g = grupos[l.tipo][key] || (grupos[l.tipo][key] = { nome, icone, cor, catId, pago: 0, prev: 0, n: 0, q: obraModo && !catId ? nome : null });
+      const g = grupos[l.tipo][key] || (grupos[l.tipo][key] = { key: l.tipo + ':' + key, nome, icone, cor, catId, pago: 0, prev: 0, n: 0, itens: [] });
       if (l.pago) g.pago += +l.valor; else g.prev += +l.valor;
-      g.n++;
+      g.n++; g.itens.push(l);
     });
     const arr = o => Object.values(o).sort((a, b) => (b.pago + b.prev) - (a.pago + a.prev));
     const soma = (a, k) => a.reduce((t, g) => t + g[k], 0);
@@ -1361,18 +1386,21 @@
     return { rec, desp, recPago: soma(rec, 'pago'), recPrev: soma(rec, 'prev'), despPago: soma(desp, 'pago'), despPrev: soma(desp, 'prev') };
   }
 
-  function linhasCategoria(arr, tipo) {
+  function linhasCategoria(arr, tipo, expansivel) {
     if (!arr.length) return `<div class="empty" style="padding:16px">Nada ${tipo === 'receita' ? 'a receber' : 'a pagar'} neste mês.</div>`;
     const max = Math.max(...arr.map(g => g.pago + g.prev)) || 1;
     const prevTxt = tipo === 'receita' ? 'a receber' : 'a pagar';
+    const m = catMap(), cm = contaMap();
     return arr.map(g => {
       const tot = g.pago + g.prev;
-      const attrs = g.catId ? `role="button" data-action="ver-cat" data-id="${g.catId}"` : (g.q ? `role="button" data-action="buscar" data-q="${esc(g.q)}"` : '');
+      const aberto = expansivel && S.expand && S.expand.has(g.key);
+      const attrs = expansivel && g.itens ? `role="button" data-action="expandir" data-k="${esc(g.key)}"` : '';
+      const lista = aberto ? `<div class="cat-itens"><div class="list">${g.itens.map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${g.catId ? `<button class="linkbtn" data-action="ver-cat" data-id="${g.catId}" style="margin:8px 4px 4px">Abrir ${esc(g.nome)} com subcategorias →</button>` : ''}</div>` : '';
       return `<div class="bar-row ${attrs ? 'click' : ''}" ${attrs}><div style="font-size:19px">${esc(g.icone)}</div>
-        <div><div class="n"><span>${esc(g.nome)}</span><span>${g.n} lanç.</span></div>
+        <div><div class="n"><span>${esc(g.nome)}</span><span>${g.n} lanç. ${expansivel ? (aberto ? '▴' : '▾') : ''}</span></div>
           <div class="bar duo"><i style="width:${(g.pago / max * 100).toFixed(1)}%;background:${g.cor}"></i><i style="width:${(g.prev / max * 100).toFixed(1)}%;background:${hexA(g.cor, .35)}"></i></div>
           <div class="sub-vals">${g.pago ? `<span>${tipo === 'receita' ? 'recebido' : 'pago'} ${fmt(g.pago)}</span>` : ''}${g.prev ? `<span class="prev">${prevTxt} ${fmt(g.prev)}</span>` : ''}</div></div>
-        <div class="num" style="font-weight:700;font-size:14px;${tipo === 'receita' ? 'color:var(--green)' : ''}">${fmt(tot)}</div></div>`;
+        <div class="num" style="font-weight:700;font-size:14px;${tipo === 'receita' ? 'color:var(--green)' : ''}">${fmt(tot)}</div></div>${lista}`;
     }).join('');
   }
 
@@ -1394,10 +1422,10 @@
       </div>
       <div class="legend"><span><i style="background:var(--accent)"></i>pago / recebido</span><span><i style="background:${hexA('#7c6cff', .35)}"></i>programado (fixas, faturas)</span></div>
       <div class="section-title">Entradas · ${fmt(R.recPago + R.recPrev)}</div>
-      <div class="card">${linhasCategoria(R.rec, 'receita')}</div>
+      <div class="card">${linhasCategoria(R.rec, 'receita', true)}</div>
       <div class="section-title">Saídas · ${fmt(R.despPago + R.despPrev)}</div>
-      <div class="card">${linhasCategoria(R.desp, 'despesa')}</div>
-      <div class="faint" style="font-size:12px;margin:10px 4px">Toque numa categoria para ver os lançamentos e as subcategorias. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
+      <div class="card">${linhasCategoria(R.desp, 'despesa', true)}</div>
+      <div class="faint" style="font-size:12px;margin:10px 4px">Toque numa categoria para ver os lançamentos dela; toque num lançamento para editar. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
   }
 
   // =====================================================================
@@ -1426,17 +1454,25 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || [])].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || [])].find(l => l.id === id);
+  async function editarPorId(id) {
+    let l = findLanc(id);
+    if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
+    if (l) abrirLancamento(l); else toast('Não achei esse lançamento. Atualize a tela.');
+  }
 
   document.addEventListener('click', async ev => {
-    if (ev.target.closest('#sheet-root')) return;
+    if (ev.target.closest('#sheet-root') || !document.body.contains(ev.target)) return;
     const goEl = ev.target.closest('[data-go]');
     if (goEl) { go(goEl.dataset.go); return; }
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
-      case 'editar': { const l = findLanc(id); if (l) abrirLancamento(l); break; }
+      case 'editar': editarPorId(id); break;
+      case 'ver-fatura': verFatura(a.dataset.tag, a.dataset.data); break;
+      case 'expandir': { const k = a.dataset.k; S.expand = S.expand || new Set(); S.expand.has(k) ? S.expand.delete(k) : S.expand.add(k); render(); break; }
+      case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
       case 'pagar': ev.stopPropagation(); pagar(id); break;
       case 'pagar-fatura': ev.stopPropagation(); pagarFatura(a.dataset.tag, a.dataset.data); break;
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
