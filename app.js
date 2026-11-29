@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.1';
+  const VERSION = '1.2.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -140,6 +140,7 @@
         dicionario: () => q(sb.from('lancamentos').select('descricao,categoria_id,conta_id,tipo').not('descricao', 'is', null).order('data', { ascending: false }).limit(3000)),
         save: async o => { const { id, ...rest } = o; if (id) return q(sb.from('lancamentos').update(rest).eq('id', id).select().single()); return q(sb.from('lancamentos').insert(rest).select().single()); },
         remove: id => q(sb.from('lancamentos').delete().eq('id', id)),
+        marcarPagos: (ids, pago) => q(sb.from('lancamentos').update({ pago }).in('id', ids)),
         atualizarFuturosDaFixa: (fixaId, patch, desde) => q(sb.from('lancamentos').update(patch).eq('fixa_id', fixaId).eq('pago', false).gte('data', desde)),
         apagarFuturosDaFixa: (fixaId, desde) => q(sb.from('lancamentos').delete().eq('fixa_id', fixaId).eq('pago', false).gte('data', desde))
       },
@@ -195,6 +196,9 @@
       L(-14, 'despesa', 77.15, 'Seguro de vida', itau, 'Vida');
       L(-15, 'despesa', 61.20, 'Compra sem categoria', inter, 'A classificar');
       L(-10, 'receita', 3000, 'Pix Construtora GMaia', inter, 'Caixa da obra');
+      L(11, 'despesa', 189.90, 'Restaurante (cartão)', itau, 'Restaurantes, bares e lanchonetes', { etiquetas: ['cartao-platinum'] });
+      L(11, 'despesa', 74.30, 'Farmácia (cartão)', itau, 'Farmácia', { etiquetas: ['cartao-platinum'] });
+      L(11, 'despesa', 320.00, 'Ferragem (cartão)', itau, 'Caixa da obra', { etiquetas: ['cartao-platinum', 'obra'] });
       L(-7, 'despesa', 850, 'Pix pedreiro', inter, 'Caixa da obra');
       L(-5, 'despesa', 412.80, 'Material de construção', inter, 'Caixa da obra');
       db.lanc.push({ id: uuid(), tipo: 'transferencia', valor: 300, data: addDays(h, -1), descricao: 'Cobrir cheque especial', observacao: null, conta_id: inter, conta_destino_id: itau, categoria_id: null, pago: true, etiquetas: [], comprovante_path: null, fixa_id: null, competencia: null, origem: 'manual', criado_em: now() });
@@ -278,6 +282,7 @@
           const n = { id: uuid(), criado_em: now(), observacao: null, etiquetas: [], fixa_id: null, competencia: null, origem: 'manual', ...o }; db.lanc.push(n); save(); return clone(n);
         },
         remove: async id => { db.lanc = db.lanc.filter(x => x.id !== id); save(); },
+        marcarPagos: async (ids, pago) => { db.lanc.forEach(l => { if (ids.includes(l.id)) l.pago = pago; }); save(); },
         atualizarFuturosDaFixa: async (fid, patch, desde) => { db.lanc.forEach(l => { if (l.fixa_id === fid && !l.pago && l.data >= desde) Object.assign(l, patch); }); save(); },
         apagarFuturosDaFixa: async (fid, desde) => { db.lanc = db.lanc.filter(l => !(l.fixa_id === fid && !l.pago && l.data >= desde)); save(); }
       },
@@ -443,6 +448,29 @@
       <div style="display:flex;gap:8px">${right}</div>
     </header>${api.demo ? '<div class="demo-banner">Modo demonstração: dados de exemplo, salvos só neste navegador.</div>' : ''}`;
 
+  // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
+  const tagCartao = l => (l.etiquetas || []).find(t => /^cartao-/.test(t));
+  const nomeCartao = tag => { const n = tag.replace(/^cartao-/, '').replace(/-/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); };
+  function agruparFaturas(lista) {
+    const out = [], idx = {};
+    lista.forEach(l => {
+      const tag = !l.pago && tagCartao(l);
+      if (!tag) { out.push(l); return; }
+      const k = tag + '|' + l.data;
+      if (!idx[k]) { idx[k] = { fatura: true, tag, data: l.data, valor: 0, n: 0, ids: [], tipo: 'despesa' }; out.push(idx[k]); }
+      const g = idx[k]; g.valor += l.tipo === 'receita' ? -l.valor : +l.valor; g.n++; g.ids.push(l.id);
+    });
+    return out;
+  }
+  function itemFatura(g) {
+    const late = g.data < hoje();
+    return `<div class="item" role="button" tabindex="0" data-action="buscar" data-q="#${esc(g.tag)}">
+      <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
+      <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} compra${g.n > 1 ? 's' : ''}${late ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
+      <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button></div></div>`;
+  }
+  const itemOuFatura = (x, opts) => x.fatura ? itemFatura(x) : itemLanc(x, opts);
+
   // ---------- item de lançamento ----------
   function itemLanc(l, opts = {}) {
     const m = opts.m || catMap(), cm = opts.cm || contaMap();
@@ -544,7 +572,7 @@
         <div class="btn-row" style="margin-top:0"><button class="btn" data-action="criar-fixas-sugeridas">Criar essas fixas</button><button class="btn ghost" data-action="nova-fixa">Outra</button></div>
       </div>` : '');
 
-    const proximas = [...P.atrasadas, ...P.proximas].slice(0, 6);
+    const proximas = agruparFaturas([...P.atrasadas, ...P.proximas]).slice(0, 6);
     const m = catMap(), cm = contaMap();
     const maxG = P.gastos[0]?.v || 1;
     const totalG = P.gastos.reduce((s, g) => s + g.v, 0);
@@ -569,7 +597,7 @@
       <div class="dash-grid">
         <div>
           <div class="section-title">Próximas contas <button data-action="ver-pendentes">Ver todas</button></div>
-          ${proximas.length ? `<div class="list">${proximas.map(l => itemLanc(l, { m, cm, showDate: true, payBtn: true })).join('')}</div>` : `<div class="card empty" style="padding:22px"><div class="e">🎉</div>Nada a pagar nos próximos 15 dias.</div>`}
+          ${proximas.length ? `<div class="list">${proximas.map(l => itemOuFatura(l, { m, cm, showDate: true, payBtn: true })).join('')}</div>` : `<div class="card empty" style="padding:22px"><div class="e">🎉</div>Nada a pagar nos próximos 15 dias.</div>`}
           <div class="section-title">Contas <button data-go="contas">Gerenciar</button></div>
           ${S.contas.filter(c => c.ativa).length ? `<div class="list">${S.contas.filter(c => c.ativa).map(c => `
             <div class="item" role="button" data-action="ver-conta" data-id="${c.id}">
@@ -654,7 +682,7 @@
       </div>
       ${grupos.length ? grupos.map(g => {
         const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
-        return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${g.itens.map(l => itemLanc(l, { m, cm, payBtn: asc })).join('')}</div>`;
+        return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
       }).join('') : `<div class="empty"><div class="e">🔍</div>Nenhum lançamento aqui.</div>`}`;
   }
 
@@ -1083,6 +1111,16 @@
     } catch (e) { toast('Erro ao apagar: ' + (e.message || e)); }
   }
 
+  async function pagarFatura(tag, data) {
+    const ids = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || [])].filter(l => !l.pago && l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).keys()];
+    if (!ids.length) return;
+    try {
+      await api.lanc.marcarPagos(ids, true);
+      await refresh();
+      toast(`Fatura ${nomeCartao(tag)} paga (${ids.length} compras)`, 'Desfazer', async () => { await api.lanc.marcarPagos(ids, false); await refresh(); });
+    } catch (e) { toast('Erro: ' + (e.message || e)); }
+  }
+
   async function pagar(id) {
     const l = [...S.pend, ...S.atual, ...(S.lancMes || [])].find(x => x.id === id);
     if (!l) return;
@@ -1323,6 +1361,7 @@
       case 'novo': abrirLancamento(); break;
       case 'editar': { const l = findLanc(id); if (l) abrirLancamento(l); break; }
       case 'pagar': ev.stopPropagation(); pagar(id); break;
+      case 'pagar-fatura': ev.stopPropagation(); pagarFatura(a.dataset.tag, a.dataset.data); break;
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
       case 'ver-pendentes': S.filtro = 'pendentes'; S.filtroConta = null; go('lancamentos'); break;
       case 'ver-classificar': S.filtro = 'classificar'; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); break;
