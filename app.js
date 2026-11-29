@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -377,7 +377,7 @@
           for (let i = 0; i < base.length; i++) { const [nome, final, etiqueta, dia_vencimento, dia_fechamento, limite, cor] = base[i]; await api.cartoes.save({ nome, final, etiqueta, conta_id: itau, dia_vencimento, dia_fechamento, limite, cor, ativo: true, ordem: i + 1 }); }
           store.set('fin_cartoes_seed', true);
           S.cartoes = await api.cartoes.list();
-        } catch (e) { console.warn('seed cartões', e); }
+        } catch (e) { console.warn('seed cartões', e); S.erroCartoes = e.message || String(e); }
       }
     }
     // correção: Pierre vence dia 16 e fecha dia 11 (o cadastro inicial tinha 10/3 provisório)
@@ -695,6 +695,7 @@
       </section>
       <div class="alerts">${alerts.join('')}</div>
       ${onboarding}
+      ${painelCartoes()}
       <div class="dash-grid">
         <div>
           <div class="section-title">Próximas contas <button data-action="ver-pendentes">Ver todas</button></div>
@@ -706,7 +707,6 @@
               <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo] || ''}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
               <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
             </div>`).join('')}</div>` : `<div class="card empty" style="padding:22px">Nenhuma conta ainda.</div>`}
-          ${painelCartoes()}
         </div>
         <div>
           <div class="section-title">${P.modo === 'obra' ? 'Maiores saídas da obra no mês' : 'Gastos do mês'} <button data-action="ver-cat" data-id="">Ver por categoria</button></div>
@@ -1775,17 +1775,17 @@
     const cs = listaCartoes(); if (!cs.length) return '';
     return `<div class="section-title">Cartões <button data-go="cartoes">Ver faturas</button></div>
       <div class="list">${cs.map(c => { const R = resumoCartao(c); const f = R.atual; return `
-        <div class="item" role="button" data-go="cartoes">
+        <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
           <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
-          <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `fatura vence ${fmtCurto(f.data)}${f.fechada ? ' · fechada' : ' · aberta'}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
-          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div></div>
+          <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `${f.fechada ? 'fechada' : 'aberta'} · vence ${fmtCurto(f.data)} · ${f.n} compra${f.n > 1 ? 's' : ''}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
+          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}" style="margin-top:4px">Paguei</button>` : ''}</div>
         </div>`; }).join('')}</div>`;
   }
 
   function viewCartoes() {
     const cs = listaCartoes(), cm = contaMap();
     const add = `<button class="icon-btn" data-action="novo-cartao" aria-label="Novo cartão">${ICON.plus}</button>`;
-    const aviso = S.semTabelaCartoes && !api.demo ? `<div class="alert" style="margin-top:8px"><span class="ico">ℹ️</span><span class="t">Mostrando os cartões pelas compras lançadas. Limite e fechamento ficam disponíveis quando o cadastro de cartões for ativado.</span></div>` : '';
+    const aviso = S.erroCartoes ? `<div class="alert red" style="margin-top:8px"><span class="ico">⚠️</span><span class="t">Não consegui salvar os cartões: ${esc(S.erroCartoes)}</span></div>` : S.semTabelaCartoes && !api.demo ? `<div class="alert" style="margin-top:8px"><span class="ico">ℹ️</span><span class="t">Mostrando os cartões pelas compras lançadas. Limite e fechamento ficam disponíveis quando o cadastro de cartões for ativado.</span></div>` : '';
     const tiles = cs.map(c => {
       const R = resumoCartao(c), f = R.atual;
       const usoPct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : 0;
