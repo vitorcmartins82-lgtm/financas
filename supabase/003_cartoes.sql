@@ -25,3 +25,18 @@ alter table public.cartoes enable row level security;
 drop policy if exists dono on public.cartoes;
 create policy dono on public.cartoes for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create index if not exists cartoes_conta_idx on public.cartoes(conta_id);
+
+-- Cadastro inicial (Itaú paga as três faturas)
+insert into public.cartoes (user_id, nome, final, etiqueta, conta_id, dia_vencimento, dia_fechamento, limite, cor, ordem)
+select u.id, v.nome, v.final, v.etiqueta, c.id, v.venc, v.fech, v.limite, v.cor, v.ordem
+from (select id from auth.users order by created_at limit 1) u
+cross join (select id from public.contas where nome ilike 'ita%' order by ordem limit 1) c
+cross join (values
+  ('Platinum',     '9927', 'cartao-platinum',    10, 28, 3309.00, '#ea580c', 1),
+  ('Passaí Gold',  '3712', 'cartao-passai',      21, 14, 2846.51, '#b8913f', 2),
+  ('Mercado Pago', null,   'cartao-mercadopago', 16,  9, null,    '#06b6d4', 3)
+) as v(nome, final, etiqueta, venc, fech, limite, cor, ordem)
+on conflict (user_id, etiqueta) do nothing;
+
+select nome, final, dia_vencimento, dia_fechamento, limite from public.cartoes order by ordem;
