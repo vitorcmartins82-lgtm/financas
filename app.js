@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.5.2';
+  const VERSION = '1.6.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -122,6 +122,7 @@
       contas: crud('contas', ['ordem', 'nome']),
       cats: crud('categorias', ['ordem', 'nome']),
       fixas: crud('fixas', ['dia_vencimento', 'descricao']),
+      cartoes: crud('cartoes', ['ordem', 'nome']),
       async saldos() { const r = await q(sb.from('saldos').select('*')); return Object.fromEntries(r.map(x => [x.conta_id, Number(x.saldo)])); },
       lanc: {
         range: (ini, fim) => q(sb.from('lancamentos').select('*').gte('data', ini).lte('data', fim).order('data', { ascending: false }).order('criado_em', { ascending: false })),
@@ -211,6 +212,14 @@
       save();
     }
     if (!db) seed();
+    if (!db.cartoes) {
+      const itau = (db.contas.find(c => c.nome === 'Itaú') || db.contas[0] || {}).id;
+      db.cartoes = [
+        { id: uuid(), nome: 'Platinum', final: '9927', etiqueta: 'cartao-platinum', conta_id: itau, dia_vencimento: 10, dia_fechamento: 3, limite: 6000, cor: '#64748b', ativo: true, ordem: 1, criado_em: now() },
+        { id: uuid(), nome: 'Passaí', final: '3712', etiqueta: 'cartao-passai', conta_id: itau, dia_vencimento: 21, dia_fechamento: 14, limite: 2850, cor: '#f97316', ativo: true, ordem: 2, criado_em: now() }
+      ];
+      save();
+    }
     const crud = (k, sortFn) => ({
       list: async () => clone(db[k]).sort(sortFn),
       save: async o => {
@@ -257,6 +266,7 @@
       contas: crud('contas', byOrd),
       cats: crud('cats', byOrd),
       fixas: crud('fixas', (a, b) => a.dia_vencimento - b.dia_vencimento),
+      cartoes: crud('cartoes', byOrd),
       async saldos() {
         const r = {};
         db.contas.forEach(c => {
@@ -333,6 +343,8 @@
       api.lanc.range(ini, fim), api.lanc.pendentes(addDays(h, 31)), api.lanc.uso(addDays(h, -90))
     ]);
     Object.assign(S, { contas, cats, fixas, saldos, atual, pend, uso });
+    try { S.cartoes = await api.cartoes.list(); S.semTabelaCartoes = false; } catch (e) { S.cartoes = []; S.semTabelaCartoes = true; }
+    try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
   }
@@ -367,7 +379,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes'].includes(v)) S.view = v;
     render();
   }
 
@@ -429,9 +441,9 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes };
     $('#app').innerHTML = (views[S.view] || viewPainel)();
-    const navView = ['contas', 'categorias'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = ['contas', 'categorias', 'cartoes'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
   }
@@ -477,6 +489,44 @@
       <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button></div></div>`;
   }
   const itemOuFatura = (x, opts) => x.fatura ? itemFatura(x) : itemLanc(x, opts);
+
+  // ---------- cartões ----------
+  const CARTOES_CONHECIDOS = { 'cartao-platinum': { nome: 'Platinum', final: '9927', dia_vencimento: 10, cor: '#64748b' }, 'cartao-passai': { nome: 'Passaí', final: '3712', dia_vencimento: 21, cor: '#f97316' }, 'cartao-mercadopago': { nome: 'Mercado Pago', dia_vencimento: 16, cor: '#06b6d4' } };
+  const diaNoMes = (mes, dia) => `${mes}-${pad(Math.min(dia, Number(mesRange(mes).fim.slice(8))))}`;
+  // lista de cartões: os cadastrados + os que só existem pela etiqueta das compras
+  function listaCartoes() {
+    const out = (S.cartoes || []).filter(c => c.ativo !== false).map(c => ({ ...c }));
+    const tags = new Set(out.map(c => c.etiqueta));
+    (S.cartAbertos || []).forEach(l => {
+      const t = tagCartao(l); if (!t || tags.has(t)) return; tags.add(t);
+      const k = CARTOES_CONHECIDOS[t] || {};
+      const v = k.dia_vencimento || Number(l.data.slice(8));
+      out.push({ id: null, virtual: true, nome: k.nome || nomeCartao(t), final: k.final || null, etiqueta: t, conta_id: l.conta_id, dia_vencimento: v, dia_fechamento: ((v + 23) % 31) || 31, limite: null, cor: k.cor || '#7c6cff' });
+    });
+    return out;
+  }
+  // data de fechamento da fatura que vence em `venc`
+  function fechamentoDe(c, venc) { const mv = venc.slice(0, 7); const mf = c.dia_fechamento < c.dia_vencimento ? mv : addMeses(mv, -1); return diaNoMes(mf, c.dia_fechamento); }
+  // em qual fatura (vencimento) cai uma compra feita em `data`
+  function vencDaCompra(c, data) {
+    const m = data.slice(0, 7);
+    let fech = diaNoMes(m, c.dia_fechamento);
+    if (data >= fech) fech = diaNoMes(addMeses(m, 1), c.dia_fechamento);
+    const mf = fech.slice(0, 7);
+    return diaNoMes(c.dia_vencimento > c.dia_fechamento ? mf : addMeses(mf, 1), c.dia_vencimento);
+  }
+  function resumoCartao(c) {
+    const itens = (S.cartAbertos || []).filter(l => (l.etiquetas || []).includes(c.etiqueta));
+    const porVenc = {};
+    itens.forEach(l => { const g = porVenc[l.data] || (porVenc[l.data] = { data: l.data, tot: 0, n: 0 }); g.tot += l.tipo === 'receita' ? -l.valor : +l.valor; g.n++; });
+    const faturas = Object.values(porVenc).sort((a, b) => a.data.localeCompare(b.data));
+    const h = hoje();
+    faturas.forEach(f => { f.fech = fechamentoDe(c, f.data); f.fechada = h >= f.fech; f.atrasada = f.data < h; });
+    const usado = faturas.reduce((t, f) => t + f.tot, 0);
+    const atual = faturas[0] || null;
+    return { faturas, usado, atual, disponivel: c.limite != null ? c.limite - usado : null };
+  }
+  const cartaoDoLanc = (l, lista = listaCartoes()) => { const t = l && tagCartao(l); return t ? lista.find(c => c.etiqueta === t) : null; };
 
   // ---------- item de lançamento ----------
   function itemLanc(l, opts = {}) {
@@ -612,6 +662,7 @@
               <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo] || ''}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
               <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
             </div>`).join('')}</div>` : `<div class="card empty" style="padding:22px">Nenhuma conta ainda.</div>`}
+          ${painelCartoes()}
         </div>
         <div>
           <div class="section-title">${P.modo === 'obra' ? 'Maiores saídas da obra no mês' : 'Gastos do mês'} <button data-action="ver-cat" data-id="">Ver por categoria</button></div>
@@ -772,6 +823,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
+        ${row('💳', 'Cartões', `${listaCartoes().length} cartõ${listaCartoes().length === 1 ? 'ão' : 'es'} · faturas e limite`, 'data-go="cartoes"')}
         ${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas`, 'data-go="fixas"')}
       </div>
@@ -854,7 +906,7 @@
   // Formulário de lançamento (3 toques: +, valor, categoria → Salvar)
   // =====================================================================
   let F = null;
-  function abrirLancamento(l) {
+  function abrirLancamento(l, opts) {
     closeSheet(true);
     const contasAtivas = S.contas.filter(c => c.ativa);
     if (!contasAtivas.length) { toast('Cadastre uma conta primeiro'); go('contas'); return; }
@@ -870,6 +922,8 @@
       descricao: '', observacao: '', etiquetas: '', pago: true, comprovante_path: null, file: null, showAll: false, showMore: false, confirmDel: false
     };
     if (!l) aplicarContaObra();
+    F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
+    if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
     document.addEventListener('keydown', keypadKeys);
   }
@@ -996,12 +1050,13 @@
       <div class="amount-display"><div class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor">${fmt(F.cents / 100)}</div></div>
       ${catsHtml}
       <div class="field-label"><span>${F.tipo === 'transferencia' ? 'De' : 'Conta'}</span></div>
-      ${contaChips(F.conta_id, 'data-conta')}
+      ${F.tipo === 'despesa' && listaCartoes().length ? contaChips(F.cartao ? null : F.conta_id, 'data-conta').replace('</div>', listaCartoes().map(c => `<button class="chip ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">💳 ${esc(c.nome)}</button>`).join('') + '</div>') : contaChips(F.conta_id, 'data-conta')}
+      ${F.cartao ? `<div class="muted" style="font-size:12.5px;margin:-2px 2px 4px">${F.cartaoNovo ? `Compra no cartão: entra na fatura que vence em <b>${fmtCurto(vencDaCompra(listaCartoes().find(c => c.etiqueta === F.cartao), F.data))}</b>.` : `Compra no cartão ${esc(nomeCartao(F.cartao))}. A data abaixo é o vencimento da fatura.`}</div>` : ''}
       ${F.tipo === 'transferencia' ? `<div class="field-label"><span>Para</span></div>${contaChips(F.conta_destino_id, 'data-destino')}` : ''}
-      <div class="field-label"><span>Data</span></div>
+      <div class="field-label"><span>${F.cartao ? (F.cartaoNovo ? 'Data da compra' : 'Vencimento da fatura') : 'Data'}</span></div>
       <div class="chips wrap" style="padding-top:0;align-items:center">${dataChips.map(([d, n]) => `<button class="chip ${F.data === d ? 'on' : ''}" data-data="${d}">${n}</button>`).join('')}
         <input type="date" id="f-data" class="input" value="${F.data}" style="height:34px;width:auto;border-radius:99px;font-size:13.5px;padding:0 12px;${dataChips.some(([d]) => d === F.data) ? '' : 'border-color:var(--accent)'}">
-        <button class="chip ${F.pago ? 'on' : ''}" data-act="pago" style="margin-left:auto">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button></div>
+        <button class="chip ${F.pago ? 'on' : ''}" data-act="pago" style="margin-left:auto;${F.cartao ? 'display:none' : ''}">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button></div>
       <input class="input" id="f-desc" placeholder="Descrição (ex.: ifood, posto, pedreiro)" value="${esc(F.descricao)}" style="margin-top:10px" autocomplete="off">
       <div id="f-sug" class="sug">${F.sugInfo || ''}</div>
       ${F.showMore ? `
@@ -1065,6 +1120,8 @@
       $$('[data-cat]', body).forEach(b => b.classList.toggle('on', b.dataset.cat === F.categoria_id));
       return;
     }
+    if (t.dataset.cartao) { syncForm(body); const c = listaCartoes().find(x => x.etiqueta === t.dataset.cartao); if (c) { if (F.cartao !== c.etiqueta) { F.cartaoNovo = !F.id || !F.cartaoOrig || F.cartaoNovo; if (F.cartaoNovo && F.data > hoje()) F.data = hoje(); } F.cartao = c.etiqueta; F.conta_id = c.conta_id; if (F.cartaoNovo) F.pago = false; F.contaManual = true; } renderLancSheet(body); return; }
+    if (t.dataset.conta && F.cartao) { syncForm(body); F.cartao = null; F.cartaoNovo = false; F.contaManual = true; F.conta_id = t.dataset.conta; F.pago = F.data <= hoje(); renderLancSheet(body); return; }
     if (t.dataset.conta) { F.contaManual = true; F.conta_id = t.dataset.conta; if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null; if (aplicarContaObra()) { syncForm(body); renderLancSheet(body); return; } $$('[data-conta]', body).forEach(b => b.classList.toggle('on', b.dataset.conta === F.conta_id)); return; }
     if (t.dataset.destino) { F.conta_destino_id = t.dataset.destino; $$('[data-destino]', body).forEach(b => b.classList.toggle('on', b.dataset.destino === F.conta_destino_id)); return; }
     syncForm(body);
@@ -1103,6 +1160,14 @@
         conta_destino_id: F.tipo === 'transferencia' ? F.conta_destino_id : null, categoria_id, pago: F.pago && !(F.data > hoje() && ehCompraCartao(F.etiquetas)),
         etiquetas: (F.etiquetas || '').split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean), comprovante_path
       };
+      if (F.tipo === 'despesa' && F.cartao) {
+        const c = listaCartoes().find(x => x.etiqueta === F.cartao);
+        if (c) {
+          payload.conta_id = c.conta_id; if (F.cartaoNovo) payload.pago = false;
+          payload.etiquetas = [...payload.etiquetas.filter(t => !/^cartao-/.test(t)), c.etiqueta];
+          if (F.cartaoNovo) { payload.data = vencDaCompra(c, F.data); const nota = `Compra em ${F.data.split('-').reverse().join('/')}`; payload.observacao = payload.observacao ? (payload.observacao.includes('Compra em') ? payload.observacao : nota + ' · ' + payload.observacao) : nota; }
+        }
+      } else if (F.cartaoOrig && !F.cartao) payload.etiquetas = payload.etiquetas.filter(t => !/^cartao-/.test(t));
       if (F.id) payload.id = F.id;
       const novo = !F.id, tipo = F.tipo;
       await api.lanc.save(payload);
@@ -1132,7 +1197,7 @@
   }
 
   async function verFatura(tag, data) {
-    let itens = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || [])].filter(l => l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).values()];
+    let itens = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || []), ...(S.cartAbertos || [])].filter(l => l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).values()];
     if (!itens.length) { try { itens = (await api.lanc.porEtiqueta(tag)).filter(l => l.data === data); } catch (e) {} }
     S.extra = itens;
     const tot = itens.reduce((t, l) => t + (l.tipo === 'receita' ? -l.valor : +l.valor), 0);
@@ -1153,7 +1218,7 @@
   }
 
   async function pagarFatura(tag, data) {
-    const ids = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || [])].filter(l => !l.pago && l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).keys()];
+    const ids = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || []), ...(S.cartAbertos || [])].filter(l => !l.pago && l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).keys()];
     if (!ids.length) return;
     try {
       await api.lanc.marcarPagos(ids, true);
@@ -1569,6 +1634,101 @@
   }
 
   // =====================================================================
+  // CARTÕES
+  // =====================================================================
+  function painelCartoes() {
+    if (S.caixa === 'obra') return '';
+    const cs = listaCartoes(); if (!cs.length) return '';
+    return `<div class="section-title">Cartões <button data-go="cartoes">Ver faturas</button></div>
+      <div class="list">${cs.map(c => { const R = resumoCartao(c); const f = R.atual; return `
+        <div class="item" role="button" data-go="cartoes">
+          <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
+          <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `fatura vence ${fmtCurto(f.data)}${f.fechada ? ' · fechada' : ' · aberta'}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
+          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div></div>
+        </div>`; }).join('')}</div>`;
+  }
+
+  function viewCartoes() {
+    const cs = listaCartoes(), cm = contaMap();
+    const add = `<button class="icon-btn" data-action="novo-cartao" aria-label="Novo cartão">${ICON.plus}</button>`;
+    const aviso = S.semTabelaCartoes && !api.demo ? `<div class="alert" style="margin-top:8px"><span class="ico">ℹ️</span><span class="t">Mostrando os cartões pelas compras lançadas. Limite e fechamento ficam disponíveis quando o cadastro de cartões for ativado.</span></div>` : '';
+    const tiles = cs.map(c => {
+      const R = resumoCartao(c), f = R.atual;
+      const usoPct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : 0;
+      const prox = R.faturas.slice(f ? 1 : 0);
+      return `<div class="ccard">
+        <div class="ccard-top" style="background:linear-gradient(135deg, ${c.cor}, ${hexA(c.cor, .55)})">
+          <div class="ccard-h"><div><div class="ccard-n">${esc(c.nome)}</div><div class="ccard-s">${c.final ? '•••• ' + esc(c.final) + ' · ' : ''}paga pela conta ${esc(cm[c.conta_id]?.nome || '?')}</div></div>
+            <button class="icon-btn ccard-ed" data-action="editar-cartao" data-tag="${esc(c.etiqueta)}" aria-label="Editar cartão">✏️</button></div>
+          <div class="ccard-k">${f ? (f.fechada ? 'Fatura fechada' : 'Fatura atual (aberta)') : 'Fatura atual'}</div>
+          <div class="ccard-v num">${fmt(f ? f.tot : 0)}</div>
+          <div class="ccard-s">${f ? `vence ${fmtCurto(f.data)} · ${f.fechada ? 'fechou' : 'fecha'} ${fmtCurto(f.fech)} · ${f.n} compra${f.n > 1 ? 's' : ''}${f.atrasada ? ' · <b>atrasada</b>' : ''}` : 'Nada em aberto'}</div>
+        </div>
+        <div class="ccard-body">
+          ${c.limite != null ? `<div class="ccard-lim"><span>Disponível <b class="num">${fmt(R.disponivel)}</b></span><span class="muted">de ${fmt(c.limite)}</span></div>
+            <div class="bar"><i style="width:${usoPct.toFixed(1)}%;background:${c.cor}"></i></div>
+            <div class="faint" style="font-size:12px;margin-top:4px">Usado ${fmt(R.usado)} (todas as faturas em aberto, inclusive parcelas)</div>`
+          : `<button class="linkbtn" data-action="editar-cartao" data-tag="${esc(c.etiqueta)}" style="padding:2px 0">Informar o limite para ver o disponível →</button><div class="faint" style="font-size:12px;margin-top:2px">Em aberto: ${fmt(R.usado)}</div>`}
+          <div class="btn-row" style="margin-top:12px">
+            ${f ? `<button class="btn ghost" data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">Ver compras</button>` : ''}
+            <button class="btn ghost" data-action="nova-compra" data-tag="${esc(c.etiqueta)}">+ Compra</button>
+          </div>
+          ${prox.length ? `<div class="field-label" style="margin-top:14px">Próximas faturas</div><div class="list">${prox.map(x => `
+            <div class="item" role="button" data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${x.data}">
+              <div class="avatar" style="background:var(--card-2)">🧾</div>
+              <div class="main"><div class="title">${nomeMes(x.data.slice(0, 7)).replace(/^./, m => m.toUpperCase())}</div><div class="meta">vence ${fmtCurto(x.data)} · ${x.n} lançamento${x.n > 1 ? 's' : ''}</div></div>
+              <div class="right"><div class="amount num">${fmt(x.tot)}</div></div></div>`).join('')}</div>` : ''}
+        </div></div>`;
+    }).join('');
+    return `${topbar('Cartões', 'Faturas, vencimento e limite', S.semTabelaCartoes && !api.demo ? '' : add, 'mais')}${aviso}
+      ${tiles || `<div class="card empty"><div class="e">💳</div>Nenhum cartão ainda.</div>`}
+      <div class="faint" style="font-size:12px;margin:12px 4px">Cada compra entra como "a pagar" na conta que paga a fatura, com a data do vencimento. Ao pagar, toque em "Ver compras" → "Paguei esta fatura".</div>`;
+  }
+
+  function abrirCartao(c) {
+    if (S.semTabelaCartoes && !api.demo) { toast('O cadastro de cartões ainda não foi ativado no banco.'); return; }
+    const novo = !c || !c.id;
+    const base = c || {};
+    const contas = S.contas.filter(x => x.ativa);
+    let st = { nome: base.nome || '', final: base.final || '', conta_id: base.conta_id || (contas.find(x => /ita[uú]/i.test(x.nome)) || contas[0] || {}).id, dia_vencimento: base.dia_vencimento || 10, dia_fechamento: base.dia_fechamento || 3, limite: base.limite != null ? moneyInput(base.limite) : '', cor: base.cor || CORES[0] };
+    const html = () => `
+      <h2><span>${novo ? 'Novo cartão' : 'Editar cartão'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="grid2"><div><div class="field-label">Nome</div><input class="input" id="k-nome" value="${esc(st.nome)}" placeholder="Ex.: Platinum"></div>
+        <div><div class="field-label">4 últimos dígitos</div><input class="input num" id="k-final" value="${esc(st.final)}" inputmode="numeric" maxlength="4" placeholder="Opcional"></div></div>
+      <div class="field-label">Conta que paga a fatura</div>
+      <div class="chips" style="padding-top:0">${contas.map(x => `<button class="chip ${st.conta_id === x.id ? 'on' : ''}" data-kconta="${x.id}" type="button">${esc(x.icone)} ${esc(x.nome)}</button>`).join('')}</div>
+      <div class="grid2"><div><div class="field-label">Dia do vencimento</div><input class="input num" id="k-venc" type="number" min="1" max="31" value="${st.dia_vencimento}"></div>
+        <div><div class="field-label">Dia do fechamento</div><input class="input num" id="k-fech" type="number" min="1" max="31" value="${st.dia_fechamento}"></div></div>
+      <div class="field-label">Limite total</div><input class="input num" id="k-lim" inputmode="decimal" value="${esc(st.limite)}" placeholder="Ex.: 5.000,00">
+      <div class="muted" style="font-size:12.5px;margin:6px 2px 0">Compras feitas a partir do dia do fechamento caem na fatura seguinte. Não guardamos o número completo do cartão.</div>
+      <div class="field-label">Cor</div><div class="swatches">${CORES.map(k => `<button class="swatch ${st.cor === k ? 'on' : ''}" data-cor="${k}" type="button" style="background:${k}"></button>`).join('')}</div>
+      <div class="btn-row"><button class="btn" data-act="salvar" type="button">Salvar</button></div>`;
+    const snap = body => { st = { ...st, nome: $('#k-nome', body).value, final: $('#k-final', body).value.trim(), dia_vencimento: +$('#k-venc', body).value, dia_fechamento: +$('#k-fech', body).value, limite: $('#k-lim', body).value }; };
+    openSheet('', body => {
+      body.innerHTML = html();
+      body.onclick = async ev => {
+        const t = ev.target.closest('button'); if (!t) return;
+        if (t.dataset.act === 'fechar') return closeSheet();
+        if (t.dataset.kconta) { snap(body); st.conta_id = t.dataset.kconta; body.innerHTML = html(); return; }
+        if (t.dataset.cor) { snap(body); st.cor = t.dataset.cor; body.innerHTML = html(); return; }
+        if (t.dataset.act === 'salvar') {
+          snap(body);
+          if (!st.nome.trim()) return toast('Dê um nome para o cartão');
+          if (st.final && !/^\d{4}$/.test(st.final)) return toast('Use só os 4 últimos dígitos');
+          if (!(st.dia_vencimento >= 1 && st.dia_vencimento <= 31) || !(st.dia_fechamento >= 1 && st.dia_fechamento <= 31)) return toast('Dias entre 1 e 31');
+          const limite = st.limite === '' ? null : parseMoney(st.limite);
+          if (limite != null && (isNaN(limite) || limite < 0)) return toast('Limite inválido');
+          const etiqueta = base.etiqueta || 'cartao-' + semAcento(st.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+          const payload = { nome: st.nome.trim(), final: st.final || null, etiqueta, conta_id: st.conta_id, dia_vencimento: st.dia_vencimento, dia_fechamento: st.dia_fechamento, limite, cor: st.cor, ativo: true };
+          if (!novo) payload.id = base.id; else payload.ordem = (S.cartoes || []).length + 1;
+          try { await api.cartoes.save(payload); closeSheet(); toast(novo ? 'Cartão salvo' : 'Cartão atualizado'); await refresh(); }
+          catch (e) { toast('Erro: ' + e.message); }
+        }
+      };
+    });
+  }
+
+  // =====================================================================
   // Atalhos de onboarding
   // =====================================================================
   async function criarContasSugeridas() {
@@ -1594,7 +1754,7 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || [])].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || [])].find(l => l.id === id);
   async function editarPorId(id) {
     let l = findLanc(id);
     if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
@@ -1614,6 +1774,9 @@
       case 'expandir': { const k = a.dataset.k; S.expand = S.expand || new Set(); S.expand.has(k) ? S.expand.delete(k) : S.expand.add(k); render(); break; }
       case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
       case 'abrir-det': abrirDetalhe(a.dataset.kind, id); break;
+      case 'novo-cartao': abrirCartao(null); break;
+      case 'editar-cartao': abrirCartao(listaCartoes().find(c => c.etiqueta === a.dataset.tag)); break;
+      case 'nova-compra': abrirLancamento(null, { cartao: a.dataset.tag }); break;
       case 'pc-tipo': S.pcTipo = a.dataset.t; render(); break;
       case 'pc-modo': S.pcModo = a.dataset.m; render(); break;
       case 'det-tab': S.det.tab = a.dataset.t; render(); break;
