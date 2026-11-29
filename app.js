@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -363,7 +363,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat'].includes(v)) S.view = v;
     render();
   }
 
@@ -424,9 +424,9 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria };
     $('#app').innerHTML = (views[S.view] || viewPainel)();
-    const navView = ['contas', 'categorias'].includes(S.view) ? 'mais' : S.view;
+    const navView = ['contas', 'categorias'].includes(S.view) ? 'mais' : S.view === 'porcat' ? 'lancamentos' : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
   }
@@ -639,7 +639,7 @@
     const filtros = [['todos', 'Todos'], ['despesa', 'Despesas'], ['receita', 'Receitas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar'], ['classificar', 'A classificar']];
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
-    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${esc(fc.nome)} ✕</button>` : `<button class="chip" data-action="ver-cat" data-id="">🏷️ Categoria ▾</button>`;
+    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${esc(fc.nome)} ✕</button>` : `<button class="chip" data-action="ver-cat" data-id="">📊 Por categoria</button>`;
     return `${topbar('Lançamentos')}
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
@@ -668,18 +668,27 @@
     let quebra = '';
     if (S.filtroCat && !S.busca) {
       const subs = {};
-      lista.forEach(l => { if (l.tipo === 'transferencia') return; const k = l.categoria_id || '_'; subs[k] = (subs[k] || 0) + +l.valor; });
-      const arr = Object.entries(subs).map(([id, v]) => ({ c: m[id] || { nome: 'Sem categoria', icone: '❓' }, v })).sort((a, b) => b.v - a.v);
-      const tot = arr.reduce((t, x) => t + x.v, 0) || 1, cor = (m[S.filtroCat] || {}).cor || '#7c6cff';
-      if (arr.length > 1 || (arr[0] && arr[0].c.pai_id)) quebra = `<div class="card" style="margin-top:12px">${arr.map(x => `<div class="bar-row"><div style="font-size:17px">${esc(x.c.icone)}</div><div><div class="n"><span>${esc(x.c.pai_id ? x.c.nome : 'Geral')}</span><span>${Math.round(x.v / tot * 100)}%</span></div><div class="bar"><i style="width:${(x.v / arr[0].v * 100).toFixed(1)}%;background:${cor}"></i></div></div><div class="num" style="font-weight:650;font-size:14px">${fmt(x.v)}</div></div>`).join('')}</div>`;
+      lista.forEach(l => {
+        if (l.tipo === 'transferencia') return;
+        const k = l.categoria_id || '_';
+        const g = subs[k] || (subs[k] = { c: m[k] || { nome: 'Sem categoria', icone: '❓' }, pago: 0, prev: 0, n: 0 });
+        if (l.pago) g.pago += +l.valor; else g.prev += +l.valor; g.n++;
+      });
+      const arr = Object.values(subs).sort((a, b) => (b.pago + b.prev) - (a.pago + a.prev));
+      const cor = (m[S.filtroCat] || {}).cor || '#7c6cff';
+      const tipoTop = (m[S.filtroCat] || {}).tipo;
+      if (arr.length) quebra = `<div class="card" style="margin-top:12px">${linhasCategoria(arr.map(g => ({ nome: g.c.pai_id ? g.c.nome : 'Geral', icone: g.c.icone, cor, catId: null, pago: g.pago, prev: g.prev, n: g.n })), tipoTop === 'receita' ? 'receita' : 'despesa')}</div>`;
     }
+    let aPagar = 0, aReceber = 0;
+    lista.forEach(l => { if (l.pago || l.tipo === 'transferencia' || isNeutro(l, m) && S.caixa !== 'obra') return; if (l.tipo === 'receita') aReceber += +l.valor; else aPagar += +l.valor; });
+    const notaPrev = (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
       <div class="summary">
         <div class="s"><div class="k">Entradas</div><div class="v num pos">${fmt(ent)}</div></div>
         <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(sai)}</div></div>
         <div class="s"><div class="k">Resultado</div><div class="v num ${res < 0 ? 'neg' : ''}">${fmt(res)}</div></div>
-      </div>
+      </div>${notaPrev}
       ${grupos.length ? grupos.map(g => {
         const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
         return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
@@ -1324,6 +1333,74 @@
   }
 
   // =====================================================================
+  // POR CATEGORIA: entradas e saídas do mês, pago x previsto
+  // =====================================================================
+  function resumoPorCategoria(lista) {
+    const m = catMap(), ids = obraIds(), obraModo = S.caixa === 'obra';
+    const grupos = { receita: {}, despesa: {} };
+    lista.forEach(l => {
+      if (l.tipo === 'transferencia' || !noCaixa(l, ids)) return;
+      if (!obraModo && isNeutro(l, m)) return;
+      const c = m[l.categoria_id];
+      let key, nome, icone, cor, catId;
+      if (obraModo) {
+        const sub = c && c.pai_id ? c : null;
+        key = sub ? sub.id : 'd:' + (l.descricao || 'Sem descrição').trim().toLowerCase();
+        nome = sub ? sub.nome : (l.descricao || 'Sem descrição').trim(); icone = '🏗️'; cor = '#eab308'; catId = sub ? sub.id : null;
+      } else {
+        const t = topCat(c, m);
+        key = t ? t.id : '_'; nome = t ? t.nome : 'A classificar'; icone = t ? t.icone : '❓'; cor = t ? t.cor : '#94a3b8'; catId = t ? t.id : null;
+      }
+      const g = grupos[l.tipo][key] || (grupos[l.tipo][key] = { nome, icone, cor, catId, pago: 0, prev: 0, n: 0, q: obraModo && !catId ? nome : null });
+      if (l.pago) g.pago += +l.valor; else g.prev += +l.valor;
+      g.n++;
+    });
+    const arr = o => Object.values(o).sort((a, b) => (b.pago + b.prev) - (a.pago + a.prev));
+    const soma = (a, k) => a.reduce((t, g) => t + g[k], 0);
+    const rec = arr(grupos.receita), desp = arr(grupos.despesa);
+    return { rec, desp, recPago: soma(rec, 'pago'), recPrev: soma(rec, 'prev'), despPago: soma(desp, 'pago'), despPrev: soma(desp, 'prev') };
+  }
+
+  function linhasCategoria(arr, tipo) {
+    if (!arr.length) return `<div class="empty" style="padding:16px">Nada ${tipo === 'receita' ? 'a receber' : 'a pagar'} neste mês.</div>`;
+    const max = Math.max(...arr.map(g => g.pago + g.prev)) || 1;
+    const prevTxt = tipo === 'receita' ? 'a receber' : 'a pagar';
+    return arr.map(g => {
+      const tot = g.pago + g.prev;
+      const attrs = g.catId ? `role="button" data-action="ver-cat" data-id="${g.catId}"` : (g.q ? `role="button" data-action="buscar" data-q="${esc(g.q)}"` : '');
+      return `<div class="bar-row ${attrs ? 'click' : ''}" ${attrs}><div style="font-size:19px">${esc(g.icone)}</div>
+        <div><div class="n"><span>${esc(g.nome)}</span><span>${g.n} lanç.</span></div>
+          <div class="bar duo"><i style="width:${(g.pago / max * 100).toFixed(1)}%;background:${g.cor}"></i><i style="width:${(g.prev / max * 100).toFixed(1)}%;background:${hexA(g.cor, .35)}"></i></div>
+          <div class="sub-vals">${g.pago ? `<span>${tipo === 'receita' ? 'recebido' : 'pago'} ${fmt(g.pago)}</span>` : ''}${g.prev ? `<span class="prev">${prevTxt} ${fmt(g.prev)}</span>` : ''}</div></div>
+        <div class="num" style="font-weight:700;font-size:14px;${tipo === 'receita' ? 'color:var(--green)' : ''}">${fmt(tot)}</div></div>`;
+    }).join('');
+  }
+
+  function viewPorCategoria() {
+    const R = resumoPorCategoria(S.lancMes || []);
+    const res = R.recPago + R.recPrev - R.despPago - R.despPrev;
+    const resPago = R.recPago - R.despPago;
+    return `${topbar('Por categoria', '', '', 'lancamentos')}
+      ${caixaSeg()}
+      <div class="monthnav card" style="padding:8px">
+        <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(S.mes)}</div>
+        <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
+      </div>
+      <div class="summary">
+        <div class="s"><div class="k">Entradas</div><div class="v num pos">${fmt(R.recPago + R.recPrev)}</div>${R.recPrev ? `<div class="k">${fmt(R.recPrev)} a receber</div>` : ''}</div>
+        <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(R.despPago + R.despPrev)}</div>${R.despPrev ? `<div class="k">${fmt(R.despPrev)} a pagar</div>` : ''}</div>
+        <div class="s"><div class="k">Resultado previsto</div><div class="v num ${res < 0 ? 'neg' : ''}">${fmt(res)}</div><div class="k">até agora ${fmt(resPago)}</div></div>
+      </div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>pago / recebido</span><span><i style="background:${hexA('#7c6cff', .35)}"></i>programado (fixas, faturas)</span></div>
+      <div class="section-title">Entradas · ${fmt(R.recPago + R.recPrev)}</div>
+      <div class="card">${linhasCategoria(R.rec, 'receita')}</div>
+      <div class="section-title">Saídas · ${fmt(R.despPago + R.despPrev)}</div>
+      <div class="card">${linhasCategoria(R.desp, 'despesa')}</div>
+      <div class="faint" style="font-size:12px;margin:10px 4px">Toque numa categoria para ver os lançamentos e as subcategorias. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
+  }
+
+  // =====================================================================
   // Atalhos de onboarding
   // =====================================================================
   async function criarContasSugeridas() {
@@ -1368,7 +1445,7 @@
       case 'ver-conta': S.filtroConta = id; S.filtro = 'todos'; go('lancamentos'); break;
       case 'limpar-conta': S.filtroConta = null; render(); break;
       case 'limpar-cat': S.filtroCat = null; render(); break;
-      case 'ver-cat': if (id) verCategoria(id); else escolherCategoria(); break;
+      case 'ver-cat': if (id) verCategoria(id); else { if (S.view !== 'lancamentos' && S.view !== 'porcat') { S.mes = mesDe(hoje()); S.lancMes = S.atual; } S.filtroCat = null; go('porcat'); } break;
       case 'caixa': S.caixa = a.dataset.c; store.set('fin_caixa', S.caixa); S.filtroCat = null; render(); break;
       case 'buscar': S.busca = a.dataset.q; S.filtroCat = null; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); try { S.buscaRes = await runSearch(S.busca); } catch (e) {} render(); break;
       case 'filtro': S.filtro = a.dataset.f; render(); break;

@@ -347,3 +347,11 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .bar-row.click { cursor: pointer; border-radius: 10px; }
 .bar-row.click:active { background: var(--card-2); }
 .sug { font-size: 13px; color: var(--accent-2); min-height: 18px; margin: 6px 4px 0; }
+.bar.duo { display: flex; }
+.bar.duo > i { border-radius: 0; }
+.bar.duo > i:first-child { border-radius: 99px 0 0 99px; }
+.bar.duo > i:last-child { border-radius: 0 99px 99px 0; }
+.sub-vals { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.sub-vals .prev { color: var(--amber); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 10px 4px 0; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
