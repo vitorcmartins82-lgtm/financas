@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.7.2';
+  const VERSION = '1.7.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1565,12 +1565,14 @@
   const grupoDe = top => { const g = top && GRUPOS.find(x => x[3].test(top.nome)); return g ? { nome: g[0], icone: g[1], cor: g[2] } : { nome: 'Outros', icone: '📦', cor: '#94a3b8' }; };
 
   // agrega o mês: nível 1 (categoria-mãe ou grupo) com nível 2 (subcategoria ou categoria)
-  function agregarCategorias(lista, tipo, modo) {
+  function agregarCategorias(lista, tipo, modo, opts = {}) {
     const m = catMap(), ids = obraIds(), obraModo = S.caixa === 'obra';
+    const incluiObra = opts.soObra || S.caixa === 'tudo';
     const out = {};
     lista.forEach(l => {
-      if (l.tipo !== tipo || !noCaixa(l, ids) || isAjuste(l)) return;
-      if (!obraModo && isNeutro(l, m)) return;
+      if (l.tipo !== tipo || isAjuste(l)) return;
+      if (opts.soObra ? !isObra(l, ids) : !noCaixa(l, ids)) return;
+      if (!obraModo && isNeutro(l, m) && !(incluiObra && isObra(l, ids))) return;
       const c = m[l.categoria_id], t = topCat(c, m);
       let k1, n1, i1, c1, kind1, id1, k2, n2, i2, kind2, id2;
       if (modo === 'grupos' && tipo === 'despesa') {
@@ -1612,7 +1614,7 @@
     const R = agregarCategorias(S.lancMes || [], tipo, modo);
     S.expand = S.expand || new Set();
     const unico = R.arr.length === 1;
-    const cards = R.arr.map(g => {
+    const cardHtml = (g, totRef, unico, nota) => {
       const aberto = unico || S.expand.has(g.key);
       const subs = aberto ? `<div class="gsubs">${g.subs.map(x => `<div class="gsub ${x.kind ? 'click' : ''}" ${x.kind ? `role="button" data-action="abrir-det" data-kind="${x.kind}" data-id="${esc(x.id)}"` : ''}>
             <div class="gsub-i">${esc(x.icone)}</div><div class="gsub-n">${esc(x.nome)}${x.prev ? `<small>${tipo === 'receita' ? 'a receber' : 'a pagar'} ${fmt(x.prev)}</small>` : ''}</div><div class="num">${fmt(x.tot)}</div></div>`).join('')}
@@ -1620,10 +1622,14 @@
       return `<div class="gcard ${aberto ? 'open' : ''}">
         <div class="gcard-h" role="button" data-action="expandir" data-k="${esc(g.key)}">
           <div class="gicon" style="background:${g.cor}">${esc(g.icone)}</div>
-          <div class="gname"><div>${esc(g.nome)}</div><div class="muted">${pct(g.tot, R.tot)}${g.prev ? ` · ${fmt(g.prev)} ${tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
+          <div class="gname"><div>${esc(g.nome)}</div><div class="muted">${nota || pct(g.tot, totRef)}${g.prev ? ` · ${fmt(g.prev)} ${tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
           <div class="num gval ${tipo === 'receita' ? 'pos' : ''}">${fmt(g.tot)}</div><div class="chev">${aberto ? '▴' : '▾'}</div>
         </div>${subs}</div>`;
-    }).join('');
+    };
+    const cards = R.arr.map(g => cardHtml(g, R.tot, unico)).join('');
+    // Pessoal: o Caixa da obra aparece à parte (não soma no gasto pessoal)
+    const O = S.caixa === 'pessoal' ? agregarCategorias(S.lancMes || [], tipo, 'cats', { soObra: true }) : null;
+    const obraCards = O && O.arr.length ? `<div class="section-title">Caixa da obra · fora do pessoal</div><div class="gcards">${O.arr.map(g => cardHtml({ ...g, key: 'obra:' + g.key }, O.tot, false, '🏗️ obra')).join('')}</div>` : '';
     const rotulo = tipo === 'receita' ? 'entradas esse mês' : 'gastos esse mês';
     return `${topbar('Por categoria', '', '', 'lancamentos')}
       ${caixaSeg()}
@@ -1636,7 +1642,8 @@
       <div class="ring-wrap">${anel(R.arr, R.tot)}<div class="ring-c"><div class="num ring-v">${fmtCompacto(R.tot)}</div><div class="muted">${rotulo}</div>${R.prev ? `<div class="faint ring-p">inclui ${fmt(R.prev)} programado</div>` : ''}</div></div>
       ${tipo === 'despesa' ? `<div class="seg pill-seg">${[['cats', 'Categorias'], ['grupos', 'Grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
       <div class="gcards">${cards || `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}</div>
-      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
+      ${obraCards}
+      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? 'No modo Pessoal, o Caixa da obra aparece à parte e não soma no total; "Não é gasto" fica de fora.' : ''}</div>`;
   }
 
   // ---------- Tela de detalhe da categoria / grupo ----------
