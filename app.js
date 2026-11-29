@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.1.0';
+  const VERSION = '2.1.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -490,7 +490,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {};
+      S.fxCache = {}; S.fxSal = {};
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
   }
@@ -552,6 +552,7 @@
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
+    if (S.view === 'fixas' && S.caixa !== 'obra' && !(S.fxSal && S.fxSal[S.fxMes || mesDe(hoje())])) carregarFxSaldo(S.fxMes || mesDe(hoje()));
   }
 
   function go(view) {
@@ -1023,6 +1024,32 @@
     if (S.view === 'fixas' && S.fxMes === mes) render();
   }
 
+  // quanto um lançamento muda o saldo do modo atual (Pessoal = contas − obra; Obra = caixa da obra; Tudo = contas)
+  function deltaModo(l, ids = obraIds()) {
+    const c = S.contas, inc = id => { const x = c.find(y => y.id === id); return !!x && x.ativa && x.incluir_no_total; };
+    const v = +l.valor;
+    let tot = 0;
+    if (l.tipo === 'receita') tot = inc(l.conta_id) ? v : 0;
+    else if (l.tipo === 'despesa') tot = inc(l.conta_id) ? -v : 0;
+    else tot = (inc(l.conta_destino_id) ? v : 0) - (inc(l.conta_id) ? v : 0);
+    const ob = l.tipo !== 'transferencia' && isObra(l, ids) && !obraPessoal(l, ids) ? (l.tipo === 'receita' ? v : -v) : 0;
+    return S.caixa === 'tudo' ? tot : S.caixa === 'obra' ? ob : tot - ob;
+  }
+
+  async function carregarFxSaldo(mes) {
+    S.fxSal = S.fxSal || {};
+    if (S.fxSal[mes] || S.fxSal['_' + mes]) return;
+    S.fxSal['_' + mes] = true;
+    const ini = mesRange(mes).ini;
+    try {
+      S.fxSal[mes] = mes > mesDe(hoje())
+        ? (await api.lanc.pendentes(addDays(ini, -1)))
+        : (await api.lanc.range(ini, '2100-12-31')).filter(l => l.pago);
+    } catch (e) { S.fxSal[mes] = []; toast('Erro ao calcular saldo: ' + e.message); }
+    delete S.fxSal['_' + mes];
+    if (S.view === 'fixas' && (S.fxMes || mesDe(hoje())) === mes) render();
+  }
+
   const semPrevObra = titulo => `${titulo}${caixaSeg()}<div class="card empty" style="padding:22px;margin-top:12px"><div class="e">🏗️</div><b>O caixa da obra não tem contas fixas nem previsão.</b><br>Lá aparece só o que já aconteceu. Gastos da obra feitos com seu cartão ou conta pessoal, e os reembolsos, ficam no <b>Pessoal</b>, marcados como obra.</div>`;
 
   function viewFixas() {
@@ -1072,31 +1099,42 @@
           <div><div class="n"><span>${esc(g.nome)}</span><span>${pct(g.tot, R.tot)}</span></div><div class="bar"><i style="width:${(g.tot / max * 100).toFixed(1)}%;background:${g.cor}"></i></div></div>
           <div class="num" style="font-weight:700;font-size:14px">${fmt(g.tot)}</div></div>`).join('') : '<div class="empty" style="padding:16px">Nenhum gasto neste mês.</div>'}</div>`;
     }
-    // saldo do mês: entradas, saídas e restante (passado = consolidado; atual/futuro = realizado + previsto)
-    const ids = obraIds(), consolidado = mes < mes0;
-    let entR = 0, entP = 0, saiR = 0, saiP = 0;
-    lista.concat(fixasMes.filter(l => l.virtual)).forEach(l => {
-      if (!noCaixa(l, ids) || !contaNoFluxo(l, m, ids)) return;
-      if (consolidado && !l.pago) return;
-      const v = +l.valor;
-      if (l.tipo === 'receita') l.pago ? entR += v : entP += v; else l.pago ? saiR += v : saiP += v;
-    });
-    const ent = entR + entP, sai = saiR + saiP, rest = ent - sai;
-    const futuro = mes > mes0, nm = nomeMes(mes);
-    const cel = (rot, val, cls, sub) => `<div><span>${rot}</span><b class="num ${cls}">${fmt(val)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
-    let corpo, nota, selo;
-    if (consolidado) {
-      selo = '<span class="badge ok">consolidado</span>';
-      corpo = cel('Entrou', ent, 'pos') + cel('Saiu', sai, 'neg') + cel(rest < 0 ? 'Faltou' : 'Sobrou', Math.abs(rest), rest < 0 ? 'neg' : '');
-      nota = 'Só o que foi pago e recebido.';
-    } else if (futuro) {
-      selo = '<span class="badge pend">ainda não aconteceu</span>';
-      corpo = cel('Vai entrar', ent, 'prev', 'previsto') + cel('Vai sair', sai, 'prev', 'a pagar') + cel(rest < 0 ? 'Vai faltar' : 'Deve sobrar', Math.abs(rest), rest < 0 ? 'neg' : 'prev', 'previsto');
-      nota = `Nada de ${nm} foi pago nem recebido ainda. São só as fixas, faturas e parcelas previstas; gastos do dia a dia ainda vão entrar.`;
-    } else {
-      selo = '<span class="badge pend">em andamento</span>';
-      corpo = cel('Já entrou', entR, 'pos', entP ? `+ ${fmt(entP)} a receber` : '') + cel('Já saiu', saiR, 'neg', saiP ? `+ ${fmt(saiP)} a pagar` : '') + cel(rest < 0 ? 'Vai faltar' : 'Deve sobrar', Math.abs(rest), rest < 0 ? 'neg' : 'prev', 'com o previsto');
-      nota = 'Os números grandes são o que já aconteceu. "A receber" e "a pagar" ainda não aconteceram.';
+    // saldo do mês: começou com + entrou − saiu (± acertos) = terminou com. Bate com o saldo real das contas.
+    const ids = obraIds(), consolidado = mes < mes0, futuro = mes > mes0, nm = nomeMes(mes);
+    const base = S.fxSal && S.fxSal[mes];
+    const linS = (rot, v, cls, sub, tot) => `<div class="pos-l ${tot ? 'pos-tot' : ''}"><span>${rot}${sub ? `<small>${sub}</small>` : ''}</span><b class="num ${cls}">${v}</b></div>`;
+    const sinal = v => (v < 0 ? '− ' : '+ ') + fmt(Math.abs(v));
+    let corpo = '', nota = '', selo = '';
+    if (!base) corpo = '<div class="loading" style="height:90px"><div class="spinner"></div></div>';
+    else {
+      const balHoje = calcPainel().saldoTotal;
+      let ent = 0, sai = 0, aj = 0, entP = 0, saiP = 0, ini;
+      const ini0 = mesRange(mes).ini, fim0 = mesRange(mes).fim;
+      if (!futuro) {
+        // saldo no início do mês = saldo de hoje − tudo que foi pago desde o dia 1
+        // acertos de saldo corrigem o passado: não entram na conta de volta (o começo já fica corrigido)
+        ini = balHoje - base.reduce((t, l) => t + (isAjuste(l) ? 0 : deltaModo(l, ids)), 0);
+        base.filter(l => l.data <= fim0).forEach(l => { const d = deltaModo(l, ids); if (!d) return; if (isAjuste(l)) aj += d; else if (d > 0) ent += d; else sai -= d; });
+      } else {
+        ini = balHoje + base.reduce((t, l) => t + deltaModo(l, ids), 0);
+      }
+      const atrasAnt = futuro ? [] : (S.pend || []).filter(l => !l.pago && l.data < ini0); // atrasadas de meses anteriores ainda vão sair
+      if (!consolidado) lista.filter(l => !l.pago).concat(fixasMes.filter(l => l.virtual), atrasAnt).forEach(l => { const d = deltaModo(l, ids); if (d > 0) entP += d; else saiP -= d; });
+      const fimR = ini + ent - sai, fimP = fimR + entP - saiP, subIni = `em ${fmtCurto(ini0)}${!futuro && base.some(l => isAjuste(l) && deltaModo(l, ids)) ? ' · já corrigido pelos acertos de saldo' : ''}`;
+      if (consolidado) {
+        selo = '<span class="badge ok">consolidado</span>';
+        corpo = linS('Começou com', fmt(ini), ini < 0 ? 'neg' : '', subIni) + linS('Entrou', '+ ' + fmt(ent), 'pos') + linS('Saiu', '− ' + fmt(sai), 'neg') + linS(`Terminou com`, fmt(fimR), fimR < 0 ? 'neg' : 'pos', `em ${fmtCurto(fim0)} · resultado do mês ${sinal(ent - sai)}`, true);
+        nota = 'Só o que foi pago e recebido. Transferências entre suas contas não contam.';
+      } else if (futuro) {
+        selo = '<span class="badge pend">ainda não aconteceu</span>';
+        corpo = linS('Começa com', fmt(ini), ini < 0 ? 'neg' : 'prev', 'previsto, se tudo do mês anterior acontecer') + linS('Vai entrar', '+ ' + fmt(entP), 'prev') + linS('Vai sair', '− ' + fmt(saiP), 'prev') + linS(fimP < 0 ? 'Vai faltar' : 'Deve terminar com', fmt(Math.abs(fimP)), fimP < 0 ? 'neg' : 'prev', `resultado do mês ${sinal(entP - saiP)}`, true);
+        nota = `Nada de ${nm} aconteceu ainda. Só fixas, faturas, parcelas e o que está lançado a pagar ou receber; gastos do dia a dia ainda vão entrar.`;
+      } else {
+        selo = '<span class="badge pend">em andamento</span>';
+        corpo = linS('Começou com', fmt(ini), ini < 0 ? 'neg' : '', subIni) + linS('Já entrou', '+ ' + fmt(ent), 'pos') + linS('Já saiu', '− ' + fmt(sai), 'neg') + linS('Saldo hoje', fmt(fimR), fimR < 0 ? 'neg' : 'pos', 'igual ao das suas contas', true)
+          + ((entP || saiP) ? (entP ? linS('Ainda vai entrar', '+ ' + fmt(entP), 'prev') : '') + (saiP ? linS('Ainda vai sair', '− ' + fmt(saiP), 'prev') : '') + linS(fimP < 0 ? 'Vai faltar' : 'Deve terminar com', fmt(Math.abs(fimP)), fimP < 0 ? 'neg' : 'prev', `em ${fmtCurto(fim0)}`, true) : '');
+        nota = 'Transferências entre suas contas não contam como entrada nem saída.';
+      }
     }
     const fAnt = (S.fechamentos || {})[addMeses(mes, -1)];
     let abertura = '';
@@ -1106,7 +1144,7 @@
     }
     const saldoMes = `<div class="card mes-saldo ${futuro ? 'fut' : ''}">${abertura}
         <div class="mes-saldo-h"><span>${futuro ? 'Previsão do mês' : 'Saldo do mês'}</span>${selo}</div>
-        <div class="prev-grid" style="margin-top:8px">${corpo}</div>
+        <div style="margin-top:6px">${corpo}</div>
         <div class="faint" style="font-size:11.5px;margin-top:8px">${nota} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
       </div>`;
     return `${top}${caixaSeg()}${nav}${saldoMes}
