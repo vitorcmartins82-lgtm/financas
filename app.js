@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.3.4';
+  const VERSION = '2.5.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -365,7 +365,7 @@
   const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
   const saldoObra = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
-  const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Pessoal'], ['obra', '🏗️ Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+  const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
     const h = hoje();
@@ -746,7 +746,7 @@
       if (vistos.has(a.id)) return;
       const k = chaveDesc(a.descricao); if (!k) return;
       const b = rec.find(x => x.id !== a.id && !vistos.has(x.id) && x.conta_id === a.conta_id && Math.abs(+x.valor - +a.valor) < 0.005 && chaveDesc(x.descricao) === k && Math.abs((parseYmd(x.data) - parseYmd(a.data)) / 864e5) <= 3 && !(x.fixa_id && a.fixa_id));
-      if (b) { vistos.add(a.id); vistos.add(b.id); if (avisos.filter(v => v.tipo === 'dup').length < 2) avisos.push({ tipo: 'dup', ico: '👯', cls: 'amber', q: a.descricao, txt: `<b>Cobrança repetida?</b> ${esc(a.descricao)} ${fmt(a.valor)} aparece 2 vezes (${fmtCurto(a.data)} e ${fmtCurto(b.data)}). Confira se não cobraram em dobro.` }); }
+      if (b) { vistos.add(a.id); vistos.add(b.id); if (avisos.filter(v => v.tipo === 'dup').length < 2) avisos.push({ tipo: 'dup', ico: '🖥️', cls: 'amber', q: a.descricao, txt: `<b>Chama o VAR: cobrança repetida?</b> ${esc(a.descricao)} ${fmt(a.valor)} aparece 2 vezes (${fmtCurto(a.data)} e ${fmtCurto(b.data)}). Confira se não cobraram em dobro.` }); }
     });
     // 2) assinatura nova ou que aumentou
     const subs = {};
@@ -767,7 +767,7 @@
       if (media > 50 && cur > media * 1.25 && cur - media > 150) avisos.push({ tipo: 'cat', ico: '🔺', cls: 'amber', txt: `<b>${esc(m[id].nome)}</b> já está em ${fmt(cur)} este mês, ${fmt(cur - media)} acima da sua média (${fmt(media)}).`, go: null });
     });
     // 4) cartão perto do limite
-    listaCartoes().forEach(c => { if (!c.limite) return; const r = resumoCartao(c); const pc = r.usado / c.limite; if (pc >= 0.85) avisos.push({ tipo: 'lim', ico: '💳', cls: pc >= 1 ? 'red' : 'amber', go: 'cartoes', txt: `<b>${esc(c.nome)}</b> com ${Math.round(pc * 100)}% do limite usado (${fmt(r.usado)} de ${fmt(c.limite)}). Sobram ${fmt(Math.max(c.limite - r.usado, 0))}.` }); });
+    listaCartoes().forEach(c => { if (!c.limite) return; const r = resumoCartao(c); const pc = r.usado / c.limite; if (pc >= 0.85) avisos.push({ tipo: 'lim', ico: pc >= 1 ? '🟥' : '🟨', cls: pc >= 1 ? 'red' : 'amber', go: 'cartoes', txt: `<b>${pc >= 1 ? 'Cartão vermelho' : 'Cartão amarelo'}: ${esc(c.nome)}</b> com ${Math.round(pc * 100)}% do limite usado (${fmt(r.usado)} de ${fmt(c.limite)}). Sobram ${fmt(Math.max(c.limite - r.usado, 0))}.` }); });
     // 5) vencimentos da semana
     const semana = agruparFaturas((S.pend || []).filter(l => l.tipo !== 'receita' && l.data >= h && l.data <= addDays(h, 7) && noCaixa(l, ids)));
     if (semana.length) avisos.push({ tipo: 'sem', ico: '🗓️', cls: 'blue', txt: `<b>Esta semana vencem ${semana.length}</b> ${semana.length > 1 ? 'contas' : 'conta'}: ${fmt(semana.reduce((t, x) => t + +(x.valor != null ? x.valor : x.tot || 0), 0))}.` });
@@ -934,6 +934,45 @@
     await salvarRateio(cfg); await refresh();
   }
 
+  // =====================================================================
+  // MOVIMENTO DO MÊS: sem caixa x caixa da obra x com caixa (só o que já aconteceu)
+  // =====================================================================
+  function movimentoMes(lista) {
+    const ids = obraIds(), R = { sem: { ent: 0, sai: 0 }, obra: { ent: 0, sai: 0 }, com: { ent: 0, sai: 0 } };
+    lista.forEach(l => {
+      if (!l.pago || l.tipo === 'transferencia' || isAjuste(l)) return;
+      const v = +l.valor, k = isObra(l, ids) && !obraPessoal(l, ids) ? 'obra' : 'sem', c = l.tipo === 'receita' ? 'ent' : 'sai';
+      R[k][c] += v; R.com[c] += v;
+    });
+    return R;
+  }
+
+  function quadroMovimento() {
+    const mes0 = mesDe(hoje());
+    const lista = [...new Map([...(S.atual || [])].map(l => [l.id, l])).values()];
+    const R = movimentoMes(lista);
+    const col = (k, rot, cls) => { const x = R[k], res = x.ent - x.sai; return `<button class="mov-c ${S.caixa === k.replace('sem', 'pessoal').replace('com', 'tudo') ? 'on' : ''} ${cls}" data-action="caixa" data-c="${k === 'sem' ? 'pessoal' : k === 'com' ? 'tudo' : 'obra'}">
+        <span class="mov-t">${rot}</span>
+        <span class="mov-l"><i>Entrou</i><b class="num pos">${fmt(x.ent)}</b></span>
+        <span class="mov-l"><i>Saiu</i><b class="num neg">${fmt(x.sai)}</b></span>
+        <span class="mov-l mov-r"><i>Resultado</i><b class="num ${res < 0 ? 'neg' : 'pos'}">${res < 0 ? '−' : '+'} ${fmt(Math.abs(res))}</b></span></button>`; };
+    return `<div class="section-title">Movimento de ${nomeMes(mes0).split(' ')[0]} até hoje</div>
+      <div class="mov">${col('sem', '👤 Sem caixa', '')}${col('obra', '🏗️ Caixa da obra', 'obra')}${col('com', 'Com caixa', '')}</div>
+      <div class="faint" style="font-size:11.5px;margin:6px 4px 0">Só o que já foi pago ou recebido. Transferências entre suas contas e acertos de saldo não contam. Toque numa coluna para ver só aquela visão.</div>`;
+  }
+
+  // caixa da obra mês a mês (modo Caixa da obra)
+  function obraMesAMes() {
+    const mes0 = mesDe(hoje());
+    const todos = [...new Map([...(S.hist || []), ...(S.atual || [])].map(l => [l.id, l])).values()];
+    const meses = [0, 1, 2, 3].map(i => addMeses(mes0, -i));
+    const linhas = meses.map(mm => { const R = movimentoMes(todos.filter(l => l.data.slice(0, 7) === mm)).obra; return { mm, ...R, res: R.ent - R.sai }; }).filter(x => x.ent || x.sai);
+    if (!linhas.length) return '';
+    return `<div class="section-title">Caixa da obra mês a mês</div><div class="card" style="padding:6px 14px">${linhas.map(x => `
+      <div class="pos-l"><span>${nomeMes(x.mm).replace(/^./, c => c.toUpperCase())}<small>entrou ${fmt(x.ent)} · saiu ${fmt(x.sai)}</small></span><b class="num ${x.res < 0 ? 'neg' : 'pos'}">${x.res < 0 ? '−' : '+'} ${fmt(Math.abs(x.res))}</b></div>`).join('')}
+      <div class="faint" style="font-size:11.5px;padding:6px 0 8px">Saldo do caixa hoje: <b>${fmt(saldoObra())}</b>. Acertos de saldo não entram nas somas.</div></div>`;
+  }
+
   function calcPosicao(P) {
     const h = hoje(), ids = obraIds(), m = catMap(), cm = contaMap();
     const ate = mesRange(mesDe(addDays(h, 20))).fim;
@@ -1006,11 +1045,11 @@
     if (P.vence2.length) alerts.push(`<button class="alert amber" data-action="ver-pendentes"><span class="ico">📅</span><span class="t"><b>${P.vence2.length}</b> vence${P.vence2.length > 1 ? 'm' : ''} hoje ou amanhã · ${fmt(P.vence2.reduce((s, l) => s + +l.valor, 0))}</span>${ICON.next}</button>`);
     if (P.modo === 'pessoal' && P.saldoTotal < 0) alerts.push(`<button class="alert red" data-action="caixa" data-c="obra"><span class="ico">🏗️</span><span class="t">Seu pessoal está <b>negativo em ${fmt(Math.abs(P.saldoTotal))}</b>: pelo lançado, a obra deveria ter ${fmt(P.sObra)} e suas contas têm ${fmt(P.saldoContas)}. Falta lançar gastos da obra ou dinheiro dela foi usado no pessoal.</span>${ICON.next}</button>`);
     if (P.modo !== 'obra' && P.previsao < 0) alerts.push(`<div class="alert amber"><span class="ico">📉</span><span class="t">A previsão para o fim do mês fica <b>negativa</b> (${fmt(P.previsao)}).</span></div>`);
-    { const mf = mesParaFechar(); if (mf && !(S.fechamentos || {})[mf]) alerts.push(`<button class="alert blue" data-go="fechar"><span class="ico">🧾</span><span class="t"><b>Fechar ${nomeMes(mf)}</b>: confira o saldo real de cada conta</span>${ICON.next}</button>`); }
+    { const mf = mesParaFechar(); if (mf && !(S.fechamentos || {})[mf]) alerts.push(`<button class="alert blue" data-go="fechar"><span class="ico">🧾</span><span class="t"><b>Apito final de ${nomeMes(mf)}</b>: feche o mês conferindo o saldo real de cada conta</span>${ICON.next}</button>`); }
     if (P.classificar.length) alerts.push(`<button class="alert blue" data-action="ver-classificar"><span class="ico">🏷️</span><span class="t"><b>${P.classificar.length}</b> lançamento${P.classificar.length > 1 ? 's' : ''} a classificar este mês</span>${ICON.next}</button>`);
     let INS = null;
     if (P.modo !== 'obra') { try { INS = calcInsights(); INS.avisos.forEach(a => alerts.push(`<${a.go ? `button data-go="${a.go}"` : a.q ? `button data-action="buscar" data-q="${esc(a.q)}"` : 'div'} class="alert ${a.cls || 'amber'}"><span class="ico">${a.ico}</span><span class="t">${a.txt}</span>${a.go || a.q ? ICON.next : ''}</${a.go || a.q ? 'button' : 'div'}>`)); } catch (e) { console.warn('insights', e); } }
-    if (!alerts.length) alerts.push(`<div class="alert blue"><span class="ico">✅</span><span class="t">Nada atrasado. Tudo em dia.</span></div>`);
+    if (!alerts.length) alerts.push(`<div class="alert blue"><span class="ico">✅</span><span class="t">Defesa em dia: nada atrasado.</span></div>`);
 
     const onboarding = !S.contas.length ? `
       <div class="card" style="margin-top:14px">
@@ -1029,11 +1068,11 @@
     const maxG = P.gastos[0]?.v || 1;
     const totalG = P.gastos.reduce((s, g) => s + g.v, 0);
     const ultimos = P.ultimos;
-    const heroLabel = P.modo === 'obra' ? '🏗️ Caixa da obra' : P.modo === 'pessoal' ? '👤 Seu saldo pessoal' : 'Saldo em contas';
+    const heroLabel = P.modo === 'obra' ? '🏗️ Caixa da obra' : P.modo === 'pessoal' ? '👤 Seu saldo (sem caixa da obra)' : 'Saldo em contas (com caixa da obra)';
     const heroNota = P.modo === 'tudo' && P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Desse total, da obra</span><b class="num">${fmt(P.sObra)}</b></div>` : (P.modo === 'pessoal' ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Contas ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}</span></div>` : '');
 
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
-    return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, mes.charAt(0).toUpperCase() + mes.slice(1), `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
+    return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, `${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!`, `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
       ${caixaSeg()}
       <section class="hero ${P.modo === 'obra' ? 'obra' : ''}">
         <div class="label">${heroLabel}</div>
@@ -1044,11 +1083,14 @@
         </div>
         ${P.modo === 'obra' ? '' : `<div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>`}
         ${heroNota}
+        ${P.entr || P.said ? `<div class="placar"><span><span class="pl-t">⚽ Placar do mês (entrou x saiu)</span><b class="num">${fmt(P.entr)} x ${fmt(P.said)}</b></span><span class="res ${P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'}">${P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'}</span></div>` : ''}
       </section>
       ${P.modo === 'pessoal' ? quadroPosicao(P) : ''}
       <div class="alerts">${alerts.join('')}</div>
       ${INS && INS.perdas.length ? cardPerdas(INS.perdas) : ''}
       ${onboarding}
+      ${quadroMovimento()}
+      ${P.modo === 'obra' ? obraMesAMes() : ''}
       ${painelCartoes()}
       <div class="dash-grid">
         <div>
@@ -1064,6 +1106,7 @@
         </div>
         <div>
           <div class="section-title">${P.modo === 'obra' ? 'Maiores saídas da obra no mês' : 'Gastos do mês'} <button data-action="ver-cat" data-id="">Ver por categoria</button></div>
+          ${P.gastos.length && P.modo !== 'obra' ? `<div class="artilheiro" role="button" ${P.gastos[0].c.id ? `data-action="ver-cat" data-id="${P.gastos[0].c.id}"` : ''}><span class="bola">🧨</span><span><small>Bob Dinamite · artilheiro de despesas</small><b>${esc(P.gastos[0].c.icone || '')} ${esc(P.gastos[0].c.nome)}</b></span><span class="num">${fmt(P.gastos[0].v)}</span></div>` : ''}
           <div class="card">${P.gastos.length ? P.gastos.slice(0, P.modo === 'obra' ? 7 : 20).map(g => `
             <div class="bar-row ${g.c.id ? 'click' : ''}" ${g.c.id ? `role="button" data-action="ver-cat" data-id="${g.c.id}"` : (P.modo === 'obra' ? `role="button" data-action="buscar" data-q="${esc(g.c.nome)}"` : '')}><div style="font-size:19px">${esc(g.c.icone)}</div>
               <div><div class="n"><span>${esc(g.c.nome)}</span><span>${Math.round(g.v / totalG * 100)}%</span></div><div class="bar"><i style="width:${(g.v / maxG * 100).toFixed(1)}%;background:${g.c.cor}"></i></div></div>
@@ -1275,7 +1318,7 @@
     if (S.view === 'fixas' && (S.fxMes || mesDe(hoje())) === mes) render();
   }
 
-  const semPrevObra = titulo => `${titulo}${caixaSeg()}<div class="card empty" style="padding:22px;margin-top:12px"><div class="e">🏗️</div><b>O caixa da obra não tem contas fixas nem previsão.</b><br>Lá aparece só o que já aconteceu. Gastos da obra feitos com seu cartão ou conta pessoal, e os reembolsos, ficam no <b>Pessoal</b>, marcados como obra.</div>`;
+  const semPrevObra = titulo => `${titulo}${caixaSeg()}<div class="card empty" style="padding:22px;margin-top:12px"><div class="e">🏗️</div><b>O caixa da obra não tem contas fixas nem previsão.</b><br>Lá aparece só o que já aconteceu. Gastos da obra feitos com seu cartão ou conta pessoal, e os reembolsos, ficam em <b>Sem caixa</b>, marcados como obra.</div>`;
 
   function viewFixas() {
     if (S.caixa === 'obra') return semPrevObra(topbar('Contas fixas', 'Mês a mês: fixas, cartões e parcelas'));
@@ -1370,7 +1413,7 @@
     const saldoMes = `<div class="card mes-saldo ${futuro ? 'fut' : ''}">${abertura}
         <div class="mes-saldo-h"><span>${futuro ? 'Previsão do mês' : 'Saldo do mês'}</span>${selo}</div>
         <div style="margin-top:6px">${corpo}</div>
-        <div class="faint" style="font-size:11.5px;margin-top:8px">${nota} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
+        <div class="faint" style="font-size:11.5px;margin-top:8px">${nota} ${S.caixa === 'pessoal' ? 'Sem o caixa da obra.' : ''}</div>
       </div>`;
     return `${top}${caixaSeg()}${nav}${saldoMes}
       <div class="summary ${futuro ? 'fut' : ''}">
@@ -2243,7 +2286,7 @@
       ${tipo === 'despesa' ? `<div class="seg pill-seg">${[['cats', 'Categorias'], ['grupos', 'Grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
       <div class="gcards">${cards || `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}</div>
       ${obraCards}
-      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? 'No modo Pessoal, o Caixa da obra aparece à parte e não soma no total; "Não é gasto" fica de fora.' : ''}</div>`;
+      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? 'Em Sem caixa, o Caixa da obra aparece à parte e não soma no total; "Não é gasto" fica de fora.' : ''}</div>`;
   }
 
   // ---------- Tela de detalhe da categoria / grupo ----------
@@ -2521,7 +2564,7 @@
       <div class="card" style="padding:6px 10px">${linhas}</div>
       <div class="section-title">Entradas de ${nomeMes(sel.mes)} · ${fmt(sel.ent)}</div>${lista(ent)}
       <div class="section-title">Saídas de ${nomeMes(sel.mes)} · ${fmt(sel.sai)}</div>${lista(sai)}
-      <div class="faint" style="font-size:12px;margin:12px 4px">Conta só o que está lançado como "a pagar/a receber", as faturas dos cartões e as contas fixas dos próximos meses. Gastos do dia a dia não entram: a sobra é o que fica para eles. ${S.caixa === 'pessoal' ? 'Modo Pessoal: a obra fica de fora.' : ''}</div>`;
+      <div class="faint" style="font-size:12px;margin:12px 4px">Conta só o que está lançado como "a pagar/a receber", as faturas dos cartões e as contas fixas dos próximos meses. Gastos do dia a dia não entram: a sobra é o que fica para eles. ${S.caixa === 'pessoal' ? 'Sem caixa: a obra fica de fora.' : ''}</div>`;
   }
 
   // =====================================================================
