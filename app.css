@@ -559,3 +559,27 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .artilheiro { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 2px; align-items: center; }
 .artilheiro > :first-child { grid-row: span 2; }
 .artilheiro .num { grid-column: 2; justify-self: start; margin-left: 0; padding: 0; font-size: 16px; color: #ff6b78; background: none; }
+
+/* ---------- agenda ---------- */
+.ag-cal { padding: 12px 10px; margin-top: 10px; }
+.ag-sem, .ag-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.ag-sem span { font-size: 11px; font-weight: 700; color: var(--faint); padding-bottom: 4px; }
+.ag-c { background: none; border: 1px solid transparent; border-radius: 10px; color: var(--text); font: inherit; padding: 6px 0 4px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+.ag-c span { font-size: 14px; font-weight: 600; }
+.ag-c.vazio { cursor: default; }
+.ag-c.tem { background: var(--card-2); }
+.ag-c.hoje { border-color: var(--cruz); }
+.ag-c.hoje span { color: var(--cruz); font-weight: 800; }
+.ag-c.sel { background: #fff; color: #000; }
+:root[data-theme="light"] .ag-c.sel { background: #111; color: #fff; }
+.ag-c em { display: flex; gap: 2px; height: 6px; }
+.ag-c em i, .ag-leg i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+i.out { background: #f5a524; } i.in { background: var(--green); } i.late { background: var(--cruz); } i.ok { background: #6b6b6b; } i.mais { background: transparent; border: 1px solid var(--muted); width: 5px; height: 5px; }
+.ag-leg { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+.ag-leg span { display: inline-flex; align-items: center; gap: 5px; }
+.ag-tot { display: flex; justify-content: space-between; gap: 10px; margin: 12px 4px 10px; font-size: 13px; color: var(--muted); }
+.ag-tot b { display: block; font-size: 16px; }
+.ag-tot span:last-child { text-align: right; }
+.ag-btn { width: 100%; }
+.ag-d { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 4px 6px; }
+.ag-d.passado { color: var(--faint); }

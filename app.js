@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.6.0';
+  const VERSION = '2.7.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -63,6 +63,7 @@
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     up: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
     down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>',
+    cal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"/></svg>',
     cam: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>'
   };
 
@@ -511,7 +512,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(v)) S.view = v;
     render();
   }
 
@@ -577,14 +578,15 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = ['contas', 'categorias', 'cartoes', 'fechar', 'avisos', 'rateio', 'album'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = ['contas', 'categorias', 'cartoes', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
+    if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
     if (S.view === 'fixas' && S.caixa !== 'obra' && !(S.fxSal && S.fxSal[S.fxMes || mesDe(hoje())])) carregarFxSaldo(S.fxMes || mesDe(hoje()));
   }
@@ -595,6 +597,125 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // AGENDA: vencimentos do mês (fixas, faturas, a pagar e a receber) + exportar .ics
+  // =====================================================================
+  async function carregarAgenda(mes) {
+    S.agCache = S.agCache || {};
+    if (S.agCache['_' + mes]) return; S.agCache['_' + mes] = true;
+    const { ini, fim } = mesRange(mes);
+    try { S.agCache[mes] = await api.lanc.range(ini, fim); } catch (e) { S.agCache[mes] = []; toast('Erro ao carregar a agenda: ' + e.message); }
+    delete S.agCache['_' + mes];
+    if (S.view === 'agenda') render();
+  }
+
+  // compromissos de um mês: lista = lançamentos do mês
+  function agendaMes(mes, lista) {
+    const mes0 = mesDe(hoje()), out = [];
+    lista.forEach(l => {
+      if (l.tipo === 'transferencia' || isAjuste(l) || tagCartao(l)) return;
+      if (!(l.fixa_id || !l.pago)) return;
+      out.push({ uid: l.id, id: l.id, data: l.data, tipo: l.tipo, valor: +l.valor, titulo: l.descricao || (catMap()[l.categoria_id] || {}).nome || 'Lançamento', pago: l.pago, fixa: !!l.fixa_id });
+    });
+    S.fixas.filter(f => f.ativa).forEach(f => {
+      const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mes0, -1);
+      if (mes <= ult || mes < mesDe(f.inicio) || (f.fim && mes > mesDe(f.fim)) || mes < mes0) return;
+      if (lista.some(l => l.fixa_id === f.id)) return;
+      const data = diaNoMes(mes, f.dia_vencimento);
+      out.push({ uid: `fx-${f.id}-${data}`, data, tipo: f.tipo, valor: +f.valor, titulo: f.descricao, pago: false, fixa: true, virtual: true });
+    });
+    const fats = {};
+    lista.filter(l => tagCartao(l)).forEach(l => {
+      const t = tagCartao(l), pg = (l.etiquetas || []).includes('fatura-paga'), k = t + '|' + l.data;
+      const g = fats[k] || (fats[k] = { uid: `fat-${t}-${l.data}`, tag: t, data: l.data, tipo: 'despesa', valor: 0, titulo: 'Fatura ' + nomeCartao(t), pago: true, fatura: true });
+      if (pg) { g.pagamentoValor = (g.pagamentoValor || 0) + +l.valor; return; }
+      g.valor += l.tipo === 'receita' ? -l.valor : +l.valor; if (!l.pago) g.pago = false;
+    });
+    Object.values(fats).forEach(g => { if (!g.valor && g.pagamentoValor) g.valor = g.pagamentoValor; if (g.valor > 0.004) out.push(g); });
+    return out.sort((a, b) => a.data.localeCompare(b.data) || (a.tipo === 'receita') - (b.tipo === 'receita'));
+  }
+
+  function statusAg(x, h = hoje()) { return x.pago ? 'ok' : x.data < h ? 'late' : x.tipo === 'receita' ? 'in' : 'out'; }
+
+  function viewAgenda() {
+    const mes0 = mesDe(hoje()), mes = S.agMes || mes0, h = hoje();
+    const top = topbar('Agenda', 'Vencimentos dia a dia', `<button class="icon-btn" data-action="ag-ics" aria-label="Levar para a agenda do celular">${ICON.cal || '🗓️'}</button>`, 'mais');
+    const nav = `<div class="monthnav card" style="padding:8px">
+        <button class="icon-btn" data-action="ag-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(mes).replace(/^./, c => c.toUpperCase())}</div>
+        <button class="icon-btn" data-action="ag-mes" data-n="1" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    const lista = S.agCache && S.agCache[mes];
+    if (!lista) return top + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const itens = agendaMes(mes, lista), porDia = {};
+    itens.forEach(x => (porDia[x.data] = porDia[x.data] || []).push(x));
+    const { ini, fim } = mesRange(mes), nDias = +fim.slice(8), dow0 = new Date(ini + 'T12:00:00').getDay();
+    let cells = '';
+    for (let i = 0; i < dow0; i++) cells += '<span class="ag-c vazio"></span>';
+    for (let dd = 1; dd <= nDias; dd++) {
+      const dt = `${mes}-${pad(dd)}`, xs = porDia[dt] || [];
+      const pts = xs.slice(0, 3).map(x => `<i class="${statusAg(x, h)}"></i>`).join('') + (xs.length > 3 ? '<i class="mais"></i>' : '');
+      cells += `<button class="ag-c ${dt === h ? 'hoje' : ''} ${dt === S.agDia ? 'sel' : ''} ${xs.length ? 'tem' : ''}" data-action="ag-dia" data-d="${dt}"><span>${dd}</span><em>${pts}</em></button>`;
+    }
+    const pend = itens.filter(x => !x.pago), aPagar = pend.filter(x => x.tipo === 'despesa').reduce((t, x) => t + x.valor, 0), aReceber = pend.filter(x => x.tipo === 'receita').reduce((t, x) => t + x.valor, 0);
+    const mostrar = S.agDia ? (porDia[S.agDia] || []) : itens;
+    const dias = [...new Set(mostrar.map(x => x.data))];
+    const linha = x => { const st = statusAg(x, h); return `<div class="item ag-i" role="button" ${x.id ? `data-action="editar" data-id="${x.id}"` : x.fatura ? `data-action="ver-fatura" data-tag="${x.tag}" data-data="${x.data}"` : ''}>
+        <div class="avatar" style="background:var(--card-2)">${x.fatura ? '💳' : x.tipo === 'receita' ? '💰' : x.fixa ? '🔁' : '🧾'}</div>
+        <div class="main"><div class="title">${esc(x.titulo)}</div><div class="meta">${st === 'ok' ? '<span class="badge ok">pago</span>' : st === 'late' ? '<span class="badge late">atrasado</span>' : x.tipo === 'receita' ? '<span class="badge pend">a receber</span>' : '<span class="badge pend">a pagar</span>'}${x.virtual ? ' · previsto' : ''}</div></div>
+        <div class="right num ${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+ ' : ''}${fmt(x.valor)}</div></div>`; };
+    const corpo = dias.length ? dias.map(dt => `<div class="ag-d ${dt < h ? 'passado' : ''}">${dt === h ? 'Hoje' : fmtCurto(dt)} · ${['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(dt + 'T12:00:00').getDay()]}</div><div class="list">${mostrar.filter(x => x.data === dt).map(linha).join('')}</div>`).join('')
+      : `<div class="card empty" style="padding:20px;margin-top:10px"><div class="e">🗓️</div>${S.agDia ? 'Nada vence neste dia.' : 'Nenhum vencimento neste mês.'}</div>`;
+    return `${top}${nav}
+      <div class="card ag-cal">
+        <div class="ag-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div>
+        <div class="ag-grid">${cells}</div>
+        <div class="ag-leg"><span><i class="out"></i>a pagar</span><span><i class="in"></i>a receber</span><span><i class="late"></i>atrasado</span><span><i class="ok"></i>pago</span></div>
+      </div>
+      <div class="ag-tot"><span>Falta pagar <b class="num neg">${fmt(aPagar)}</b></span><span>Falta receber <b class="num pos">${fmt(aReceber)}</b></span></div>
+      <button class="btn ag-btn" data-action="ag-ics">🗓️ Levar para a agenda do celular</button>
+      <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Leva o que ainda vai vencer nos próximos 4 meses, com lembrete às 9h da véspera. No iPhone, toque em "Adicionar todos". No Android, abra o arquivo com o Google Agenda. Pode repetir quando quiser: os eventos são atualizados, não duplicam.</div>
+      ${S.agDia ? `<div class="section-title">${fmtCurto(S.agDia)} <button data-action="ag-dia" data-d="${S.agDia}">Ver o mês todo</button></div>` : '<div class="section-title">Vencimentos do mês</div>'}
+      ${corpo}`;
+  }
+
+  const icsTxt = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const icsDia = d => d.replace(/-/g, '');
+  function icsDobra(linha) { const enc = new TextEncoder(), out = []; let cur = '', n = 0; for (const ch of linha) { const b = enc.encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); }
+
+  function gerarIcs(itens) {
+    const agora = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const ev = itens.map(x => [
+      'BEGIN:VEVENT',
+      `UID:${x.uid}@financas-app`,
+      `DTSTAMP:${agora}`,
+      `DTSTART;VALUE=DATE:${icsDia(x.data)}`,
+      `DTEND;VALUE=DATE:${icsDia(addDays(x.data, 1))}`,
+      `SUMMARY:${icsTxt(`${x.tipo === 'receita' ? '💰 Receber' : '💸 Pagar'}: ${x.titulo} · ${fmt(x.valor)}`)}`,
+      `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app Finanças. Bora, Gigante!`)}`,
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(x.titulo)}`, 'TRIGGER:-PT15H', 'END:VALARM',
+      'END:VEVENT'].map(icsDobra).join('\r\n'));
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Financas//Agenda//PT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Finanças · vencimentos', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
+  }
+
+  async function exportarAgenda(btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const h = hoje(), mes0 = mesDe(h), ate = mesRange(addMeses(mes0, 3)).fim;
+      const lista = await api.lanc.range(mesRange(mes0).ini, ate);
+      let itens = [];
+      for (let i = 0; i <= 3; i++) { const m = addMeses(mes0, i); itens = itens.concat(agendaMes(m, lista.filter(l => l.data.slice(0, 7) === m))); }
+      itens = itens.filter(x => !x.pago && x.data >= h);
+      if (!itens.length) { toast('Nada a vencer nos próximos meses'); return; }
+      const blob = new Blob([gerarIcs(itens)], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = 'vencimentos.ics'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast(`${itens.length} vencimento${itens.length > 1 ? 's' : ''} prontos para a agenda`);
+    } catch (e) { toast('Erro ao gerar a agenda: ' + e.message); }
+    finally { if (btn) btn.disabled = false; }
   }
 
   // =====================================================================
@@ -645,6 +766,7 @@
     fechar: 'Apito final: confere o placar real de cada conta.',
     avisos: 'Marcação cerrada nos gastos que fogem do esquema.',
     rateio: 'Cada um paga a sua parte. Time unido!',
+    agenda: 'Tabela do campeonato: cada vencimento é um jogo marcado.',
     album: 'Respeita a camisa.'
   };
 
@@ -1607,6 +1729,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
+        ${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}
         ${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
         ${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}
@@ -2915,6 +3038,9 @@
         render(); break;
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
+      case 'ag-mes': S.agMes = addMeses(S.agMes || mesDe(hoje()), +a.dataset.n); S.agDia = null; render(); break;
+      case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
+      case 'ag-ics': exportarAgenda(a); break;
       case 'sair': await api.signOut(); break;
     }
   });
