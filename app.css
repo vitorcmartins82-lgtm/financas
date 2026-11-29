@@ -433,3 +433,12 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .mes-saldo-h { display: flex; justify-content: space-between; align-items: center; font-weight: 650; }
 .prev-grid small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
 .prev-grid b.num.prev, .fut .v.num, .fut b.num:not(.neg) { color: var(--muted); }
+.per-seg { margin-top: 10px; }
+.per-seg button.on { background: var(--text); color: var(--bg); }
+.per-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.per-datas label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.per-datas input { height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 10px; font: inherit; font-size: 14px; min-width: 0; }
+.foco-tot { margin-top: 12px; }
+.foco-tot .k { font-size: 13px; color: var(--muted); }
+.foco-tot .v { font-size: 28px; font-weight: 750; margin: 2px 0 4px; }
+.summary .s .v { white-space: nowrap; font-size: clamp(12.5px, 3.7vw, 15px); }

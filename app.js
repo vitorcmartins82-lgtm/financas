@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.8.3';
+  const VERSION = '1.9.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -461,6 +461,7 @@
       if (S.buscaRes && S.busca) S.buscaRes = await runSearch(S.busca);
       if (S.view === 'catdet' && S.det) await carregarDetalhe();
       if (S.prev) S.prev = null;
+      if (S.lancPer) { S.lancPer = null; }
       S.fxCache = {};
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -770,9 +771,41 @@
     });
   }
 
+  // período da lista: mes | semana | dia | custom
+  function periodoLanc() {
+    const per = S.per || 'mes', ref = S.perRef || hoje();
+    if (per === 'dia') return { per, ini: ref, fim: ref, label: fmtDia(ref), dias: 1 };
+    if (per === 'semana') {
+      const dw = (parseYmd(ref).getDay() + 6) % 7, ini = addDays(ref, -dw), fim = addDays(ini, 6);
+      return { per, ini, fim, label: `Semana ${fmtCurto(ini)} a ${fmtCurto(fim)}`, dias: 7 };
+    }
+    if (per === 'custom') {
+      let ini = S.perIni || addDays(hoje(), -6), fim = S.perFim || hoje();
+      if (fim < ini) [ini, fim] = [fim, ini];
+      const dias = Math.round((parseYmd(fim) - parseYmd(ini)) / 864e5) + 1;
+      return { per, ini, fim, label: `${fmtCurto(ini)} a ${fmtCurto(fim)}${ini.slice(0, 4) !== hoje().slice(0, 4) ? '/' + ini.slice(2, 4) : ''}`, dias };
+    }
+    const r = mesRange(S.mes);
+    return { per: 'mes', ini: r.ini, fim: r.fim, label: nomeMes(S.mes), dias: Number(r.fim.slice(8)) };
+  }
+
+  async function carregarPeriodo() {
+    const P = periodoLanc();
+    if (P.per === 'mes') return;
+    const key = P.ini + '|' + P.fim;
+    if (S.lancPer && S.lancPer.key === key) return;
+    S.lancPer = { key, lista: null };
+    let lista;
+    try { lista = await api.lanc.range(P.ini, P.fim); } catch (e) { lista = []; toast('Erro ao carregar: ' + e.message); }
+    if (S.lancPer && S.lancPer.key === key) { S.lancPer.lista = lista; if (S.view === 'lancamentos') renderLancList(); }
+  }
+
   function viewLancamentos() {
     const cm = contaMap();
-    const filtros = [['todos', 'Todos'], ['despesa', 'Despesas'], ['receita', 'Receitas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar'], ['classificar', 'A classificar']];
+    const filtros = [['todos', 'Tudo'], ['receita', 'Entradas'], ['despesa', 'Saídas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar'], ['classificar', 'A classificar']];
+    const P = periodoLanc(), pend = S.filtro === 'pendentes';
+    const perSeg = pend ? '' : `<div class="seg per-seg">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['custom', 'Período']].map(([k, n]) => `<button class="${P.per === k ? 'on' : ''}" data-action="per" data-p="${k}">${n}</button>`).join('')}</div>
+      ${P.per === 'custom' ? `<div class="per-datas"><label>De<input type="date" id="per-ini" value="${P.ini}"></label><label>Até<input type="date" id="per-fim" value="${P.fim}"></label></div>` : ''}`;
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
     const fcPai = fc && fc.pai_id ? catMap()[fc.pai_id] : null;
@@ -781,9 +814,10 @@
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
-        <div class="m">${S.filtro === 'pendentes' ? 'Tudo a pagar' : nomeMes(S.mes)}</div>
+        <div class="m">${pend ? 'Tudo a pagar' : P.label}</div>
         <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
       </div>
+      ${perSeg}
       <label class="search">${ICON.search}<input id="busca" type="search" placeholder="Buscar em todos os meses ou #etiqueta" value="${esc(S.busca)}" autocomplete="off"></label>
       <div class="chips">${catChip}${contaChip}${filtros.map(([k, n]) => `<button class="chip ${S.filtro === k ? 'on' : ''}" data-action="filtro" data-f="${k}">${n}</button>`).join('')}</div>
       <div id="lanc-list"></div>`;
@@ -795,9 +829,15 @@
     let lista, titulo = '';
     if (S.busca && S.buscaRes) { lista = filtrarLanc(S.buscaRes); titulo = `${lista.length} resultado${lista.length !== 1 ? 's' : ''} para “${esc(S.busca)}”`; }
     else if (S.filtro === 'pendentes') lista = filtrarLanc(S.pend, true);
+    else if ((S.per || 'mes') !== 'mes') {
+      if (!S.lancPer || !S.lancPer.lista) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; carregarPeriodo(); return; }
+      lista = filtrarLanc(S.lancPer.lista);
+    }
     else lista = filtrarLanc(S.lancMes || []);
+    const PER = periodoLanc(), mostraMedia = !S.busca && S.filtro !== 'pendentes' && PER.dias > 1;
+    const h0 = hoje(); if (PER.ini <= h0 && PER.fim > h0) PER.dias = Math.round((parseYmd(h0) - parseYmd(PER.ini)) / 864e5) + 1;
     let ent = 0, sai = 0;
-    lista.forEach(l => { if (isNeutro(l, m) || isAjuste(l) || l.tipo === 'transferencia') return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
+    lista.forEach(l => { if ((S.caixa !== 'obra' && isNeutro(l, m)) || isAjuste(l) || l.tipo === 'transferencia') return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
     const res = ent - sai;
     const grupos = [];
     const asc = S.filtro === 'pendentes';
@@ -818,14 +858,25 @@
     }
     let aPagar = 0, aReceber = 0;
     lista.forEach(l => { if (l.pago || l.tipo === 'transferencia' || isNeutro(l, m) && S.caixa !== 'obra') return; if (l.tipo === 'receita') aReceber += +l.valor; else aPagar += +l.valor; });
+    const focoTipo = !S.busca && (S.filtro === 'receita' || S.filtro === 'despesa') ? S.filtro : null;
+    let focoCard = '';
+    if (focoTipo) {
+      const rec = focoTipo === 'receita', tot = rec ? ent : sai, falta = rec ? aReceber : aPagar, feito = tot - falta;
+      const nItens = lista.filter(l => l.tipo === focoTipo && !isAjuste(l) && !(S.caixa !== 'obra' && isNeutro(l, m))).length;
+      focoCard = `<div class="card foco-tot">
+        <div class="k">${rec ? 'Entradas' : 'Saídas'} · ${esc(PER.label)}</div>
+        <div class="v num ${rec ? 'pos' : 'neg'}">${fmt(tot)}</div>
+        <div class="muted" style="font-size:13px">${nItens} lançamento${nItens !== 1 ? 's' : ''}${falta > 0.004 ? ` · ${fmt(feito)} ${rec ? 'recebido' : 'pago'} + ${fmt(falta)} ${rec ? 'a receber' : 'a pagar'}` : ''}${!rec && mostraMedia && sai ? ` · ${fmt(sai / PER.dias)}/dia` : ''}</div>
+      </div>`;
+    }
     const notaPrev = (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      <div class="summary">
+      ${focoTipo ? focoCard : `<div class="summary">
         <div class="s"><div class="k">Entradas</div><div class="v num pos">${fmt(ent)}</div></div>
-        <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(sai)}</div></div>
+        <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(sai)}</div>${mostraMedia && sai ? `<div class="k">${fmt(sai / PER.dias)}/dia</div>` : ''}</div>
         <div class="s"><div class="k">Resultado</div><div class="v num ${res < 0 ? 'neg' : ''}">${fmt(res)}</div></div>
-      </div>${notaPrev}
+      </div>${notaPrev}`}
       ${grupos.length ? grupos.map(g => {
         const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
         return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
@@ -839,6 +890,7 @@
 
   function mountLancamentos() {
     renderLancList();
+    ['per-ini', 'per-fim'].forEach(idx => { const d = $('#' + idx); if (d) d.addEventListener('change', () => { if (!d.value) return; if (idx === 'per-ini') S.perIni = d.value; else S.perFim = d.value; S.lancPer = null; render(); }); });
     const inp = $('#busca');
     let tmr;
     inp.addEventListener('input', () => {
@@ -854,6 +906,12 @@
 
   async function mudarMes(n) {
     if (S.filtro === 'pendentes') S.filtro = 'todos';
+    const per = S.per || 'mes';
+    if (per !== 'mes') {
+      if (per === 'custom') { const P = periodoLanc(), d = P.dias * n; S.perIni = addDays(P.ini, d); S.perFim = addDays(P.fim, d); }
+      else S.perRef = addDays(S.perRef || hoje(), (per === 'semana' ? 7 : 1) * n);
+      S.busca = ''; S.buscaRes = null; S.lancPer = null; render(); return;
+    }
     S.mes = addMeses(S.mes, n);
     S.busca = ''; S.buscaRes = null;
     const { ini, fim } = mesRange(S.mes);
@@ -2085,6 +2143,13 @@
       case 'caixa': S.caixa = a.dataset.c; store.set('fin_caixa', S.caixa); S.filtroCat = null; render(); break;
       case 'buscar': S.busca = a.dataset.q; S.filtroCat = null; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); try { S.buscaRes = await runSearch(S.busca); } catch (e) {} render(); break;
       case 'filtro': S.filtro = a.dataset.f; render(); break;
+      case 'per': {
+        const np = a.dataset.p;
+        if (np === 'mes') { const ref = S.per === 'custom' ? (S.perFim || hoje()) : (S.perRef || hoje()); if (mesDe(ref) !== S.mes) { S.mes = mesDe(ref); S.lancMes = S.mes === mesDe(hoje()) ? S.atual : null; if (!S.lancMes) { const { ini, fim } = mesRange(S.mes); S.per = np; render(); S.lancMes = await api.lanc.range(ini, fim); render(); break; } } }
+        else if (np !== 'custom') { const m0 = mesDe(hoje()); S.perRef = S.mes === m0 ? hoje() : (S.mes < m0 ? mesRange(S.mes).fim : mesRange(S.mes).ini); }
+        else if (!S.perIni) { S.perIni = addDays(hoje(), -6); S.perFim = hoje(); }
+        S.per = np; S.lancPer = null; render(); break;
+      }
       case 'mes-ant': mudarMes(-1); break;
       case 'mes-prox': mudarMes(1); break;
       case 'nova-fixa': abrirFixa(); break;
