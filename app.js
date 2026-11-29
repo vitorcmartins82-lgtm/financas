@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.7.1';
+  const VERSION = '1.7.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -387,8 +387,38 @@
       ['cartao-mercadopago', c => c.dia_fechamento === 9 && c.limite == null, { dia_fechamento: 11, limite: 1100 }]];
     if (!api.demo) { let mudou = false; for (const [tag, cond, patch] of ajustes) { const c = (S.cartoes || []).find(x => x.etiqueta === tag); if (c && cond(c)) { try { await api.cartoes.save({ id: c.id, ...patch }); mudou = true; } catch (e) {} } } if (mudou) S.cartoes = await api.cartoes.list(); }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
+    if (!S._limpando) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
+  }
+
+  // Conta fixa gerada pelo app que já foi paga de verdade (lançada pelo extrato ou no cartão) aparece como "atrasada".
+  // Se existir outro lançamento do mesmo tipo e mesmo valor até 12 dias antes/depois, a cópia da fixa é apagada.
+  async function limparFixasRepetidas() {
+    if (store.get('fin_sem_limpeza', false)) return false;
+    const h = hoje();
+    const dataCompra = x => { if (!tagCartao(x)) return x.data; const m1 = /^cartao-[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})/.exec(x.hash_importacao || ''); if (m1) return m1[1]; const m2 = /Compra em (\d{2})\/(\d{2})\/(\d{4})/.exec(x.observacao || ''); return m2 ? `${m2[3]}-${m2[2]}-${m2[1]}` : x.data; };
+    const cands = S.pend.filter(l => l.fixa_id && !l.pago && l.data <= addDays(h, 5));
+    if (!cands.length) return false;
+    const ini = cands.reduce((a, l) => l.data < a ? l.data : a, h), fim = cands.reduce((a, l) => l.data > a ? l.data : a, ini);
+    let pool;
+    try { pool = await api.lanc.range(addDays(ini, -12), addDays(fim, 12)); } catch (e) { return false; }
+    pool = pool.concat(S.cartAbertos || []);
+    const usados = new Set(), apagar = [];
+    cands.forEach(f => {
+      const par = pool.find(x => x.id !== f.id && !usados.has(x.id) && !x.fixa_id && x.tipo === f.tipo && Math.abs(+x.valor - +f.valor) < 0.005
+        && (x.pago || tagCartao(x)) && Math.abs((new Date(dataCompra(x)) - new Date(f.data)) / 864e5) <= 12);
+      if (par) { usados.add(par.id); apagar.push(f); }
+    });
+    if (!apagar.length) return false;
+    try {
+      for (const f of apagar) await api.lanc.remove(f.id);
+      setTimeout(() => toast(`Tirei ${apagar.length} conta${apagar.length > 1 ? 's' : ''} fixa${apagar.length > 1 ? 's' : ''} repetida${apagar.length > 1 ? 's' : ''} (já paga${apagar.length > 1 ? 's' : ''}): ${apagar.map(f => f.descricao).join(', ')}`, 'Desfazer', async () => {
+        for (const f of apagar) { const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined }); }
+        store.set('fin_sem_limpeza', true); await refresh();
+      }), 600);
+      return true;
+    } catch (e) { console.warn('limpeza fixas', e); return false; }
   }
 
   async function boot() {
