@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.3.2';
+  const VERSION = '2.3.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -406,8 +406,14 @@
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
     if (S.rateio && S.rateio.pessoas) {
-      const conh = { eduardo: 'eduardo', zoi: 'guilherme martins rabelo', carlos: 'carlos magno', aira: 'ayra', magno: 'magno do carmo', vitinho: 'victor lima', leticia: 'leticia castro' };
+      const conh = { eduardo: 'eduardo', zoi: 'guilherme martins rabelo', guilherme: 'guilherme martins rabelo', carlos: 'carlos magno', aira: 'ayra', ayra: 'ayra', magno: 'magno do carmo', vitinho: 'victor lima', victor: 'victor lima', leticia: 'leticia castro' };
       let mudou = false;
+      // lista confirmada pelo Vitor em 29/11: 6 pessoas a R$ 130 + Letícia R$ 390 (Dudu saiu; Zói = Guilherme, Vitinho = Victor, Aira = Ayra)
+      if (!S.rateio.v2) {
+        const ren = { zoi: 'Guilherme', vitinho: 'Victor', aira: 'Ayra', leticia: 'Letícia (3 linhas)' };
+        S.rateio.pessoas = S.rateio.pessoas.filter(x => semAcento(x.nome).trim() !== 'dudu').map(x => { const k = semAcento(x.nome).trim(); return ren[k] ? { ...x, nome: ren[k], extrato: x.extrato || conh[k] } : x; });
+        S.rateio.v2 = true; mudou = true;
+      }
       S.rateio.pessoas.forEach(x => { const k = semAcento(x.nome).trim(); if (!x.extrato && conh[k]) { x.extrato = conh[k]; mudou = true; } });
       if (mudou) { try { await api.meta.set('rateio', S.rateio); } catch (e) {} }
     }
@@ -833,7 +839,7 @@
   // =====================================================================
   // RATEIO VIVO: quem já pagou a parte do plano + cobrança pelo WhatsApp
   // =====================================================================
-  const RATEIO_PADRAO = { dia: 7, pessoas: [['Eduardo', 130, 'eduardo'], ['Zói', 130, 'guilherme martins rabelo'], ['Dudu', 130, ''], ['Carlos', 130, 'carlos magno'], ['Aira', 130, 'ayra'], ['Magno', 130, 'magno do carmo'], ['Vitinho', 130, 'victor lima'], ['Letícia', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
+  const RATEIO_PADRAO = { dia: 7, pessoas: [['Ayra', 130, 'ayra'], ['Victor', 130, 'victor lima'], ['Magno', 130, 'magno do carmo'], ['Guilherme', 130, 'guilherme martins rabelo'], ['Eduardo', 130, 'eduardo'], ['Carlos', 130, 'carlos magno'], ['Letícia (3 linhas)', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
   const cfgRateio = () => S.rateio || RATEIO_PADRAO;
   const fixaRateio = () => S.fixas.find(f => f.ativa && f.tipo === 'receita' && /rateio/i.test(f.descricao) && /vivo/i.test(f.descricao));
 
