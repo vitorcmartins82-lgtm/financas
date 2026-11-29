@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.7.4';
+  const VERSION = '1.8.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -461,6 +461,7 @@
       if (S.buscaRes && S.busca) S.buscaRes = await runSearch(S.busca);
       if (S.view === 'catdet' && S.det) await carregarDetalhe();
       if (S.prev) S.prev = null;
+      S.fxCache = {};
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
   }
@@ -520,6 +521,7 @@
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
+    if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
   }
 
   function go(view) {
@@ -617,7 +619,7 @@
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
     const tags = (l.etiquetas || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
-    const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : '<span class="badge pend">a pagar</span>') : '';
+    const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : '<span class="badge pend">a pagar</span>') : (opts.showPaid ? `<span class="badge ok">${l.tipo === 'receita' ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
     const right = opts.payBtn && !l.pago
       ? `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div><button class="pay-btn" data-action="pagar" data-id="${l.id}" style="margin-top:4px">${l.tipo === 'receita' ? 'Recebi' : 'Paguei'}</button></div>`
@@ -861,7 +863,74 @@
   // =====================================================================
   // FIXAS
   // =====================================================================
+  async function carregarFxMes(mes) {
+    const { ini, fim } = mesRange(mes);
+    S.fxCache = S.fxCache || {};
+    try { S.fxCache[mes] = await api.lanc.range(ini, fim); } catch (e) { S.fxCache[mes] = []; toast('Erro ao carregar: ' + e.message); }
+    if (S.view === 'fixas' && S.fxMes === mes) render();
+  }
+
   function viewFixas() {
+    const mes0 = mesDe(hoje()), mes = S.fxMes || mes0;
+    const lista = mes === mes0 ? S.atual : (S.fxCache && S.fxCache[mes]);
+    const nav = `<div class="monthnav card" style="padding:8px">
+        <button class="icon-btn" data-action="fx-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(mes).replace(/^./, c => c.toUpperCase())}</div>
+        <button class="icon-btn" data-action="fx-mes" data-n="1" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    const top = topbar('Contas fixas', 'Mês a mês: fixas, cartões e parcelas', `<button class="icon-btn" data-action="nova-fixa" aria-label="Nova fixa">${ICON.plus}</button>`);
+    if (!lista) return top + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const m = catMap(), cm = contaMap(), h = hoje();
+    // 1) contas fixas do mês (lançamentos gerados) + projeção das que ainda não foram geradas
+    const fixasMes = lista.filter(l => l.fixa_id && !tagCartao(l));
+    S.fixas.filter(f => f.ativa).forEach(f => {
+      const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mes0, -1);
+      if (mes <= ult || mes < mesDe(f.inicio) || (f.fim && mes > mesDe(f.fim)) || mes < mes0) return;
+      if (fixasMes.some(l => l.fixa_id === f.id)) return;
+      fixasMes.push({ id: 'fx:' + f.id, virtual: true, fixa_id: f.id, tipo: f.tipo, valor: +f.valor, data: diaNoMes(mes, f.dia_vencimento), descricao: f.descricao, conta_id: f.conta_id, categoria_id: f.categoria_id, etiquetas: [], pago: false });
+    });
+    fixasMes.sort((a, b) => a.data.localeCompare(b.data));
+    // 2) faturas dos cartões que vencem no mês (pagas ou não)
+    const doCartao = lista.filter(l => tagCartao(l));
+    const fats = {};
+    doCartao.forEach(l => { const t = tagCartao(l), k = t + '|' + l.data; const g = fats[k] || (fats[k] = { tag: t, data: l.data, tot: 0, n: 0, pend: 0 }); g.tot += l.tipo === 'receita' ? -l.valor : +l.valor; g.n++; if (!l.pago) g.pend++; });
+    const fatArr = Object.values(fats).sort((a, b) => a.data.localeCompare(b.data));
+    const parcelas = doCartao.filter(l => l.fixa_id);
+    const despFix = fixasMes.filter(l => l.tipo === 'despesa'), recFix = fixasMes.filter(l => l.tipo === 'receita');
+    const totSai = despFix.reduce((t, l) => t + +l.valor, 0) + fatArr.reduce((t, g) => t + g.tot, 0);
+    const pagoSai = despFix.filter(l => l.pago).reduce((t, l) => t + +l.valor, 0) + fatArr.filter(g => !g.pend).reduce((t, g) => t + g.tot, 0);
+    const totEnt = recFix.reduce((t, l) => t + +l.valor, 0), recebido = recFix.filter(l => l.pago).reduce((t, l) => t + +l.valor, 0);
+    const linhaFixa = l => l.virtual
+      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${l.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(l.categoria_id, m).cor, .16)}">${catVisual(l.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(l.descricao)}</div><div class="meta">${fmtCurto(l.data)} · prevista · ${esc(cm[l.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${l.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(l.valor, l.tipo)}</div><span class="badge" style="background:var(--card-2);color:var(--muted)">prevista</span></div></div>`
+      : itemLanc(l, { m, cm, showDate: true, showPaid: true, payBtn: l.data <= addDays(h, 31) });
+    const linhaFatura = g => `<div class="item" role="button" data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">
+        <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
+        <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} lançamento${g.n > 1 ? 's' : ''}</div></div>
+        <div class="right"><div class="amount num">− ${fmt(g.tot)}</div>${g.pend ? (g.data < h ? '<span class="badge late">atrasada</span>' : `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button>`) : '<span class="badge ok">paga</span>'}</div></div>`;
+    // 3) fechamento: gastos por categoria (mês atual e passados)
+    let fechamento = '';
+    if (mes <= mes0) {
+      const R = agregarCategorias(lista, 'despesa', 'cats');
+      const max = Math.max(...R.arr.map(g => g.tot), 1);
+      fechamento = `<div class="section-title">${mes < mes0 ? 'Fechamento do mês' : 'Gastos do mês até agora'} · ${fmt(R.tot)} <button data-action="fx-porcat">Ver por categoria</button></div>
+        <div class="card">${R.arr.length ? R.arr.slice(0, 12).map(g => `<div class="bar-row ${g.kind ? 'click' : ''}" ${g.kind ? `role="button" data-action="abrir-det" data-kind="${g.kind}" data-id="${esc(g.id)}"` : ''}><div style="font-size:19px">${esc(g.icone)}</div>
+          <div><div class="n"><span>${esc(g.nome)}</span><span>${pct(g.tot, R.tot)}</span></div><div class="bar"><i style="width:${(g.tot / max * 100).toFixed(1)}%;background:${g.cor}"></i></div></div>
+          <div class="num" style="font-weight:700;font-size:14px">${fmt(g.tot)}</div></div>`).join('') : '<div class="empty" style="padding:16px">Nenhum gasto neste mês.</div>'}</div>`;
+    }
+    return `${top}${nav}
+      <div class="summary">
+        <div class="s"><div class="k">Saídas fixas + cartões</div><div class="v num neg">${fmt(totSai)}</div><div class="k">${totSai - pagoSai > 0.004 ? `${fmt(totSai - pagoSai)} a pagar` : 'tudo pago'}</div></div>
+        <div class="s"><div class="k">Entradas fixas</div><div class="v num pos">${fmt(totEnt)}</div><div class="k">${totEnt - recebido > 0.004 ? `${fmt(totEnt - recebido)} a receber` : totEnt ? 'tudo recebido' : ''}</div></div>
+      </div>
+      <div class="section-title">Contas fixas</div>
+      ${fixasMes.length ? `<div class="list">${fixasMes.map(linhaFixa).join('')}</div>` : '<div class="card empty" style="padding:18px">Nenhuma conta fixa neste mês.</div>'}
+      <div class="section-title">Faturas dos cartões <button data-go="cartoes">Ver cartões</button></div>
+      ${fatArr.length ? `<div class="list">${fatArr.map(linhaFatura).join('')}</div>` : '<div class="card empty" style="padding:18px">Nenhuma fatura vence neste mês.</div>'}
+      ${parcelas.length ? `<div class="section-title">Parcelas no cartão</div><div class="list">${parcelas.map(l => itemLanc(l, { m, cm, showDate: true, showPaid: true })).join('')}</div>` : ''}
+      ${fechamento}
+      ${viewFixasCadastro()}`;
+  }
+
+  function viewFixasCadastro() {
     const m = catMap(), cm = contaMap();
     const ativas = S.fixas.filter(f => f.ativa), inativas = S.fixas.filter(f => !f.ativa);
     const totD = ativas.filter(f => f.tipo === 'despesa').reduce((s, f) => s + +f.valor, 0);
@@ -880,14 +949,13 @@
         <div class="main"><div class="title">${esc(f.descricao)}</div><div class="meta">Dia ${pad(f.dia_vencimento)} · ${np ? `💳 faltam ${np} parcela${np > 1 ? 's' : ''} · ` : ''}${esc(cm[f.conta_id]?.nome || '?')}${f.debito_auto ? ' · débito automático' : ''}${f.fim ? ' · até ' + fmtCurto(f.fim) + '/' + f.fim.slice(2, 4) : ''}</div></div>
         <div class="right"><div class="amount num ${f.tipo === 'receita' ? 'pos' : ''}">${fmt(f.valor)}</div>${f.ativa ? statusMes(f) : '<span class="badge" style="background:var(--card-2);color:var(--faint)">pausada</span>'}</div>
       </div>`; };
-    return `${topbar('Contas fixas', 'Geradas sozinhas todo mês', `<button class="icon-btn" data-action="nova-fixa" aria-label="Nova fixa">${ICON.plus}</button>`)}
-      <div class="summary" style="grid-template-columns:1fr 1fr">
+    if (!S.fxCadastro) return `<button class="btn ghost" data-action="fx-cadastro" style="margin-top:16px">Ver cadastro das contas fixas (${ativas.length})</button>`;
+    return `<div class="section-title">Cadastro das contas fixas <button data-action="fx-cadastro">Esconder</button></div>
+      <div class="summary" style="grid-template-columns:1fr 1fr;margin-top:0">
         <div class="s"><div class="k">Despesas fixas / mês</div><div class="v num neg">${fmt(totD)}</div></div>
         <div class="s"><div class="k">Receitas fixas / mês</div><div class="v num pos">${fmt(totR)}</div></div>
       </div>
-      <div class="section-title">Ativas · status de ${MESES[new Date().getMonth()]}</div>
-      ${ativas.length ? `<div class="list">${ativas.map(item).join('')}</div>` : `<div class="card empty"><div class="e">🔁</div>Nenhuma conta fixa. Toque no <b>+</b> acima.</div>`}
-      ${cartoesFixas()}
+      ${ativas.length ? `<div class="list" style="margin-top:10px">${ativas.map(item).join('')}</div>` : `<div class="card empty"><div class="e">🔁</div>Nenhuma conta fixa. Toque no <b>+</b> acima.</div>`}
       ${inativas.length ? `<div class="section-title">Pausadas</div><div class="list">${inativas.map(item).join('')}</div>` : ''}`;
   }
   function cartoesFixas() {
@@ -1938,7 +2006,7 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || []), ...((S.prev && S.prev.pend) || [])].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || []), ...((S.prev && S.prev.pend) || []), ...Object.values(S.fxCache || {}).flat()].find(l => l.id === id);
   async function editarPorId(id) {
     let l = findLanc(id);
     if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
@@ -1959,6 +2027,9 @@
       case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
       case 'abrir-det': abrirDetalhe(a.dataset.kind, id); break;
       case 'prev-mes': S.prevMes = a.dataset.m; render(); break;
+      case 'fx-mes': S.fxMes = addMeses(S.fxMes || mesDe(hoje()), +a.dataset.n); render(); window.scrollTo(0, 0); break;
+      case 'fx-cadastro': S.fxCadastro = !S.fxCadastro; render(); break;
+      case 'fx-porcat': { const mm = S.fxMes || mesDe(hoje()); S.mes = mm; S.lancMes = mm === mesDe(hoje()) ? S.atual : (S.fxCache && S.fxCache[mm]) || []; S.filtroCat = null; go('porcat'); break; }
       case 'novo-cartao': abrirCartao(null); break;
       case 'editar-cartao': abrirCartao(listaCartoes().find(c => c.etiqueta === a.dataset.tag)); break;
       case 'nova-compra': abrirLancamento(null, { cartao: a.dataset.tag }); break;
