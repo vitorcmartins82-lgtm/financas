@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.9.1';
+  const VERSION = '2.0.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -350,9 +350,16 @@
   // Caixa da obra = categoria "Caixa da obra" e suas subcategorias. O resto é pessoal.
   const obraIds = () => { const top = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra'); return top ? new Set([top.id, ...S.cats.filter(c => c.pai_id === top.id).map(c => c.id)]) : new Set(); };
   const isObra = (l, ids = obraIds()) => ids.has(l.categoria_id);
-  const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) : !isObra(l, ids));
+  // A partir do corte, gasto da obra pago com conta/cartão pessoal (e o reembolso dele) mexe no SEU dinheiro:
+  // aparece no Pessoal (marcado como obra, fora do consumo) e não altera o caixa da obra.
+  const CORTE_OBRA = (window.FIN_CONFIG && window.FIN_CONFIG.CORTE_OBRA) || '2026-11-30';
+  const contaObra = id => { const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
+  const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
+  const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) && !obraPessoal(l, ids) : !isObra(l, ids) || obraPessoal(l, ids));
+  // entra nas somas de entrada/saída do modo atual? (consumo neutro fica fora, exceto obra paga com seu dinheiro)
+  const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
-  const saldoObra = () => Math.round((S.obraTot.rec - S.obraTot.desp) * 100) / 100;
+  const saldoObra = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Pessoal'], ['obra', '🏗️ Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
@@ -389,6 +396,13 @@
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     if (!S._limpando) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
+    // obra paga com dinheiro pessoal (desde o corte): sai do caixa da obra e vai para o pessoal
+    S.obraPes = { rec: 0, desp: 0 };
+    try {
+      const ids = obraIds(), xs = await api.lanc.range(CORTE_OBRA, addDays(h, 62));
+      xs.filter(l => l.pago && obraPessoal(l, ids)).forEach(l => { if (l.tipo === 'receita') S.obraPes.rec += +l.valor; else S.obraPes.desp += +l.valor; });
+    } catch (e) { console.warn('obra pessoal', e); }
+    try { S.posPend = await api.lanc.pendentes(mesRange(mesDe(addDays(h, 20))).fim); } catch (e) { S.posPend = null; }
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
   }
 
@@ -654,7 +668,7 @@
     let entr = 0, said = 0, entrPrev = 0, saidPrev = 0;
     S.atual.filter(doModo).forEach(l => {
       if (l.tipo === 'transferencia') return;
-      if (isAjuste(l) || modo !== 'obra' && isNeutro(l, m)) return;
+      if (!contaNoFluxo(l, m, ids)) return;
       if (l.tipo === 'receita') l.pago ? entr += +l.valor : entrPrev += +l.valor;
       else l.pago ? said += +l.valor : saidPrev += +l.valor;
     });
@@ -685,7 +699,69 @@
       gastos = Object.entries(porCat).map(([id, v]) => ({ c: m[id] || { id: null, nome: 'A classificar', icone: '❓', cor: '#94a3b8' }, v })).sort((a, b) => b.v - a.v);
     }
     const ultimos = S.atual.filter(doModo).slice(0, 5);
+    if (modo === 'obra') delta = 0; // caixa da obra não tem previsão: só o que já aconteceu
     return { modo, saldoContas, sObra, saldoTotal, entr, said, entrPrev, saidPrev, previsao: saldoTotal + delta, atrasadas, proximas, vence2, negativas, classificar, gastos, ultimos };
+  }
+
+  function calcPosicao(P) {
+    const h = hoje(), ids = obraIds(), m = catMap(), cm = contaMap();
+    const ate = mesRange(mesDe(addDays(h, 20))).fim;
+    const inclui = id => cm[id] && cm[id].ativa && cm[id].incluir_no_total;
+    const benef = id => /ifood|benef|vale|refei|alimenta/i.test((cm[id] && cm[id].nome) || '');
+    const saldoBenef = S.contas.filter(c => c.ativa && c.incluir_no_total && benef(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
+    const R = { ate, hoje: P.saldoTotal - saldoBenef, entra: 0, reemb: 0, benef: 0, fatPes: 0, fatObra: 0, fixas: 0, outros: 0, dReemb: null };
+    const itens = [...(S.posPend || S.pend)].filter(l => l.data <= ate && noCaixa(l, ids));
+    // fixas ainda não geradas no período
+    S.fixas.filter(f => f.ativa).forEach(f => {
+      const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mesDe(h), -1);
+      for (let mm = mesDe(h); mm <= mesDe(ate); mm = addMeses(mm, 1)) {
+        if (mm <= ult || mm < mesDe(f.inicio) || (f.fim && mm > mesDe(f.fim))) continue;
+        const l = { id: 'fx:' + f.id + mm, fixa_id: f.id, tipo: f.tipo, valor: +f.valor, data: diaNoMes(mm, f.dia_vencimento), conta_id: f.conta_id, categoria_id: f.categoria_id, etiquetas: [], pago: false };
+        if (l.data <= ate && noCaixa(l, ids)) itens.push(l);
+      }
+    });
+    const ev = [];
+    itens.forEach(l => {
+      const v = +l.valor, d = l.data < h ? h : l.data;
+      if (l.tipo === 'transferencia') { const sg = (inclui(l.conta_destino_id) && !benef(l.conta_destino_id) ? 1 : 0) - (inclui(l.conta_id) && !benef(l.conta_id) ? 1 : 0); if (sg) { if (sg > 0) R.entra += v; else R.outros += v; ev.push({ d, v: sg * v }); } return; }
+      if (!inclui(l.conta_id)) return;
+      if (l.tipo === 'receita') {
+        if (benef(l.conta_id)) { R.benef += v; return; }
+        if ((l.etiquetas || []).includes('reembolso')) { R.reemb += v; if (!R.dReemb || d < R.dReemb) R.dReemb = d; ev.push({ d, v, re: true }); return; }
+        R.entra += v; ev.push({ d, v }); return;
+      }
+      if (benef(l.conta_id)) return;
+      if (tagCartao(l)) { if (isObra(l, ids)) R.fatObra += v; else R.fatPes += v; }
+      else if (l.fixa_id) R.fixas += v; else R.outros += v;
+      ev.push({ d, v: -v });
+    });
+    ev.sort((a, b) => a.d.localeCompare(b.d) || b.v - a.v);
+    const minimo = semRe => { let sal = R.hoje, mn = R.hoje, dm = h; ev.forEach(e => { if (semRe && e.re) return; sal += e.v; if (sal < mn - 0.004) { mn = sal; dm = e.d; } }); return { v: mn, d: dm }; };
+    R.min = minimo(false); R.minSem = minimo(true);
+    R.sobra = R.hoje + R.entra + R.reemb - R.fatPes - R.fatObra - R.fixas - R.outros;
+    return R;
+  }
+
+  function quadroPosicao(P) {
+    const R = calcPosicao(P);
+    const lin = (rot, v, cls, sub) => `<div class="pos-l"><span>${rot}${sub ? `<small>${sub}</small>` : ''}</span><b class="num ${cls}">${v}</b></div>`;
+    const fat = R.fatPes + R.fatObra;
+    let nota = '';
+    if (R.min.v < 0) nota = `<div class="pos-alerta neg">⚠️ O saldo fica <b>negativo em ${fmt(Math.abs(R.min.v))}</b> em ${fmtCurto(R.min.d)}.</div>`;
+    else if (R.reemb && R.minSem.v < 0) nota = `<div class="pos-alerta">💡 Conta com os reembolsos (${fmt(R.reemb)}, previstos para ${fmtCurto(R.dReemb)}). Sem eles, ficaria <b>negativo em ${fmt(Math.abs(R.minSem.v))}</b> em ${fmtCurto(R.minSem.d)}. Se caírem no Inter, passe para o Itaú.</div>`;
+    else nota = `<div class="pos-alerta ok">Menor saldo no período: <b>${fmt(R.min.v)}</b> em ${fmtCurto(R.min.d)}.</div>`;
+    return `<div class="card posicao">
+      <div class="pos-h"><span>Posição até ${fmtCurto(R.ate)}</span><button data-go="previsao">ver meses</button></div>
+      ${lin('Dinheiro hoje', fmt(R.hoje), R.hoje < 0 ? 'neg' : '')}
+      ${R.entra ? lin('Vai entrar', '+ ' + fmt(R.entra), 'pos', 'salário, benefícios em dinheiro e outros') : ''}
+      ${R.reemb ? lin('Reembolsos da obra', '+ ' + fmt(R.reemb), 'pos', `previstos para ${fmtCurto(R.dReemb)}`) : ''}
+      ${fat ? lin('Faturas dos cartões', '− ' + fmt(fat), 'neg', R.fatObra ? `${fmt(R.fatPes)} seus + ${fmt(R.fatObra)} da obra` : '') : ''}
+      ${R.fixas ? lin('Contas fixas', '− ' + fmt(R.fixas), 'neg') : ''}
+      ${R.outros > 0.004 ? lin('Outros a pagar', '− ' + fmt(R.outros), 'neg') : ''}
+      <div class="pos-l pos-tot"><span>Sobra em ${fmtCurto(R.ate)}</span><b class="num ${R.sobra < 0 ? 'neg' : 'pos'}">${fmt(R.sobra)}</b></div>
+      ${nota}
+      ${R.benef ? `<div class="faint" style="font-size:12px;margin-top:6px">À parte: + ${fmt(R.benef)} de iFood/benefícios (só para comida).</div>` : ''}
+    </div>`;
   }
 
   function viewPainel() {
@@ -698,7 +774,7 @@
     P.negativas.forEach(c => alerts.push(`<button class="alert red" data-action="ver-conta" data-id="${c.id}"><span class="ico">🚨</span><span class="t"><b>${esc(c.nome)}</b> está negativa em ${fmt(Math.abs(S.saldos[c.id]))}</span>${ICON.next}</button>`));
     if (P.vence2.length) alerts.push(`<button class="alert amber" data-action="ver-pendentes"><span class="ico">📅</span><span class="t"><b>${P.vence2.length}</b> vence${P.vence2.length > 1 ? 'm' : ''} hoje ou amanhã · ${fmt(P.vence2.reduce((s, l) => s + +l.valor, 0))}</span>${ICON.next}</button>`);
     if (P.modo === 'pessoal' && P.saldoTotal < 0) alerts.push(`<button class="alert red" data-action="caixa" data-c="obra"><span class="ico">🏗️</span><span class="t">Seu pessoal está <b>negativo em ${fmt(Math.abs(P.saldoTotal))}</b>: pelo lançado, a obra deveria ter ${fmt(P.sObra)} e suas contas têm ${fmt(P.saldoContas)}. Falta lançar gastos da obra ou dinheiro dela foi usado no pessoal.</span>${ICON.next}</button>`);
-    if (P.previsao < 0) alerts.push(`<div class="alert amber"><span class="ico">📉</span><span class="t">A previsão para o fim do mês fica <b>negativa</b> (${fmt(P.previsao)}).</span></div>`);
+    if (P.modo !== 'obra' && P.previsao < 0) alerts.push(`<div class="alert amber"><span class="ico">📉</span><span class="t">A previsão para o fim do mês fica <b>negativa</b> (${fmt(P.previsao)}).</span></div>`);
     if (P.classificar.length) alerts.push(`<button class="alert blue" data-action="ver-classificar"><span class="ico">🏷️</span><span class="t"><b>${P.classificar.length}</b> lançamento${P.classificar.length > 1 ? 's' : ''} a classificar este mês</span>${ICON.next}</button>`);
     if (!alerts.length) alerts.push(`<div class="alert blue"><span class="ico">✅</span><span class="t">Nada atrasado. Tudo em dia.</span></div>`);
 
@@ -732,9 +808,10 @@
           <div class="pill"><div class="k"><span style="color:#5ef0a0">${ICON.up}</span>Entradas</div><div class="v num">${fmt(P.entr)}</div>${P.entrPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.entrPrev)} previsto</div>` : ''}</div>
           <div class="pill"><div class="k"><span style="color:#ff9aa5">${ICON.down}</span>Saídas</div><div class="v num">${fmt(P.said)}</div>${P.saidPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.saidPrev)} a pagar</div>` : ''}</div>
         </div>
-        <div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>
+        ${P.modo === 'obra' ? '' : `<div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>`}
         ${heroNota}
       </section>
+      ${P.modo === 'pessoal' ? quadroPosicao(P) : ''}
       <div class="alerts">${alerts.join('')}</div>
       ${onboarding}
       ${painelCartoes()}
@@ -844,7 +921,8 @@
     const PER = periodoLanc(), mostraMedia = !S.busca && S.filtro !== 'pendentes' && PER.dias > 1;
     const h0 = hoje(); if (PER.ini <= h0 && PER.fim > h0) PER.dias = Math.round((parseYmd(h0) - parseYmd(PER.ini)) / 864e5) + 1;
     let ent = 0, sai = 0;
-    lista.forEach(l => { if ((S.caixa !== 'obra' && isNeutro(l, m)) || isAjuste(l) || l.tipo === 'transferencia') return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
+    const idsO = obraIds();
+    lista.forEach(l => { if (!contaNoFluxo(l, m, idsO)) return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
     const res = ent - sai;
     const grupos = [];
     const asc = S.filtro === 'pendentes';
@@ -864,12 +942,12 @@
       if (arr.length) quebra = `<div class="card" style="margin-top:12px">${linhasCategoria(arr.map(g => ({ nome: g.c.pai_id ? g.c.nome : 'Geral', icone: g.c.icone, cor, catId: null, pago: g.pago, prev: g.prev, n: g.n })), tipoTop === 'receita' ? 'receita' : 'despesa')}</div>`;
     }
     let aPagar = 0, aReceber = 0;
-    lista.forEach(l => { if (l.pago || l.tipo === 'transferencia' || isNeutro(l, m) && S.caixa !== 'obra') return; if (l.tipo === 'receita') aReceber += +l.valor; else aPagar += +l.valor; });
+    lista.forEach(l => { if (l.pago || !contaNoFluxo(l, m, idsO)) return; if (l.tipo === 'receita') aReceber += +l.valor; else aPagar += +l.valor; });
     const focoTipo = !S.busca && (S.filtro === 'receita' || S.filtro === 'despesa') ? S.filtro : null;
     let focoCard = '';
     if (focoTipo) {
       const rec = focoTipo === 'receita', tot = rec ? ent : sai, falta = rec ? aReceber : aPagar, feito = tot - falta;
-      const nItens = lista.filter(l => l.tipo === focoTipo && !isAjuste(l) && !(S.caixa !== 'obra' && isNeutro(l, m))).length;
+      const nItens = lista.filter(l => l.tipo === focoTipo && contaNoFluxo(l, m, idsO)).length;
       focoCard = `<div class="card foco-tot">
         <div class="k">${rec ? 'Entradas' : 'Saídas'} · ${esc(PER.label)}</div>
         <div class="v num ${rec ? 'pos' : 'neg'}">${fmt(tot)}</div>
@@ -936,7 +1014,10 @@
     if (S.view === 'fixas' && S.fxMes === mes) render();
   }
 
+  const semPrevObra = titulo => `${titulo}${caixaSeg()}<div class="card empty" style="padding:22px;margin-top:12px"><div class="e">🏗️</div><b>O caixa da obra não tem contas fixas nem previsão.</b><br>Lá aparece só o que já aconteceu. Gastos da obra feitos com seu cartão ou conta pessoal, e os reembolsos, ficam no <b>Pessoal</b>, marcados como obra.</div>`;
+
   function viewFixas() {
+    if (S.caixa === 'obra') return semPrevObra(topbar('Contas fixas', 'Mês a mês: fixas, cartões e parcelas'));
     const mes0 = mesDe(hoje()), mes = S.fxMes || mes0;
     const lista = mes === mes0 ? S.atual : (S.fxCache && S.fxCache[mes]);
     const nav = `<div class="monthnav card" style="padding:8px">
@@ -986,9 +1067,7 @@
     const ids = obraIds(), consolidado = mes < mes0;
     let entR = 0, entP = 0, saiR = 0, saiP = 0;
     lista.concat(fixasMes.filter(l => l.virtual)).forEach(l => {
-      if (l.tipo === 'transferencia' || isAjuste(l) || !noCaixa(l, ids)) return;
-      const pagFat = (l.etiquetas || []).includes('fatura-paga');
-      if (!pagFat && S.caixa !== 'obra' && isNeutro(l, m)) return;
+      if (!noCaixa(l, ids) || !contaNoFluxo(l, m, ids)) return;
       if (consolidado && !l.pago) return;
       const v = +l.valor;
       if (l.tipo === 'receita') l.pago ? entR += v : entP += v; else l.pago ? saiR += v : saiP += v;
@@ -1941,6 +2020,7 @@
 
   function viewPrevisao() {
     const titulo = topbar('Previsão', 'Como cada mês começa e termina', '', 'painel');
+    if (S.caixa === 'obra') return semPrevObra(titulo);
     if (!S.prev) return titulo + caixaSeg() + '<div class="loading" style="height:40vh"><div class="spinner"></div></div>';
     const R = calcPrevisao(), h = hoje(), mes0 = mesDe(h);
     const sel = R.find(x => x.mes === S.prevMes) || R[0];
