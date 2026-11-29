@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.3.3';
+  const VERSION = '2.3.4';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -431,11 +431,12 @@
   // Conta fixa gerada pelo app que já foi paga de verdade (lançada pelo extrato ou no cartão) aparece como "atrasada".
   // Se existir outro lançamento do mesmo tipo e mesmo valor até 12 dias antes/depois, a cópia da fixa é apagada.
   async function limparFixasRepetidas() {
-    if (store.get('fin_sem_limpeza', false)) return false;
     const h = hoje();
     const dataCompra = x => { if (!tagCartao(x)) return x.data; const m1 = /^cartao-[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})/.exec(x.hash_importacao || ''); if (m1) return m1[1]; const m2 = /Compra em (\d{2})\/(\d{2})\/(\d{4})/.exec(x.observacao || ''); return m2 ? `${m2[3]}-${m2[2]}-${m2[1]}` : x.data; };
     // marcados para apagar (observação começa com "DUPLICADO:"), só se ainda não pagos
     const marcados = [...new Map([...S.pend, ...S.atual].filter(l => !l.pago && /^DUPLICADO:/i.test(l.observacao || '')).map(l => [l.id, l])).values()];
+    // marcados para apagar valem sempre; a limpeza automática respeita o "Desfazer" (fin_sem_limpeza)
+    if (store.get('fin_sem_limpeza', false)) return marcados.length ? apagarComDesfazer(marcados) : false;
     const cands = S.pend.filter(l => l.fixa_id && !l.pago && !tagCartao(l) && l.data <= addDays(h, 5) && !marcados.includes(l));
     if (!cands.length && !marcados.length) return false;
     if (!cands.length) return apagarComDesfazer(marcados);
@@ -457,7 +458,7 @@
     try {
       for (const f of apagar) await api.lanc.remove(f.id);
       setTimeout(() => toast(`Tirei ${apagar.length > 1 ? apagar.length + ' lançamentos repetidos' : '1 lançamento repetido'}: ${apagar.map(f => `${f.descricao} ${fmt(f.valor)}`).join(', ')}`, 'Desfazer', async () => {
-        for (const f of apagar) { const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined }); }
+        for (const f of apagar) { const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined, observacao: String(o.observacao || '').replace(/^DUPLICADO:\s*/i, '') || null }); }
         store.set('fin_sem_limpeza', true); await refresh();
       }), 600);
       return true;
@@ -1903,6 +1904,7 @@
   async function pagar(id) {
     const l = [...S.pend, ...S.atual, ...(S.lancMes || [])].find(x => x.id === id);
     if (!l) return;
+    if (/^DUPLICADO:/i.test(l.observacao || '')) { try { await api.lanc.remove(id); toast(`${l.descricao || 'Lançamento'} era repetido e foi apagado.`); await refresh(); } catch (e) { toast('Erro: ' + e.message); } return; }
     try {
       await api.lanc.save({ id, pago: true });
       await refresh();
