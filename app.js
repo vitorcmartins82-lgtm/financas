@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -122,7 +122,27 @@
       contas: crud('contas', ['ordem', 'nome']),
       cats: crud('categorias', ['ordem', 'nome']),
       fixas: crud('fixas', ['dia_vencimento', 'descricao']),
-      cartoes: crud('cartoes', ['ordem', 'nome']),
+      // cartões: usa a tabela "cartoes" se existir; senão guarda nos dados do próprio usuário (sem mudar o banco)
+      cartoes: (() => {
+        const tabela = crud('cartoes', ['ordem', 'nome']);
+        let meta = null;
+        const ler = async () => { const { data } = await sb.auth.getUser(); return (data.user && data.user.user_metadata && data.user.user_metadata.cartoes) || []; };
+        const gravar = list => q(sb.auth.updateUser({ data: { cartoes: list } }));
+        const ord = l => l.sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(b.nome));
+        return {
+          async list() { try { const r = await tabela.list(); meta = false; return r; } catch (e) { meta = true; return ord(await ler()); } },
+          async save(o) {
+            if (meta === null) await this.list();
+            if (!meta) return tabela.save(o);
+            const list = await ler();
+            let out;
+            if (o.id) { const i = list.findIndex(x => x.id === o.id); out = { ...list[i], ...o }; if (i >= 0) list[i] = out; else list.push(out); }
+            else { out = { id: uuid(), criado_em: new Date().toISOString(), ...o }; list.push(out); }
+            await gravar(list); return out;
+          },
+          async remove(id) { if (meta === null) await this.list(); if (!meta) return tabela.remove(id); await gravar((await ler()).filter(x => x.id !== id)); }
+        };
+      })(),
       async saldos() { const r = await q(sb.from('saldos').select('*')); return Object.fromEntries(r.map(x => [x.conta_id, Number(x.saldo)])); },
       lanc: {
         range: (ini, fim) => q(sb.from('lancamentos').select('*').gte('data', ini).lte('data', fim).order('data', { ascending: false }).order('criado_em', { ascending: false })),
@@ -344,6 +364,22 @@
     ]);
     Object.assign(S, { contas, cats, fixas, saldos, atual, pend, uso });
     try { S.cartoes = await api.cartoes.list(); S.semTabelaCartoes = false; } catch (e) { S.cartoes = []; S.semTabelaCartoes = true; }
+    if (!api.demo && !S.semTabelaCartoes && !S.cartoes.length && !store.get('fin_cartoes_seed', false)) {
+      const itau = (contas.find(c => /ita[uú]/i.test(c.nome)) || contas[0] || {}).id;
+      if (itau) {
+        const base = [
+          ['Platinum', '9927', 'cartao-platinum', 10, 28, 3309.00, '#ea580c'],
+          ['Passaí Gold', '3712', 'cartao-passai', 21, 14, 2846.51, '#b8913f'],
+          ['Mercado Pago', null, 'cartao-mercadopago', 16, 9, null, '#06b6d4'],
+          ['Pierre', '0046', 'cartao-pierre', 10, 3, 1400.00, '#334155']
+        ];
+        try {
+          for (let i = 0; i < base.length; i++) { const [nome, final, etiqueta, dia_vencimento, dia_fechamento, limite, cor] = base[i]; await api.cartoes.save({ nome, final, etiqueta, conta_id: itau, dia_vencimento, dia_fechamento, limite, cor, ativo: true, ordem: i + 1 }); }
+          store.set('fin_cartoes_seed', true);
+          S.cartoes = await api.cartoes.list();
+        } catch (e) { console.warn('seed cartões', e); }
+      }
+    }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
