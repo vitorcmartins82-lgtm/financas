@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -315,6 +315,8 @@
   const catVisual = (id, m = catMap()) => { const c = m[id]; if (!c) return { icone: '❓', cor: '#94a3b8' }; const t = topCat(c, m); return { icone: c.icone || t.icone, cor: t.cor }; };
   const isAClassificar = (l, m = catMap()) => l.tipo !== 'transferencia' && (!l.categoria_id || m[l.categoria_id]?.nome === 'A classificar');
   const isNeutro = (l, m = catMap()) => { const c = m[l.categoria_id]; return c && topCat(c, m).tipo === 'neutro'; };
+  // acerto de saldo (etiqueta "acerto"): mexe nos saldos, mas nunca conta como gasto ou renda, nem na Obra
+  const isAjuste = l => (l.etiquetas || []).includes('acerto');
   // Caixa da obra = categoria "Caixa da obra" e suas subcategorias. O resto é pessoal.
   const obraIds = () => { const top = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra'); return top ? new Set([top.id, ...S.cats.filter(c => c.pai_id === top.id).map(c => c.id)]) : new Set(); };
   const isObra = (l, ids = obraIds()) => ids.has(l.categoria_id);
@@ -516,7 +518,7 @@
     let entr = 0, said = 0, entrPrev = 0, saidPrev = 0;
     S.atual.filter(doModo).forEach(l => {
       if (l.tipo === 'transferencia') return;
-      if (modo !== 'obra' && isNeutro(l, m)) return;
+      if (isAjuste(l) || modo !== 'obra' && isNeutro(l, m)) return;
       if (l.tipo === 'receita') l.pago ? entr += +l.valor : entrPrev += +l.valor;
       else l.pago ? said += +l.valor : saidPrev += +l.valor;
     });
@@ -535,7 +537,7 @@
     let gastos;
     if (modo === 'obra') {
       const g = {};
-      S.atual.filter(l => isObra(l, ids) && l.tipo === 'despesa').forEach(l => { const k = (l.descricao || 'Sem descrição').trim(); g[k] = (g[k] || 0) + +l.valor; });
+      S.atual.filter(l => isObra(l, ids) && l.tipo === 'despesa' && !isAjuste(l)).forEach(l => { const k = (l.descricao || 'Sem descrição').trim(); g[k] = (g[k] || 0) + +l.valor; });
       gastos = Object.entries(g).map(([nome, v]) => ({ c: { id: null, nome, icone: '🏗️', cor: '#eab308' }, v })).sort((a, b) => b.v - a.v);
     } else {
       const porCat = {};
@@ -665,7 +667,7 @@
     else if (S.filtro === 'pendentes') lista = filtrarLanc(S.pend, true);
     else lista = filtrarLanc(S.lancMes || []);
     let ent = 0, sai = 0;
-    lista.forEach(l => { if (isNeutro(l, m) || l.tipo === 'transferencia') return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
+    lista.forEach(l => { if (isNeutro(l, m) || isAjuste(l) || l.tipo === 'transferencia') return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
     const res = ent - sai;
     const grupos = [];
     const asc = S.filtro === 'pendentes';
@@ -1424,7 +1426,7 @@
     const m = catMap(), ids = obraIds(), obraModo = S.caixa === 'obra';
     const out = {};
     lista.forEach(l => {
-      if (l.tipo !== tipo || !noCaixa(l, ids)) return;
+      if (l.tipo !== tipo || !noCaixa(l, ids) || isAjuste(l)) return;
       if (!obraModo && isNeutro(l, m)) return;
       const c = m[l.categoria_id], t = topCat(c, m);
       let k1, n1, i1, c1, kind1, id1, k2, n2, i2, kind2, id2;
@@ -1535,7 +1537,7 @@
     const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0">${back}<div style="min-width:0"><h1>${esc(R.icone)} ${esc(R.nome)}</h1>${R.pai ? `<div class="sub">${esc(R.pai)}</div>` : ''}</div></div><div style="display:flex;gap:8px">${edit}</div></header>`;
     if (!d.hist) return head + '<div class="loading" style="height:40vh"><div class="spinner"></div></div>';
     const ids = obraIds(), obraModo = S.caixa === 'obra';
-    const doTipo = d.hist.filter(l => l.tipo === R.tipo && R.ids.has(l.categoria_id) && (obraModo || d.kind !== 'grupo' || noCaixa(l, ids)));
+    const doTipo = d.hist.filter(l => l.tipo === R.tipo && !isAjuste(l) && R.ids.has(l.categoria_id) && (obraModo || d.kind !== 'grupo' || noCaixa(l, ids)));
     const meses = Array.from({ length: 7 }, (_, i) => addMeses(d.ate, i - 6));
     const porMes = Object.fromEntries(meses.map(x => [x, 0]));
     doTipo.forEach(l => { const k = l.data.slice(0, 7); if (k in porMes) porMes[k] += +l.valor; });
