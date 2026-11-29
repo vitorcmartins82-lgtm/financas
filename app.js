@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -373,6 +373,7 @@
     try {
       await loadAll();
       if (S.buscaRes && S.busca) S.buscaRes = await runSearch(S.busca);
+      if (S.view === 'catdet' && S.det) await carregarDetalhe();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
   }
@@ -426,9 +427,9 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe };
     $('#app').innerHTML = (views[S.view] || viewPainel)();
-    const navView = ['contas', 'categorias'].includes(S.view) ? 'mais' : S.view === 'porcat' ? 'lancamentos' : S.view;
+    const navView = ['contas', 'categorias'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
   }
@@ -452,7 +453,8 @@
 
   // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
   const tagCartao = l => (l.etiquetas || []).find(t => /^cartao-/.test(t));
-  const nomeCartao = tag => { const n = tag.replace(/^cartao-/, '').replace(/-/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const NOMES_CARTAO = { passai: 'Passaí', platinum: 'Platinum', mercadopago: 'Mercado Pago', 'mercado-pago': 'Mercado Pago', obra: 'Obra' };
+  const nomeCartao = tag => { const k = tag.replace(/^cartao-/, ''); if (NOMES_CARTAO[k]) return NOMES_CARTAO[k]; const n = k.replace(/-/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); };
   function agruparFaturas(lista) {
     const out = [], idx = {};
     lista.forEach(l => {
@@ -1351,7 +1353,8 @@
       };
     });
   }
-  function verCategoria(id) {
+  function verCategoria(id) { abrirDetalhe('cat', id); }
+  function verCategoriaLista(id) {
     S.filtroCat = id; S.filtro = 'todos'; S.busca = ''; S.buscaRes = null;
     if (S.view !== 'lancamentos' && S.view !== 'porcat') { S.mes = mesDe(hoje()); S.lancMes = S.atual; }
     go('lancamentos');
@@ -1404,10 +1407,79 @@
     }).join('');
   }
 
+  // Grupos (como no Pierre): mapa fixo de categoria-mãe -> grupo, pelo nome
+  const GRUPOS = [
+    ['Moradia', '🏠', '#6366f1', /moradia|telecom/i],
+    ['Finanças', '💰', '#22c55e', /d[íi]vida|imposto|cons[óo]rcio|seguro|finan|investim/i],
+    ['Estilo de vida', '✨', '#ec4899', /aliment|compra|lazer|digita|aposta|educa/i],
+    ['Transporte', '🚗', '#f59e0b', /transport/i],
+    ['Saúde', '💚', '#10b981', /sa[úu]de/i],
+    ['Pessoas', '👨‍👩‍👧', '#f97316', /pessoa|fam[íi]lia/i],
+    ['Obra', '🏗️', '#eab308', /obra/i]
+  ];
+  const grupoDe = top => { const g = top && GRUPOS.find(x => x[3].test(top.nome)); return g ? { nome: g[0], icone: g[1], cor: g[2] } : { nome: 'Outros', icone: '📦', cor: '#94a3b8' }; };
+
+  // agrega o mês: nível 1 (categoria-mãe ou grupo) com nível 2 (subcategoria ou categoria)
+  function agregarCategorias(lista, tipo, modo) {
+    const m = catMap(), ids = obraIds(), obraModo = S.caixa === 'obra';
+    const out = {};
+    lista.forEach(l => {
+      if (l.tipo !== tipo || !noCaixa(l, ids)) return;
+      if (!obraModo && isNeutro(l, m)) return;
+      const c = m[l.categoria_id], t = topCat(c, m);
+      let k1, n1, i1, c1, kind1, id1, k2, n2, i2, kind2, id2;
+      if (modo === 'grupos' && tipo === 'despesa') {
+        const g = grupoDe(t);
+        k1 = 'g:' + g.nome; n1 = g.nome; i1 = g.icone; c1 = g.cor; kind1 = 'grupo'; id1 = g.nome;
+        k2 = t ? t.id : '_'; n2 = t ? t.nome : 'A classificar'; i2 = t ? t.icone : '❓'; kind2 = t ? 'cat' : null; id2 = t ? t.id : null;
+      } else {
+        k1 = t ? t.id : '_'; n1 = t ? t.nome : 'A classificar'; i1 = t ? t.icone : '❓'; c1 = t ? t.cor : '#94a3b8'; kind1 = t ? 'cat' : null; id1 = t ? t.id : null;
+        const sub = c && c.pai_id ? c : null;
+        k2 = sub ? sub.id : (t ? 'geral' : '_'); n2 = sub ? sub.nome : (t ? 'Geral' : 'Sem categoria'); i2 = sub ? (sub.icone || i1) : i1; kind2 = sub ? 'cat' : null; id2 = sub ? sub.id : null;
+      }
+      const g = out[k1] || (out[k1] = { key: tipo + ':' + modo + ':' + k1, nome: n1, icone: i1, cor: c1, kind: kind1, id: id1, pago: 0, prev: 0, subs: {} });
+      const v = +l.valor;
+      l.pago ? g.pago += v : g.prev += v;
+      const sb = g.subs[k2] || (g.subs[k2] = { nome: n2, icone: i2, kind: kind2, id: id2, tot: 0, prev: 0 });
+      sb.tot += v; if (!l.pago) sb.prev += v;
+    });
+    const arr = Object.values(out).map(g => ({ ...g, tot: g.pago + g.prev, subs: Object.values(g.subs).sort((x, y) => y.tot - x.tot) })).sort((x, y) => y.tot - x.tot);
+    return { arr, tot: arr.reduce((t, g) => t + g.tot, 0), prev: arr.reduce((t, g) => t + g.prev, 0) };
+  }
+
+  const pct = (v, tot) => { if (!tot) return '0%'; const p = v / tot * 100; return (p >= 10 ? Math.round(p) : p >= 1 ? p.toFixed(1).replace('.', ',').replace(',0', '') : p.toFixed(2).replace('.', ',')) + '%'; };
+  const fmtCompacto = v => v >= 10000 ? 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : fmt(v);
+
+  function anel(arr, tot) {
+    const r = 78, C = 2 * Math.PI * r, gap = arr.length > 1 ? 10 : 0;
+    let off = 0;
+    const segs = tot ? arr.map(g => {
+      const len = Math.max(g.tot / tot * C - gap, 2);
+      const el = `<circle r="${r}" cx="100" cy="100" fill="none" stroke="${g.cor}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+      off += g.tot / tot * C; return el;
+    }).join('') : `<circle r="${r}" cx="100" cy="100" fill="none" stroke="var(--card-2)" stroke-width="16"/>`;
+    return `<svg viewBox="0 0 200 200" class="anel" aria-hidden="true"><g transform="rotate(-90 100 100)">${segs}</g></svg>`;
+  }
+
   function viewPorCategoria() {
-    const R = resumoPorCategoria(S.lancMes || []);
-    const res = R.recPago + R.recPrev - R.despPago - R.despPrev;
-    const resPago = R.recPago - R.despPago;
+    const tipo = S.pcTipo || 'despesa';
+    const modo = tipo === 'receita' ? 'cats' : (S.pcModo || 'cats');
+    const R = agregarCategorias(S.lancMes || [], tipo, modo);
+    S.expand = S.expand || new Set();
+    const unico = R.arr.length === 1;
+    const cards = R.arr.map(g => {
+      const aberto = unico || S.expand.has(g.key);
+      const subs = aberto ? `<div class="gsubs">${g.subs.map(x => `<div class="gsub ${x.kind ? 'click' : ''}" ${x.kind ? `role="button" data-action="abrir-det" data-kind="${x.kind}" data-id="${esc(x.id)}"` : ''}>
+            <div class="gsub-i">${esc(x.icone)}</div><div class="gsub-n">${esc(x.nome)}${x.prev ? `<small>${tipo === 'receita' ? 'a receber' : 'a pagar'} ${fmt(x.prev)}</small>` : ''}</div><div class="num">${fmt(x.tot)}</div></div>`).join('')}
+          ${g.kind ? `<button class="verdet" data-action="abrir-det" data-kind="${g.kind}" data-id="${esc(g.id)}">Ver detalhes</button>` : ''}</div>` : '';
+      return `<div class="gcard ${aberto ? 'open' : ''}">
+        <div class="gcard-h" role="button" data-action="expandir" data-k="${esc(g.key)}">
+          <div class="gicon" style="background:${g.cor}">${esc(g.icone)}</div>
+          <div class="gname"><div>${esc(g.nome)}</div><div class="muted">${pct(g.tot, R.tot)}${g.prev ? ` · ${fmt(g.prev)} ${tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
+          <div class="num gval ${tipo === 'receita' ? 'pos' : ''}">${fmt(g.tot)}</div><div class="chev">${aberto ? '▴' : '▾'}</div>
+        </div>${subs}</div>`;
+    }).join('');
+    const rotulo = tipo === 'receita' ? 'entradas esse mês' : 'gastos esse mês';
     return `${topbar('Por categoria', '', '', 'lancamentos')}
       ${caixaSeg()}
       <div class="monthnav card" style="padding:8px">
@@ -1415,17 +1487,80 @@
         <div class="m">${nomeMes(S.mes)}</div>
         <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
       </div>
-      <div class="summary">
-        <div class="s"><div class="k">Entradas</div><div class="v num pos">${fmt(R.recPago + R.recPrev)}</div>${R.recPrev ? `<div class="k">${fmt(R.recPrev)} a receber</div>` : ''}</div>
-        <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(R.despPago + R.despPrev)}</div>${R.despPrev ? `<div class="k">${fmt(R.despPrev)} a pagar</div>` : ''}</div>
-        <div class="s"><div class="k">Resultado previsto</div><div class="v num ${res < 0 ? 'neg' : ''}">${fmt(res)}</div><div class="k">até agora ${fmt(resPago)}</div></div>
-      </div>
-      <div class="legend"><span><i style="background:var(--accent)"></i>pago / recebido</span><span><i style="background:${hexA('#7c6cff', .35)}"></i>programado (fixas, faturas)</span></div>
-      <div class="section-title">Entradas · ${fmt(R.recPago + R.recPrev)}</div>
-      <div class="card">${linhasCategoria(R.rec, 'receita', true)}</div>
-      <div class="section-title">Saídas · ${fmt(R.despPago + R.despPrev)}</div>
-      <div class="card">${linhasCategoria(R.desp, 'despesa', true)}</div>
-      <div class="faint" style="font-size:12px;margin:10px 4px">Toque numa categoria para ver os lançamentos dela; toque num lançamento para editar. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
+      <div class="chips" style="justify-content:center;margin-top:10px">${[['despesa', 'Saídas'], ['receita', 'Entradas']].map(([k, n]) => `<button class="chip ${tipo === k ? 'on' : ''}" data-action="pc-tipo" data-t="${k}">${n}</button>`).join('')}</div>
+      <div class="ring-wrap">${anel(R.arr, R.tot)}<div class="ring-c"><div class="num ring-v">${fmtCompacto(R.tot)}</div><div class="muted">${rotulo}</div>${R.prev ? `<div class="faint ring-p">inclui ${fmt(R.prev)} programado</div>` : ''}</div></div>
+      ${tipo === 'despesa' ? `<div class="seg pill-seg">${[['cats', 'Categorias'], ['grupos', 'Grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
+      <div class="gcards">${cards || `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}</div>
+      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? 'Caixa da obra e "Não é gasto" ficam de fora no modo Pessoal.' : ''}</div>`;
+  }
+
+  // ---------- Tela de detalhe da categoria / grupo ----------
+  function resolverDetalhe(d) {
+    const m = catMap();
+    if (d.kind === 'grupo') {
+      const tops = S.cats.filter(c => !c.pai_id && grupoDe(c).nome === d.id);
+      const g = GRUPOS.find(x => x[0] === d.id) || ['Outros', '📦', '#94a3b8'];
+      const ids = new Set(); tops.forEach(t => { ids.add(t.id); S.cats.filter(c => c.pai_id === t.id).forEach(c => ids.add(c.id)); });
+      return { nome: g[0], icone: g[1], cor: g[2], ids, tipo: 'despesa', nivel2: tops.map(t => ({ kind: 'cat', id: t.id, nome: t.nome, icone: t.icone, ids: new Set([t.id, ...S.cats.filter(c => c.pai_id === t.id).map(c => c.id)]) })), rot2: 'Categorias' };
+    }
+    const c = m[d.id]; if (!c) return null;
+    const t = topCat(c, m);
+    const subs = c.pai_id ? [] : S.cats.filter(x => x.pai_id === c.id);
+    const ids = new Set([c.id, ...subs.map(x => x.id)]);
+    return { nome: c.nome, pai: c.pai_id ? t.nome : null, icone: c.icone || t.icone, cor: t.cor, ids, tipo: t.tipo === 'receita' ? 'receita' : 'despesa', cat: c,
+      nivel2: subs.length ? [{ kind: null, id: c.id, nome: 'Geral', icone: c.icone, ids: new Set([c.id]) }, ...subs.map(x => ({ kind: 'cat', id: x.id, nome: x.nome, icone: x.icone || c.icone, ids: new Set([x.id]) }))] : [], rot2: 'Subcategorias' };
+  }
+
+  async function carregarDetalhe() {
+    const d = S.det, ate = d.ate;
+    const { ini } = mesRange(addMeses(ate, -6)), { fim } = mesRange(ate);
+    try { d.hist = await api.lanc.range(ini, fim); } catch (e) { d.hist = []; toast('Erro ao carregar: ' + e.message); }
+  }
+
+  async function abrirDetalhe(kind, id) {
+    const volta = S.view === 'catdet' ? (S.det && S.det.volta) : S.view;
+    if (!['lancamentos', 'porcat', 'catdet'].includes(S.view)) { S.mes = mesDe(hoje()); S.lancMes = S.atual; }
+    const pilha = S.view === 'catdet' && S.det ? [...(S.det.pilha || []), { kind: S.det.kind, id: S.det.id }] : [];
+    S.det = { kind, id, tab: 'ult', all: false, volta: volta || 'porcat', ate: S.mes > mesDe(hoje()) ? S.mes : mesDe(hoje()), pilha, hist: null };
+    if (S.mes < addMeses(S.det.ate, -6)) S.det.ate = S.mes;
+    S.view = 'catdet'; history.replaceState(null, '', '#porcat'); render(); window.scrollTo(0, 0);
+    await carregarDetalhe(); if (S.view === 'catdet') render();
+  }
+
+  function viewDetalhe() {
+    const d = S.det, R = d && resolverDetalhe(d);
+    if (!R) { S.view = 'porcat'; return viewPorCategoria(); }
+    const back = `<button class="icon-btn" data-action="det-voltar" aria-label="Voltar">${ICON.back}</button>`;
+    const edit = d.kind === 'cat' ? `<button class="icon-btn" data-action="editar-cat" data-id="${d.id}" aria-label="Editar categoria">✏️</button>` : '';
+    const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0">${back}<div style="min-width:0"><h1>${esc(R.icone)} ${esc(R.nome)}</h1>${R.pai ? `<div class="sub">${esc(R.pai)}</div>` : ''}</div></div><div style="display:flex;gap:8px">${edit}</div></header>`;
+    if (!d.hist) return head + '<div class="loading" style="height:40vh"><div class="spinner"></div></div>';
+    const ids = obraIds(), obraModo = S.caixa === 'obra';
+    const doTipo = d.hist.filter(l => l.tipo === R.tipo && R.ids.has(l.categoria_id) && (obraModo || d.kind !== 'grupo' || noCaixa(l, ids)));
+    const meses = Array.from({ length: 7 }, (_, i) => addMeses(d.ate, i - 6));
+    const porMes = Object.fromEntries(meses.map(x => [x, 0]));
+    doTipo.forEach(l => { const k = l.data.slice(0, 7); if (k in porMes) porMes[k] += +l.valor; });
+    const max = Math.max(...Object.values(porMes), 1);
+    const sel = S.mes;
+    const doMes = doTipo.filter(l => l.data.slice(0, 7) === sel);
+    const tot = doMes.reduce((t, l) => t + +l.valor, 0), prev = doMes.filter(l => !l.pago).reduce((t, l) => t + +l.valor, 0);
+    const bars = meses.map(x => { const v = porMes[x], h = Math.max(v / max * 100, 6); const on = x === sel;
+      return `<button class="mbar ${on ? 'on' : ''}" data-action="det-mes" data-m="${x}" aria-label="${nomeMes(x)}: ${fmt(v)}"><i style="height:${h.toFixed(0)}%;${on ? `background:${R.cor}` : ''}"></i><b>${MESES[+x.slice(5) - 1].slice(0, 3).toUpperCase()}</b></button>`; }).join('');
+    const tabs = R.nivel2.length ? `<div class="seg pill-seg">${[['ult', 'Últimos lançamentos'], ['sub', R.rot2]].map(([k, n]) => `<button class="${d.tab === k ? 'on' : ''}" data-action="det-tab" data-t="${k}">${n}</button>`).join('')}</div>` : '<div class="section-title">Lançamentos</div>';
+    let corpo;
+    if (d.tab === 'sub' && R.nivel2.length) {
+      const rows = R.nivel2.map(n => ({ ...n, v: doMes.filter(l => n.ids.has(l.categoria_id)).reduce((t, l) => t + +l.valor, 0) })).filter(n => n.v).sort((a, b) => b.v - a.v);
+      corpo = rows.length ? `<div class="gcard open"><div class="gsubs" style="border:0;margin:0;padding-top:4px">${rows.map(n => `<div class="gsub ${n.kind ? 'click' : ''}" ${n.kind ? `role="button" data-action="abrir-det" data-kind="${n.kind}" data-id="${n.id}"` : ''}><div class="gsub-i">${esc(n.icone)}</div><div class="gsub-n">${esc(n.nome)}<small>${pct(n.v, tot)}</small></div><div class="num">${fmt(n.v)}</div></div>`).join('')}</div></div>` : '<div class="card empty">Nada neste mês.</div>';
+    } else {
+      const ord = [...doMes].sort((a, b) => b.data.localeCompare(a.data));
+      const mostra = d.all ? ord : ord.slice(0, 8);
+      const m = catMap(), cm = contaMap();
+      corpo = ord.length ? `<div class="list">${mostra.map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ord.length > mostra.length ? `<button class="btn ghost-btn" data-action="det-todos">Ver todos lançamentos (${ord.length})</button>` : ''}` : '<div class="card empty">Nenhum lançamento neste mês.</div>';
+    }
+    return `${head}
+      <div class="det-tot"><div class="num det-v">${fmt(tot)}</div><div class="muted">${R.tipo === 'receita' ? 'Entradas' : 'Gastos'} em ${nomeMes(sel)}${prev ? ` · ${fmt(prev)} ${R.tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
+      <div class="mbars">${bars}</div>
+      ${tabs}
+      <div style="margin-top:12px">${corpo}</div>`;
   }
 
   // =====================================================================
@@ -1454,7 +1589,7 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || [])].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || [])].find(l => l.id === id);
   async function editarPorId(id) {
     let l = findLanc(id);
     if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
@@ -1473,6 +1608,13 @@
       case 'ver-fatura': verFatura(a.dataset.tag, a.dataset.data); break;
       case 'expandir': { const k = a.dataset.k; S.expand = S.expand || new Set(); S.expand.has(k) ? S.expand.delete(k) : S.expand.add(k); render(); break; }
       case 'editar-cat-atual': abrirCategoria(S.cats.find(c => c.id === S.filtroCat)); break;
+      case 'abrir-det': abrirDetalhe(a.dataset.kind, id); break;
+      case 'pc-tipo': S.pcTipo = a.dataset.t; render(); break;
+      case 'pc-modo': S.pcModo = a.dataset.m; render(); break;
+      case 'det-tab': S.det.tab = a.dataset.t; render(); break;
+      case 'det-todos': S.det.all = true; render(); break;
+      case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
+      case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
       case 'pagar': ev.stopPropagation(); pagar(id); break;
       case 'pagar-fatura': ev.stopPropagation(); pagarFatura(a.dataset.tag, a.dataset.data); break;
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
