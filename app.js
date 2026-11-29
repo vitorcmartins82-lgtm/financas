@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.3.0';
+  const VERSION = '2.3.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -826,18 +826,28 @@
   // =====================================================================
   // RATEIO VIVO: quem já pagou a parte do plano + cobrança pelo WhatsApp
   // =====================================================================
-  const RATEIO_PADRAO = { dia: 7, pessoas: [['Eduardo', 130], ['Zói', 130], ['Dudu', 130], ['Carlos', 130], ['Aira', 130], ['Magno', 130], ['Vitinho', 130], ['Letícia', 390]].map(([nome, valor]) => ({ id: uuid(), nome, valor, tel: '' })), pagos: {} };
+  const RATEIO_PADRAO = { dia: 7, pessoas: [['Eduardo', 130, 'eduardo'], ['Zói', 130, ''], ['Dudu', 130, ''], ['Carlos', 130, 'carlos magno'], ['Aira', 130, 'ayra'], ['Magno', 130, 'magno do carmo'], ['Vitinho', 130, 'victor lima'], ['Letícia', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
   const cfgRateio = () => S.rateio || RATEIO_PADRAO;
   const fixaRateio = () => S.fixas.find(f => f.ativa && f.tipo === 'receita' && /rateio/i.test(f.descricao) && /vivo/i.test(f.descricao));
 
   function statusRateio(mes) {
     const cfg = cfgRateio(), pagos = (cfg.pagos || {})[mes] || {};
-    const ini = addDays(mesRange(mes).ini, -12), fim = mesRange(mes).fim;
+    // janela do mês M: de 25 do mês anterior a 24 de M (a Vivo debita dia 7; quem paga atrasado depois do 24 marca em Recebi)
+    const ini = `${addMeses(mes, -1)}-25`, fim = `${mes}-24`;
     const recs = [...new Map([...(S.hist || []), ...(S.atual || [])].map(l => [l.id, l])).values()].filter(l => l.tipo === 'receita' && l.pago && l.data >= ini && l.data <= fim && !l.fixa_id);
+    const usados = new Set();
+    // primeiro quem tem "nome no extrato" (mais específico), depois pelo primeiro nome
+    const ordem = [...cfg.pessoas].sort((a, b) => (b.extrato ? 1 : 0) - (a.extrato ? 1 : 0));
+    const achado = {};
+    ordem.forEach(x => {
+      if (pagos[x.id]) return;
+      const n = semAcento((x.extrato || x.nome).trim());
+      const l = n.length >= 3 && recs.find(r => !usados.has(r.id) && (r.etiquetas || []).some(t => /vivo|rateio/.test(t)) && semAcento(`${r.descricao} ${r.observacao || ''}`).includes(n));
+      if (l) { usados.add(l.id); achado[x.id] = l; }
+    });
     const pessoas = cfg.pessoas.map(x => {
       if (pagos[x.id]) return { ...x, pago: true, quando: pagos[x.id].data, manual: true };
-      const n = semAcento(x.nome).split(' ')[0];
-      const l = n.length >= 3 && recs.find(r => (r.etiquetas || []).some(t => /vivo|rateio/.test(t)) && semAcento(`${r.descricao} ${r.observacao || ''}`).includes(n));
+      const l = achado[x.id];
       return l ? { ...x, pago: true, quando: l.data, lanc: l.id } : { ...x, pago: false };
     });
     return { pessoas, tot: pessoas.reduce((t, x) => t + x.valor, 0), recebido: pessoas.filter(x => x.pago).reduce((t, x) => t + x.valor, 0) };
@@ -860,8 +870,8 @@
     const topo = topbar('Rateio Vivo', `Debita dia ${cfg.dia} · ${cfg.pessoas.length} pessoas dividem`, `<button class="icon-btn" data-action="rat-editar" aria-label="Editar participantes">✏️</button>`, 'mais');
     if (S.ratEdit) {
       return `${topo}<div class="card" style="margin-top:12px">
-        <div class="muted" style="font-size:13px;margin-bottom:8px">Nome, valor por mês e WhatsApp (opcional, só números com DDD). O telefone fica guardado só na sua conta.</div>
-        ${S.ratEdit.map((x, i) => `<div class="rat-ed" data-i="${i}"><input class="input" data-f="nome" value="${esc(x.nome)}" placeholder="Nome"><input class="input num" data-f="valor" inputmode="decimal" value="${String(x.valor).replace('.', ',')}" placeholder="Valor"><input class="input" data-f="tel" inputmode="tel" value="${esc(x.tel || '')}" placeholder="WhatsApp"><button class="ghost-btn" data-action="rat-rem" data-i="${i}" aria-label="Remover">✕</button></div>`).join('')}
+        <div class="muted" style="font-size:13px;margin-bottom:8px">Nome, valor por mês, WhatsApp (opcional) e o nome que aparece no Pix, para eu achar o pagamento sozinho no extrato. Fica guardado só na sua conta.</div>
+        ${S.ratEdit.map((x, i) => `<div class="rat-ed" data-i="${i}"><input class="input" data-f="nome" value="${esc(x.nome)}" placeholder="Nome"><input class="input num" data-f="valor" inputmode="decimal" value="${String(x.valor).replace('.', ',')}" placeholder="Valor"><button class="ghost-btn" data-action="rat-rem" data-i="${i}" aria-label="Remover">✕</button><input class="input" data-f="tel" inputmode="tel" value="${esc(x.tel || '')}" placeholder="WhatsApp (DDD + número)"><input class="input" data-f="extrato" value="${esc(x.extrato || '')}" placeholder="Nome no Pix (ex.: victor lima)"></div>`).join('')}
         <button class="btn ghost" data-action="rat-add" style="margin-top:8px">+ Pessoa</button>
         <div class="btn-row"><button class="btn ghost" data-action="rat-cancelar">Cancelar</button><button class="btn" data-action="rat-salvar">Salvar</button></div></div>`;
     }

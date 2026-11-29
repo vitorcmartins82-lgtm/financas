@@ -481,5 +481,6 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .rat-bts { display: flex; gap: 6px; justify-content: flex-end; margin-top: 5px; }
 .rat-bts .pay-btn { margin: 0; display: inline-flex; align-items: center; text-decoration: none; }
 .pay-btn.wa { color: #25d366; border-color: rgba(37,211,102,.45); }
-.rat-ed { display: grid; grid-template-columns: minmax(0, 1.3fr) 76px minmax(0, 1.2fr) 30px; gap: 6px; margin-top: 6px; align-items: center; }
+.rat-ed { display: grid; grid-template-columns: minmax(0, 1fr) 80px 30px; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); align-items: center; }
+.rat-ed [data-f=tel], .rat-ed [data-f=extrato] { grid-column: span 3; }
 .rat-ed .input { height: 40px; padding: 0 8px; font-size: 14px; min-width: 0; }
