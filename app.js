@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.3.1';
+  const VERSION = '2.3.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -404,6 +404,13 @@
     try { S.fechamentos = (await api.meta.get('fechamentos')) || {}; } catch (e) { S.fechamentos = S.fechamentos || {}; }
     try { S.avisosReg = (await api.meta.get('avisos')) || []; } catch (e) { S.avisosReg = S.avisosReg || []; }
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
+    // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
+    if (S.rateio && S.rateio.pessoas) {
+      const conh = { eduardo: 'eduardo', zoi: 'guilherme martins rabelo', carlos: 'carlos magno', aira: 'ayra', magno: 'magno do carmo', vitinho: 'victor lima', leticia: 'leticia castro' };
+      let mudou = false;
+      S.rateio.pessoas.forEach(x => { const k = semAcento(x.nome).trim(); if (!x.extrato && conh[k]) { x.extrato = conh[k]; mudou = true; } });
+      if (mudou) { try { await api.meta.set('rateio', S.rateio); } catch (e) {} }
+    }
     try { S.hist = await api.lanc.range(addDays(h, -125), addDays(h, 3)); } catch (e) { S.hist = S.hist || []; }
     // obra paga com dinheiro pessoal (desde o corte): sai do caixa da obra e vai para o pessoal
     S.obraPes = { rec: 0, desp: 0 };
@@ -826,7 +833,7 @@
   // =====================================================================
   // RATEIO VIVO: quem já pagou a parte do plano + cobrança pelo WhatsApp
   // =====================================================================
-  const RATEIO_PADRAO = { dia: 7, pessoas: [['Eduardo', 130, 'eduardo'], ['Zói', 130, ''], ['Dudu', 130, ''], ['Carlos', 130, 'carlos magno'], ['Aira', 130, 'ayra'], ['Magno', 130, 'magno do carmo'], ['Vitinho', 130, 'victor lima'], ['Letícia', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
+  const RATEIO_PADRAO = { dia: 7, pessoas: [['Eduardo', 130, 'eduardo'], ['Zói', 130, 'guilherme martins rabelo'], ['Dudu', 130, ''], ['Carlos', 130, 'carlos magno'], ['Aira', 130, 'ayra'], ['Magno', 130, 'magno do carmo'], ['Vitinho', 130, 'victor lima'], ['Letícia', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
   const cfgRateio = () => S.rateio || RATEIO_PADRAO;
   const fixaRateio = () => S.fixas.find(f => f.ativa && f.tipo === 'receita' && /rateio/i.test(f.descricao) && /vivo/i.test(f.descricao));
 
