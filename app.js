@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.5.0';
+  const VERSION = '2.6.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -179,6 +179,15 @@
         },
         async url(path) { const r = await q(sb.storage.from('comprovantes').createSignedUrl(path, 600)); return r.signedUrl; },
         remove: path => q(sb.storage.from('comprovantes').remove([path]))
+      },
+      figurinha: {
+        async upload(blob) {
+          const path = `${uid}/figurinhas/${uuid()}.jpg`;
+          await q(sb.storage.from('comprovantes').upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+          return path;
+        },
+        urls: paths => q(sb.storage.from('comprovantes').createSignedUrls(paths, 3600)),
+        remove: path => q(sb.storage.from('comprovantes').remove([path]))
       }
     };
   }
@@ -327,6 +336,11 @@
         async upload(file) { const p = 'demo/' + uuid(); fotos[p] = URL.createObjectURL(file); return p; },
         async url(p) { return fotos[p] || ''; },
         async remove() {}
+      },
+      figurinha: {
+        async upload(b) { const p = 'demo/fig-' + uuid(); fotos[p] = URL.createObjectURL(b); return p; },
+        async urls(ps) { return ps.map(p => ({ path: p, signedUrl: fotos[p] || '' })); },
+        async remove() {}
       }
     };
   }
@@ -404,6 +418,8 @@
     try { S.fechamentos = (await api.meta.get('fechamentos')) || {}; } catch (e) { S.fechamentos = S.fechamentos || {}; }
     try { S.avisosReg = (await api.meta.get('avisos')) || []; } catch (e) { S.avisosReg = S.avisosReg || []; }
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
+    try { S.figs = (await api.meta.get('figurinhas')) || []; } catch (e) { S.figs = S.figs || []; }
+    carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
     if (S.rateio && S.rateio.pessoas) {
       const conh = { eduardo: 'eduardo', zoi: 'guilherme martins rabelo', guilherme: 'guilherme martins rabelo', carlos: 'carlos magno', aira: 'ayra', ayra: 'ayra', magno: 'magno do carmo', vitinho: 'victor lima', victor: 'victor lima', leticia: 'leticia castro' };
@@ -495,7 +511,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album'].includes(v)) S.view = v;
     render();
   }
 
@@ -561,13 +577,14 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio };
-    $('#app').innerHTML = (views[S.view] || viewPainel)();
-    const navView = ['contas', 'categorias', 'cartoes', 'fechar', 'avisos', 'rateio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum };
+    $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
+    const navView = ['contas', 'categorias', 'cartoes', 'fechar', 'avisos', 'rateio', 'album'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
+    if (S.view === 'album') mountAlbum();
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
     if (S.view === 'fixas' && S.caixa !== 'obra' && !(S.fxSal && S.fxSal[S.fxMes || mesDe(hoje())])) carregarFxSaldo(S.fxMes || mesDe(hoje()));
   }
@@ -580,11 +597,125 @@
     window.scrollTo(0, 0);
   }
 
+  // =====================================================================
+  // ÁLBUM DO GIGANTE: figurinhas (fotos ficam no bucket privado, pasta do usuário)
+  // =====================================================================
+  const figUrl = f => (S.figUrl && S.figUrl[f.p] && S.figUrl[f.p].u) || '';
+  const figsOk = () => (S.figs || []).filter(f => figUrl(f));
+
+  async function carregarFigUrls() {
+    S.figUrl = S.figUrl || {};
+    const need = (S.figs || []).map(f => f.p).filter(p => !S.figUrl[p] || S.figUrl[p].exp < Date.now());
+    if (!need.length || S._figLoad) return;
+    S._figLoad = true;
+    try {
+      const r = await api.figurinha.urls(need);
+      (r || []).forEach(x => { if (x && x.signedUrl) S.figUrl[x.path] = { u: x.signedUrl, exp: Date.now() + 50 * 60e3 }; });
+    } catch (e) { /* sem figurinha, segue o jogo */ }
+    S._figLoad = false;
+    if (S.ready && !$('#sheet-root').innerHTML) render();
+  }
+
+  const FIG_VAZIA = `<svg viewBox="0 0 120 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="120" height="160" fill="#0d0d0d"/><path d="M-10 128 L118 -6 L136 10 L8 144 Z" fill="#f2f2f2"/><g transform="translate(86 30) scale(.32)"><path d="M-6,-6 L-20,-46 Q0,-37 20,-46 L6,-6 Z" fill="#e3192c"/><path d="M-6,-6 L-20,-46 Q0,-37 20,-46 L6,-6 Z" fill="#e3192c" transform="rotate(90)"/><path d="M-6,-6 L-20,-46 Q0,-37 20,-46 L6,-6 Z" fill="#e3192c" transform="rotate(180)"/><path d="M-6,-6 L-20,-46 Q0,-37 20,-46 L6,-6 Z" fill="#e3192c" transform="rotate(270)"/></g><circle cx="34" cy="118" r="15" fill="#fff" stroke="#111" stroke-width="2"/><path d="M34 108 l7 5 -3 8 h-8 l-3 -8 z" fill="#111"/></svg>`;
+
+  const figCard = (f, n, cls = '') => `<div class="fig ${cls}"><div class="fig-foto" ${f && figUrl(f) ? `style="background-image:url('${esc(figUrl(f))}')"` : ''}>${f && figUrl(f) ? '' : FIG_VAZIA}</div><div class="fig-nome"><span class="fig-n">${String(n).padStart(2, '0')}</span><span>${esc((f && f.t) || 'Roberto Dinamite')}</span></div></div>`;
+
+  function figDoDia(salto = 0) {
+    const ok = figsOk(); if (!ok.length) return null;
+    const d = new Date(), dia = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
+    const i = (dia + salto) % ok.length; return { f: ok[i], n: (S.figs || []).indexOf(ok[i]) + 1 };
+  }
+
+  function bobFoto() {
+    const x = figDoDia(0);
+    return x ? `<span class="bob-fig" style="background-image:url('${esc(figUrl(x.f))}')"><i>🧨</i></span>` : '<span class="bola">🧨</span>';
+  }
+
+  const FRASES = {
+    painel: 'Bora, Gigante! Real economizado é gol na rede.',
+    lancamentos: 'Lançou, tá no placar. Nada passa batido pelo VAR.',
+    fixas: 'Conta fixa é zaga: tem que estar sempre em dia.',
+    mais: 'Gigante da Colina também joga organizado.',
+    contas: 'Cada conta é um jogador: todo mundo no time certo.',
+    categorias: 'Escalação bem feita ganha o campeonato.',
+    porcat: 'Quem está fazendo mais gols contra o seu bolso?',
+    catdet: 'Olho no lance: cada gasto conta.',
+    cartoes: 'Cartão amarelo avisa. Não deixa virar vermelho.',
+    previsao: 'Jogo se ganha antes: mês a mês, sem susto.',
+    fechar: 'Apito final: confere o placar real de cada conta.',
+    avisos: 'Marcação cerrada nos gastos que fogem do esquema.',
+    rateio: 'Cada um paga a sua parte. Time unido!',
+    album: 'Respeita a camisa.'
+  };
+
+  function rodapeVasco() {
+    if (S.view === 'album') return '';
+    const vistas = Object.keys(FRASES), x = figDoDia(vistas.indexOf(S.view) + 1);
+    return `<div class="vasco-rodape" role="button" data-go="album">
+      ${x ? figCard(x.f, x.n, 'mini') : figCard(null, 1, 'mini vazia')}
+      <div class="vr-txt"><small>${x ? 'Figurinha do dia' : 'Álbum do Gigante'}</small><b>${FRASES[S.view] || FRASES.painel}</b>${x ? '' : '<span class="vr-cta">Toque para colar as figurinhas do Dinamite</span>'}</div>
+    </div>`;
+  }
+
+  function viewAlbum() {
+    const figs = S.figs || [], n = figs.length;
+    const cards = figs.map((f, i) => `<div class="fig-slot">${figCard(f, i + 1)}
+        <input class="fig-leg" data-i="${i}" maxlength="40" placeholder="Legenda (ex.: O chute)" value="${esc(f.t || '')}">
+        <button class="btn-link ${S.figDel === i ? 'perigo' : ''}" data-action="fig-rem" data-i="${i}">${S.figDel === i ? 'Toque de novo para descolar' : 'Descolar'}</button></div>`).join('');
+    const vazios = n ? '' : [1, 2, 3].map(k => `<div class="fig-slot">${figCard(null, k, 'vazia')}</div>`).join('');
+    return `${topbar('Álbum do Gigante', n ? `${n} figurinha${n === 1 ? '' : 's'} colada${n === 1 ? '' : 's'}` : 'Cole as figurinhas do Dinamite', '', 'mais')}
+      <div class="album">${cards}${vazios}
+        <label class="fig-add">${S.figEnviando ? '<div class="spinner"></div><span>Colando…</span>' : '<b>+</b><span>Colar figurinha</span>'}<input id="fig-file" type="file" accept="image/*" multiple hidden></label>
+      </div>
+      <div class="faint" style="font-size:12px;margin:12px 4px 0;line-height:1.5">As figurinhas aparecem no card do Bob Dinamite e no rodapé de cada tela, uma por dia. As fotos ficam guardadas só na sua conta, numa área privada; não vão para o site público.${api.demo ? ' No modo demonstração elas somem ao recarregar.' : ''}</div>`;
+  }
+
+  async function comprimirFoto(file, max = 900) {
+    const url = URL.createObjectURL(file), img = new Image();
+    try {
+      await new Promise((ok, err) => { img.onload = ok; img.onerror = err; img.src = url; });
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.84));
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function mountAlbum() {
+    const inp = $('#fig-file');
+    if (inp) inp.addEventListener('change', async () => {
+      const files = [...inp.files].filter(f => /^image\//.test(f.type)); if (!files.length) return;
+      S.figEnviando = true; render();
+      try {
+        const novos = [];
+        for (const f of files) { const blob = await comprimirFoto(f); if (!blob) continue; novos.push({ p: await api.figurinha.upload(blob), t: '' }); }
+        S.figs = [...(S.figs || []), ...novos];
+        await api.meta.set('figurinhas', S.figs);
+        toast(novos.length === 1 ? 'Figurinha colada!' : `${novos.length} figurinhas coladas!`);
+      } catch (e) { toast('Erro ao colar: ' + e.message); }
+      S.figEnviando = false; render(); carregarFigUrls();
+    });
+    $$('.fig-leg').forEach(el => el.addEventListener('change', async () => {
+      const f = (S.figs || [])[+el.dataset.i]; if (!f) return;
+      f.t = el.value.trim();
+      try { await api.meta.set('figurinhas', S.figs); render(); } catch (e) { toast('Erro: ' + e.message); }
+    }));
+  }
+
+  async function removerFigurinha(i) {
+    if (S.figDel !== i) { S.figDel = i; render(); return; }
+    const f = (S.figs || [])[i]; S.figDel = null; if (!f) return;
+    try { await api.figurinha.remove(f.p); } catch (e) { /* arquivo já pode ter sumido */ }
+    S.figs.splice(i, 1);
+    try { await api.meta.set('figurinhas', S.figs); toast('Figurinha descolada'); } catch (e) { toast('Erro: ' + e.message); }
+    render();
+  }
+
   const topbar = (title, sub = '', right = '', back = '') => `
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
         ${back ? `<button class="icon-btn" data-go="${back}" aria-label="Voltar">${ICON.back}</button>` : ''}
-        <div style="min-width:0"><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+        <div style="min-width:0"><h1><span class="cruz-t" aria-hidden="true"></span>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
       </div>
       <div style="display:flex;gap:8px">${right}</div>
     </header>${api.demo ? '<div class="demo-banner">Modo demonstração: dados de exemplo, salvos só neste navegador.</div>' : ''}`;
@@ -1106,7 +1237,7 @@
         </div>
         <div>
           <div class="section-title">${P.modo === 'obra' ? 'Maiores saídas da obra no mês' : 'Gastos do mês'} <button data-action="ver-cat" data-id="">Ver por categoria</button></div>
-          ${P.gastos.length && P.modo !== 'obra' ? `<div class="artilheiro" role="button" ${P.gastos[0].c.id ? `data-action="ver-cat" data-id="${P.gastos[0].c.id}"` : ''}><span class="bola">🧨</span><span><small>Bob Dinamite · artilheiro de despesas</small><b>${esc(P.gastos[0].c.icone || '')} ${esc(P.gastos[0].c.nome)}</b></span><span class="num">${fmt(P.gastos[0].v)}</span></div>` : ''}
+          ${P.gastos.length && P.modo !== 'obra' ? `<div class="artilheiro" role="button" ${P.gastos[0].c.id ? `data-action="ver-cat" data-id="${P.gastos[0].c.id}"` : ''}>${bobFoto()}<span><small>Bob Dinamite · artilheiro de despesas</small><b>${esc(P.gastos[0].c.icone || '')} ${esc(P.gastos[0].c.nome)}</b></span><span class="num">${fmt(P.gastos[0].v)}</span></div>` : ''}
           <div class="card">${P.gastos.length ? P.gastos.slice(0, P.modo === 'obra' ? 7 : 20).map(g => `
             <div class="bar-row ${g.c.id ? 'click' : ''}" ${g.c.id ? `role="button" data-action="ver-cat" data-id="${g.c.id}"` : (P.modo === 'obra' ? `role="button" data-action="buscar" data-q="${esc(g.c.nome)}"` : '')}><div style="font-size:19px">${esc(g.c.icone)}</div>
               <div><div class="n"><span>${esc(g.c.nome)}</span><span>${Math.round(g.v / totalG * 100)}%</span></div><div class="bar"><i style="width:${(g.v / maxG * 100).toFixed(1)}%;background:${g.c.cor}"></i></div></div>
@@ -1476,6 +1607,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
+        ${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
         ${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}
         ${row('📱', 'Rateio Vivo', 'Quem já pagou a parte do plano e cobrança pelo WhatsApp', 'data-go="rateio"')}
@@ -2782,6 +2914,7 @@
         $('meta[name=theme-color]').content = t === 'dark' ? '#0b0d12' : '#f4f5fa';
         render(); break;
       }
+      case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'sair': await api.signOut(); break;
     }
   });

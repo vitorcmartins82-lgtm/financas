@@ -522,3 +522,40 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .artilheiro b { font-size: 15.5px; }
 .artilheiro .num { margin-left: auto; font-weight: 800; font-size: 15px; background: #000; padding: 2px 6px; border-radius: 8px; }
 :root[data-theme="light"] .artilheiro { background: #111; }
+
+/* ---------- cruz no topo de todas as páginas ---------- */
+.cruz-t { display: inline-block; width: .62em; height: .62em; margin-right: 8px; vertical-align: .06em; background: url("icons/cruz.svg") center/contain no-repeat; }
+/* ---------- figurinhas ---------- */
+.fig { position: relative; background: #fff; padding: 5px 5px 0; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.45); transform: rotate(-2deg); overflow: hidden; color: #000; }
+.fig::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.35) 45%, transparent 60%); pointer-events: none; }
+.fig-foto { aspect-ratio: 3 / 4; border-radius: 6px; background: #111 center/cover no-repeat; overflow: hidden; }
+.fig-foto svg { width: 100%; height: 100%; display: block; }
+.fig-nome { display: flex; align-items: center; gap: 6px; padding: 5px 2px 6px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; overflow: hidden; }
+.fig-nome span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.fig-n { background: var(--cruz); color: #fff; border-radius: 5px; padding: 1px 5px; font-size: 10.5px; flex: none; }
+.fig.vazia .fig-foto { opacity: .9; }
+.album { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; margin-top: 8px; }
+@media (min-width: 700px) { .album { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fig-slot { display: flex; flex-direction: column; gap: 8px; }
+.fig-slot:nth-child(even) .fig { transform: rotate(2deg); }
+.fig-leg { width: 100%; background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 13px; }
+.btn-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; padding: 2px; cursor: pointer; }
+.btn-link.perigo { color: var(--cruz); font-weight: 700; }
+.fig-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 3 / 4.4; border: 2px dashed var(--line); border-radius: 12px; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600; }
+.fig-add b { font-size: 34px; line-height: 1; color: var(--text); }
+.bob-fig { position: relative; width: 48px; height: 48px; flex: none; border-radius: 50%; background: #111 center/cover no-repeat; border: 2px solid #fff; box-shadow: 0 0 0 2px var(--cruz); }
+.bob-fig i { position: absolute; right: -8px; bottom: -6px; font-style: normal; font-size: 20px; }
+.vasco-rodape { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding: 12px 14px; border-radius: 16px; background: #000; border: 1px solid var(--line); border-left: 4px solid var(--cruz); color: #fff; cursor: pointer; }
+:root[data-theme="light"] .vasco-rodape { background: #111; }
+.vasco-rodape .fig.mini { width: 58px; flex: none; padding: 3px 3px 0; border-radius: 7px; }
+.vasco-rodape .fig.mini .fig-nome { display: none; }
+.vasco-rodape .fig.mini .fig-foto { border-radius: 4px; }
+.vasco-rodape .fig.mini { padding-bottom: 3px; }
+.vr-txt small { display: block; font-size: 11px; color: #bbb; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.vr-txt b { display: block; font-size: 14.5px; line-height: 1.35; margin-top: 2px; }
+.vr-cta { display: block; font-size: 12px; color: #ff6b78; margin-top: 4px; font-weight: 600; }
+.artilheiro > span:nth-child(2) { flex: 1; min-width: 0; }
+.artilheiro b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artilheiro { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 2px; align-items: center; }
+.artilheiro > :first-child { grid-row: span 2; }
+.artilheiro .num { grid-column: 2; justify-self: start; margin-left: 0; padding: 0; font-size: 16px; color: #ff6b78; background: none; }
