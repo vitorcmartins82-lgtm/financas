@@ -428,3 +428,6 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .prow-l .pos { color: var(--green); } .prow-l .neg { color: var(--red); }
 .prow-b .bar { margin-top: 5px; }
 .prow-v { font-weight: 750; font-size: 14.5px; }
+.mes-saldo { margin-top: 12px; }
+.mes-saldo-h { display: flex; justify-content: space-between; align-items: center; font-weight: 650; }
+.prev-grid small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }

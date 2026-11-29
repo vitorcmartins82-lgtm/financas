@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -544,7 +544,7 @@
   // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
   const ehCompraCartao = et => (Array.isArray(et) ? et : String(et || '').split(',')).some(t => /^#?cartao-/.test(t.trim()));
   const tagCartao = l => (l.etiquetas || []).find(t => /^cartao-/.test(t));
-  const NOMES_CARTAO = { passai: 'Passaí', platinum: 'Platinum', mercadopago: 'Mercado Pago', 'mercado-pago': 'Mercado Pago', obra: 'Obra' };
+  const NOMES_CARTAO = { passai: 'Passaí', platinum: 'Platinum', mercadopago: 'Mercado Pago', 'mercado-pago': 'Mercado Pago', obra: 'Obra', click: 'Itaú Click', pierre: 'Pierre' };
   const nomeCartao = tag => { const k = tag.replace(/^cartao-/, ''); if (NOMES_CARTAO[k]) return NOMES_CARTAO[k]; const n = k.replace(/-/g, ' '); return n.charAt(0).toUpperCase() + n.slice(1); };
   function agruparFaturas(lista) {
     const out = [], idx = {};
@@ -892,9 +892,9 @@
     // 2) faturas dos cartões que vencem no mês (pagas ou não)
     const doCartao = lista.filter(l => tagCartao(l));
     const fats = {};
-    doCartao.forEach(l => { const t = tagCartao(l), k = t + '|' + l.data; const g = fats[k] || (fats[k] = { tag: t, data: l.data, tot: 0, n: 0, pend: 0 }); g.tot += l.tipo === 'receita' ? -l.valor : +l.valor; g.n++; if (!l.pago) g.pend++; });
+    doCartao.forEach(l => { const t = tagCartao(l), pg = (l.etiquetas || []).includes('fatura-paga'), k = t + '|' + l.data + (pg ? '|pg' : ''); const g = fats[k] || (fats[k] = { tag: t, data: l.data, tot: 0, n: 0, pend: 0, pagamento: pg, id: l.id }); g.tot += l.tipo === 'receita' ? -l.valor : +l.valor; g.n++; if (!l.pago) g.pend++; });
     const fatArr = Object.values(fats).sort((a, b) => a.data.localeCompare(b.data));
-    const parcelas = doCartao.filter(l => l.fixa_id);
+    const parcelas = doCartao.filter(l => l.fixa_id && !(l.etiquetas || []).includes('fatura-paga'));
     const despFix = fixasMes.filter(l => l.tipo === 'despesa'), recFix = fixasMes.filter(l => l.tipo === 'receita');
     const totSai = despFix.reduce((t, l) => t + +l.valor, 0) + fatArr.reduce((t, g) => t + g.tot, 0);
     const pagoSai = despFix.filter(l => l.pago).reduce((t, l) => t + +l.valor, 0) + fatArr.filter(g => !g.pend).reduce((t, g) => t + g.tot, 0);
@@ -902,9 +902,9 @@
     const linhaFixa = l => l.virtual
       ? `<div class="item" role="button" data-action="editar-fixa" data-id="${l.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(l.categoria_id, m).cor, .16)}">${catVisual(l.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(l.descricao)}</div><div class="meta">${fmtCurto(l.data)} · prevista · ${esc(cm[l.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${l.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(l.valor, l.tipo)}</div><span class="badge" style="background:var(--card-2);color:var(--muted)">prevista</span></div></div>`
       : itemLanc(l, { m, cm, showDate: true, showPaid: true, payBtn: l.data <= addDays(h, 31) });
-    const linhaFatura = g => `<div class="item" role="button" data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">
+    const linhaFatura = g => `<div class="item" role="button" ${g.pagamento ? `data-action="editar" data-id="${g.id}"` : `data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}"`}>
         <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
-        <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} lançamento${g.n > 1 ? 's' : ''}</div></div>
+        <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">${g.pagamento ? `paga em ${fmtCurto(g.data)} · pelo extrato` : `vence ${fmtCurto(g.data)} · ${g.n} lançamento${g.n > 1 ? 's' : ''}`}</div></div>
         <div class="right"><div class="amount num">− ${fmt(g.tot)}</div>${g.pend ? (g.data < h ? '<span class="badge late">atrasada</span>' : `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}" style="margin-top:4px">Paguei</button>`) : '<span class="badge ok">paga</span>'}</div></div>`;
     // 3) fechamento: gastos por categoria (mês atual e passados)
     let fechamento = '';
@@ -916,9 +916,30 @@
           <div><div class="n"><span>${esc(g.nome)}</span><span>${pct(g.tot, R.tot)}</span></div><div class="bar"><i style="width:${(g.tot / max * 100).toFixed(1)}%;background:${g.cor}"></i></div></div>
           <div class="num" style="font-weight:700;font-size:14px">${fmt(g.tot)}</div></div>`).join('') : '<div class="empty" style="padding:16px">Nenhum gasto neste mês.</div>'}</div>`;
     }
-    return `${top}${nav}
+    // saldo do mês: entradas, saídas e restante (passado = consolidado; atual/futuro = realizado + previsto)
+    const ids = obraIds(), consolidado = mes < mes0;
+    let entR = 0, entP = 0, saiR = 0, saiP = 0;
+    lista.concat(fixasMes.filter(l => l.virtual)).forEach(l => {
+      if (l.tipo === 'transferencia' || isAjuste(l) || !noCaixa(l, ids)) return;
+      const pagFat = (l.etiquetas || []).includes('fatura-paga');
+      if (!pagFat && S.caixa !== 'obra' && isNeutro(l, m)) return;
+      if (consolidado && !l.pago) return;
+      const v = +l.valor;
+      if (l.tipo === 'receita') l.pago ? entR += v : entP += v; else l.pago ? saiR += v : saiP += v;
+    });
+    const ent = entR + entP, sai = saiR + saiP, rest = ent - sai;
+    const saldoMes = `<div class="card mes-saldo">
+        <div class="mes-saldo-h"><span>Saldo do mês</span><span class="badge ${consolidado ? 'ok' : 'pend'}">${consolidado ? 'consolidado' : 'a consolidar'}</span></div>
+        <div class="prev-grid" style="margin-top:8px">
+          <div><span>Entrada</span><b class="num pos">${fmt(ent)}</b>${!consolidado && entP ? `<small>${fmt(entP)} previsto</small>` : ''}</div>
+          <div><span>Saída</span><b class="num neg">${fmt(sai)}</b>${!consolidado && saiP ? `<small>${fmt(saiP)} a pagar</small>` : ''}</div>
+          <div><span>Restante</span><b class="num ${rest < 0 ? 'neg' : ''}">${fmt(rest)}</b></div>
+        </div>
+        <div class="faint" style="font-size:11.5px;margin-top:8px">${consolidado ? 'Só o que foi pago e recebido.' : 'O que já aconteceu mais o previsto (fixas, faturas e parcelas). Gastos do dia a dia ainda vão entrar.'} ${S.caixa === 'pessoal' ? 'Sem a obra.' : ''}</div>
+      </div>`;
+    return `${top}${caixaSeg()}${nav}${saldoMes}
       <div class="summary">
-        <div class="s"><div class="k">Saídas fixas + cartões</div><div class="v num neg">${fmt(totSai)}</div><div class="k">${totSai - pagoSai > 0.004 ? `${fmt(totSai - pagoSai)} a pagar` : 'tudo pago'}</div></div>
+        <div class="s"><div class="k">Fixas + cartões</div><div class="v num neg">${fmt(totSai)}</div><div class="k">${totSai - pagoSai > 0.004 ? `${fmt(totSai - pagoSai)} a pagar` : 'tudo pago'}</div></div>
         <div class="s"><div class="k">Entradas fixas</div><div class="v num pos">${fmt(totEnt)}</div><div class="k">${totEnt - recebido > 0.004 ? `${fmt(totEnt - recebido)} a receber` : totEnt ? 'tudo recebido' : ''}</div></div>
       </div>
       <div class="section-title">Contas fixas</div>
