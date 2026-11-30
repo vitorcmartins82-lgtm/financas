@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.8.1';
+  const VERSION = '2.8.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -377,7 +377,7 @@
   const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
   const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) && !obraPessoal(l, ids) : !isObra(l, ids) || obraPessoal(l, ids));
   // entra nas somas de entrada/saída do modo atual? (consumo neutro fica fora, exceto obra paga com seu dinheiro)
-  const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
+  const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || (S.caixa === 'tudo' && isObra(l, ids)) || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
   const saldoObra = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
