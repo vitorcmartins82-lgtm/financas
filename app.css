@@ -607,3 +607,5 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .cc-cb { height: 6px; background: var(--card-2); border-radius: 99px; overflow: hidden; }
 .cc-cb i { display: block; height: 100%; border-radius: 99px; }
 .cc-cat b { text-align: right; }
+
+.pay-btn.confirmar { background: var(--cruz); border-color: var(--cruz); color: #fff; font-weight: 700; }

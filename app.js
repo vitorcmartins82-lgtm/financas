@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.8.0';
+  const VERSION = '2.8.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -3058,7 +3058,19 @@
       case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
       case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
       case 'pagar': ev.stopPropagation(); pagar(id); break;
-      case 'pagar-fatura': ev.stopPropagation(); pagarFatura(a.dataset.tag, a.dataset.data); break;
+      case 'pagar-fatura': {
+        ev.stopPropagation();
+        const k = a.dataset.tag + '|' + a.dataset.data;
+        if (S.fatConf !== k) {
+          // 1º toque só pede confirmação (evita marcar a fatura paga sem querer, antes do vencimento)
+          S.fatConf = k; clearTimeout(S._fatConfT);
+          $$('[data-action="pagar-fatura"]').forEach(x => { if (x.dataset.tag + '|' + x.dataset.data === k) { x.classList.add('confirmar'); x.textContent = a.dataset.data > hoje() ? `Pagar antes de ${fmtCurto(a.dataset.data)}?` : 'Confirmar pagamento?'; } });
+          S._fatConfT = setTimeout(() => { S.fatConf = null; render(); }, 5000);
+          break;
+        }
+        S.fatConf = null; clearTimeout(S._fatConfT);
+        pagarFatura(a.dataset.tag, a.dataset.data); break;
+      }
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
       case 'ver-pendentes': S.filtro = 'pendentes'; S.filtroConta = null; go('lancamentos'); break;
       case 'ver-classificar': S.filtro = 'classificar'; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); break;
