@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.8.2';
+  const VERSION = '2.8.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -373,6 +373,7 @@
   // A partir do corte, gasto da obra pago com conta/cartão pessoal (e o reembolso dele) mexe no SEU dinheiro:
   // aparece no Pessoal (marcado como obra, fora do consumo) e não altera o caixa da obra.
   const CORTE_OBRA = (window.FIN_CONFIG && window.FIN_CONFIG.CORTE_OBRA) || '2026-11-30';
+  const cartaoObra = c => !!c && (c.etiqueta === 'cartao-obra' || contaObra(c.conta_id));
   const contaObra = id => { const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
   const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
   const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) && !obraPessoal(l, ids) : !isObra(l, ids) || obraPessoal(l, ids));
@@ -1711,7 +1712,7 @@
       ${inativas.length ? `<div class="section-title">Pausadas</div><div class="list">${inativas.map(item).join('')}</div>` : ''}`;
   }
   function cartoesFixas() {
-    const cs = listaCartoes(); if (!cs.length) return '';
+    const cs = listaCartoes().filter(c => !cartaoObra(c)); if (!cs.length) return '';
     return `<div class="section-title">Faturas dos cartões <button data-go="cartoes">Ver cartões</button></div>
       <div class="list">${cs.map(c => { const R = resumoCartao(c), f = R.atual; return `
         <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
@@ -2825,8 +2826,7 @@
   // CARTÕES
   // =====================================================================
   function painelCartoes() {
-    if (S.caixa === 'obra') return '';
-    const cs = listaCartoes(); if (!cs.length) return '';
+    const cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); if (!cs.length) return '';
     const totProx = cs.reduce((t, c) => { const f = resumoCartao(c).atual; return t + (f ? f.tot : 0); }, 0);
     return `<div class="section-title">Cartões · ${fmt(totProx)} nas próximas faturas <button data-go="cartoes">Ver tudo</button></div>
       <div class="list">${cs.map(c => { const R = resumoCartao(c); const f = R.atual; return `
@@ -2897,7 +2897,7 @@
     const cs = listaCartoes(), cm = contaMap();
     const add = `<button class="icon-btn" data-action="novo-cartao" aria-label="Novo cartão">${ICON.plus}</button>`;
     const aviso = S.erroCartoes ? `<div class="alert red" style="margin-top:8px"><span class="ico">⚠️</span><span class="t">Não consegui salvar os cartões: ${esc(S.erroCartoes)}</span></div>` : S.semTabelaCartoes && !api.demo ? `<div class="alert" style="margin-top:8px"><span class="ico">ℹ️</span><span class="t">Mostrando os cartões pelas compras lançadas. Limite e fechamento ficam disponíveis quando o cadastro de cartões for ativado.</span></div>` : '';
-    const tiles = cs.map(c => {
+    const tile = c => {
       const R = resumoCartao(c), f = R.atual;
       const usoPct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : 0;
       const prox = R.faturas.slice(f ? 1 : 0);
@@ -2925,8 +2925,10 @@
               <div class="main"><div class="title">${nomeMes(x.data.slice(0, 7)).replace(/^./, m => m.toUpperCase())}</div><div class="meta">vence ${fmtCurto(x.data)} · ${x.n} lançamento${x.n > 1 ? 's' : ''}</div></div>
               <div class="right"><div class="amount num">${fmt(x.tot)}</div></div></div>`).join('')}</div>` : ''}
         </div></div>`;
-    }).join('');
-    return `${topbar('Cartões', 'Quanto os cartões custam e quando vencem', S.semTabelaCartoes && !api.demo ? '' : add)}${aviso}${resumoCartoes(cs)}
+    };
+    const csP = cs.filter(c => !cartaoObra(c)), csO = cs.filter(cartaoObra);
+    const tiles = csP.map(tile).join('') + (csO.length ? `<div class="section-title">🏗️ Cartão da obra</div><div class="faint" style="font-size:12px;margin:0 4px">Pago pelo Inter, com o dinheiro do caixa da obra. Fica fora dos seus gastos e do total lá de cima.</div>` + csO.map(tile).join('') : '');
+    return `${topbar('Cartões', 'Quanto os cartões custam e quando vencem', S.semTabelaCartoes && !api.demo ? '' : add)}${aviso}${resumoCartoes(csP)}
       ${tiles ? '<div class="section-title">Cartão por cartão</div>' + tiles : `<div class="card empty"><div class="e">💳</div>Nenhum cartão ainda.</div>`}
       <div class="faint" style="font-size:12px;margin:12px 4px">Cada compra entra como "a pagar" na conta que paga a fatura, com a data do vencimento. Ao pagar, toque em "Ver compras" → "Marcar fatura como paga".</div>`;
   }
