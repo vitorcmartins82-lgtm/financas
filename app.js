@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.7.0';
+  const VERSION = '2.8.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -580,7 +580,7 @@
     if (!S.ready) return;
     const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = ['contas', 'categorias', 'cartoes', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = ['contas', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -1729,6 +1729,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
+        ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
         ${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}
         ${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}
         ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
@@ -1736,9 +1737,7 @@
         ${row('📱', 'Rateio Vivo', 'Quem já pagou a parte do plano e cobrança pelo WhatsApp', 'data-go="rateio"')}
         ${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}
         ${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}
-        ${row('💳', 'Cartões', `${listaCartoes().length} cartõ${listaCartoes().length === 1 ? 'ão' : 'es'} · faturas e limite`, 'data-go="cartoes"')}
         ${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}
-        ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas`, 'data-go="fixas"')}
       </div>
       <div class="section-title">Aparência</div>
       <div class="list">${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}</div>
@@ -2828,13 +2827,70 @@
   function painelCartoes() {
     if (S.caixa === 'obra') return '';
     const cs = listaCartoes(); if (!cs.length) return '';
-    return `<div class="section-title">Cartões <button data-go="cartoes">Ver faturas</button></div>
+    const totProx = cs.reduce((t, c) => { const f = resumoCartao(c).atual; return t + (f ? f.tot : 0); }, 0);
+    return `<div class="section-title">Cartões · ${fmt(totProx)} nas próximas faturas <button data-go="cartoes">Ver tudo</button></div>
       <div class="list">${cs.map(c => { const R = resumoCartao(c); const f = R.atual; return `
         <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
           <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
           <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `${f.fechada ? 'fechada' : 'aberta'} · vence ${fmtCurto(f.data)} · ${f.n} compra${f.n > 1 ? 's' : ''}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
           <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">Marcar paga</button>` : ''}</div>
         </div>`; }).join('')}</div>`;
+  }
+
+  // custo dos cartões mês a mês (pelo vencimento): passado pelo histórico, futuro pelas compras em aberto
+  const fmtK = v => v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(v).toLocaleString('pt-BR');
+  function custoCartoesMeses() {
+    const todos = [...new Map([...(S.hist || []), ...(S.atual || []), ...(S.cartAbertos || [])].map(l => [l.id, l])).values()].filter(l => tagCartao(l));
+    const g = {};
+    todos.forEach(l => {
+      const k = tagCartao(l) + '|' + l.data.slice(0, 7), pg = (l.etiquetas || []).includes('fatura-paga');
+      const x = g[k] || (g[k] = { mes: l.data.slice(0, 7), compras: 0, nc: 0, pagto: 0 });
+      const v = l.tipo === 'receita' ? -l.valor : +l.valor;
+      if (pg) x.pagto += v; else { x.compras += v; x.nc++; }
+    });
+    const porMes = {};
+    Object.values(g).forEach(x => { porMes[x.mes] = (porMes[x.mes] || 0) + (x.nc ? x.compras : x.pagto); });
+    return porMes;
+  }
+
+  function catsFatura(c, data, max = 4) {
+    const m = catMap(), itens = (S.cartAbertos || []).filter(l => (l.etiquetas || []).includes(c.etiqueta) && l.data === data && l.tipo === 'despesa');
+    if (!itens.length) return '';
+    const por = {};
+    itens.forEach(l => { const top = m[l.categoria_id] && m[l.categoria_id].pai_id ? m[l.categoria_id].pai_id : l.categoria_id; por[top] = (por[top] || 0) + +l.valor; });
+    const tot = Object.values(por).reduce((a, b) => a + b, 0) || 1;
+    const lista = Object.entries(por).sort((a, b) => b[1] - a[1]);
+    const mostra = lista.slice(0, max), resto = lista.slice(max).reduce((t, x) => t + x[1], 0);
+    return `<div class="field-label" style="margin-top:14px">No que foi gasto (fatura de ${fmtCurto(data)})</div><div class="cc-cats">${mostra.map(([id, v]) => { const cv = catVisual(id, m); return `
+      <div class="cc-cat"><span class="cc-ci">${cv.icone}</span><span class="cc-cn">${esc((m[id] || {}).nome || 'Sem categoria')}</span><span class="cc-cb"><i style="width:${(v / tot * 100).toFixed(1)}%;background:${cv.cor}"></i></span><b class="num">${fmt(v)}</b></div>`; }).join('')}${resto > 0.004 ? `<div class="cc-cat"><span class="cc-ci">➕</span><span class="cc-cn">Outras</span><span class="cc-cb"><i style="width:${(resto / tot * 100).toFixed(1)}%;background:#666"></i></span><b class="num">${fmt(resto)}</b></div>` : ''}</div>`;
+  }
+
+  function resumoCartoes(cs) {
+    if (!cs.length) return '';
+    const h = hoje(), mes0 = mesDe(h);
+    const Rs = cs.map(c => ({ c, R: resumoCartao(c) }));
+    const prox = Rs.filter(x => x.R.atual).map(x => ({ c: x.c, f: x.R.atual })).sort((a, b) => a.f.data.localeCompare(b.f.data));
+    const totProx = prox.reduce((t, x) => t + x.f.tot, 0), totAberto = Rs.reduce((t, x) => t + x.R.usado, 0);
+    const lim = Rs.filter(x => x.c.limite != null).reduce((t, x) => t + +x.c.limite, 0), usadoLim = Rs.filter(x => x.c.limite != null).reduce((t, x) => t + x.R.usado, 0);
+    const porMes = custoCartoesMeses();
+    const meses = [-3, -2, -1, 0, 1, 2].map(i => addMeses(mes0, i)).map(mm => ({ mm, v: porMes[mm] || 0 }));
+    const maxV = Math.max(...meses.map(x => x.v), 1);
+    const passados = meses.filter(x => x.mm < mes0 && x.v > 0), media = passados.length ? passados.reduce((t, x) => t + x.v, 0) / passados.length : 0;
+    const barras = meses.map(x => `<div class="cc-bar ${x.mm === mes0 ? 'atual' : x.mm > mes0 ? 'futuro' : ''}"><span class="cc-bv num">${x.v ? fmtK(x.v) : '–'}</span><i style="height:${Math.max(x.v / maxV * 100, x.v ? 4 : 0).toFixed(1)}%"></i><span class="cc-bm">${nomeMes(x.mm).slice(0, 3)}</span></div>`).join('');
+    return `<div class="cc-resumo">
+        <div class="cc-k">Próximas faturas (todos os cartões)</div>
+        <div class="cc-v num">${fmt(totProx)}</div>
+        <div class="cc-s">${prox.length ? `a primeira vence ${fmtCurto(prox[0].f.data)} (${esc(prox[0].c.nome)})` : 'nada em aberto'}${totAberto > totProx + 0.004 ? ` · ${fmt(totAberto)} com parcelas futuras` : ''}</div>
+        ${lim ? `<div class="cc-lim"><span>Limite usado <b class="num">${fmt(usadoLim)}</b> de ${fmt(lim)}</span><b class="num">${Math.round(usadoLim / lim * 100)}%</b></div><div class="bar"><i style="width:${Math.min(usadoLim / lim * 100, 100).toFixed(1)}%;background:${usadoLim / lim >= .8 ? 'var(--cruz)' : '#fff'}"></i></div>` : ''}
+      </div>
+      ${prox.length ? `<div class="section-title">Vencimentos</div><div class="list">${prox.map(x => `
+        <div class="item" role="button" data-action="ver-fatura" data-tag="${esc(x.c.etiqueta)}" data-data="${x.f.data}">
+          <div class="avatar" style="background:${hexA(x.c.cor, .22)}">💳</div>
+          <div class="main"><div class="title">${esc(x.c.nome)}${x.c.final ? ` <span class="faint">•${esc(x.c.final)}</span>` : ''}</div><div class="meta">vence ${fmtCurto(x.f.data)} · ${x.f.fechada ? 'fechada' : `fecha ${fmtCurto(x.f.fech)}`} · ${x.f.n} compra${x.f.n > 1 ? 's' : ''}${x.f.atrasada ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
+          <div class="right"><div class="amount num">${fmt(x.f.tot)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(x.c.etiqueta)}" data-data="${x.f.data}">Marcar paga</button></div></div>`).join('')}</div>` : ''}
+      <div class="section-title">Custo dos cartões por mês</div>
+      <div class="card cc-chart"><div class="cc-bars">${barras}</div>
+        <div class="faint" style="font-size:11.5px;margin-top:8px">Pela data de vencimento. Meses à frente mostram só o que já está lançado (parcelas e compras feitas).${media ? ` Média dos últimos meses: <b>${fmt(media)}</b>.` : ''}</div></div>`;
   }
 
   function viewCartoes() {
@@ -2858,6 +2914,7 @@
             <div class="bar"><i style="width:${usoPct.toFixed(1)}%;background:${c.cor}"></i></div>
             <div class="faint" style="font-size:12px;margin-top:4px">Usado ${fmt(R.usado)} (todas as faturas em aberto, inclusive parcelas)</div>`
           : `<button class="linkbtn" data-action="editar-cartao" data-tag="${esc(c.etiqueta)}" style="padding:2px 0">Informar o limite para ver o disponível →</button><div class="faint" style="font-size:12px;margin-top:2px">Em aberto: ${fmt(R.usado)}</div>`}
+          ${f ? catsFatura(c, f.data) : ''}
           <div class="btn-row" style="margin-top:12px">
             ${f ? `<button class="btn ghost" data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">Ver compras</button>` : ''}
             <button class="btn ghost" data-action="nova-compra" data-tag="${esc(c.etiqueta)}">+ Compra</button>
@@ -2869,8 +2926,8 @@
               <div class="right"><div class="amount num">${fmt(x.tot)}</div></div></div>`).join('')}</div>` : ''}
         </div></div>`;
     }).join('');
-    return `${topbar('Cartões', 'Faturas, vencimento e limite', S.semTabelaCartoes && !api.demo ? '' : add, 'mais')}${aviso}
-      ${tiles || `<div class="card empty"><div class="e">💳</div>Nenhum cartão ainda.</div>`}
+    return `${topbar('Cartões', 'Quanto os cartões custam e quando vencem', S.semTabelaCartoes && !api.demo ? '' : add)}${aviso}${resumoCartoes(cs)}
+      ${tiles ? '<div class="section-title">Cartão por cartão</div>' + tiles : `<div class="card empty"><div class="e">💳</div>Nenhum cartão ainda.</div>`}
       <div class="faint" style="font-size:12px;margin:12px 4px">Cada compra entra como "a pagar" na conta que paga a fatura, com a data do vencimento. Ao pagar, toque em "Ver compras" → "Marcar fatura como paga".</div>`;
   }
 

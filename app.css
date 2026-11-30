@@ -583,3 +583,27 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .ag-btn { width: 100%; }
 .ag-d { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 4px 6px; }
 .ag-d.passado { color: var(--faint); }
+
+/* ---------- cartões em destaque ---------- */
+.cc-resumo { margin-top: 10px; border-radius: 22px; padding: 18px; color: #fff; background: linear-gradient(160deg, #1a1a1a, #000); border: 1px solid rgba(255,255,255,.1); position: relative; overflow: hidden; }
+.cc-resumo::before { content: ''; position: absolute; top: -30px; right: -2px; width: 30px; height: 150px; background: rgba(255,255,255,.92); transform: rotate(35deg); transform-origin: top center; -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.cc-k { font-size: 13px; opacity: .75; padding-right: 60px; }
+.cc-v { font-size: 34px; font-weight: 780; letter-spacing: -.03em; margin: 4px 0 4px; }
+.cc-s { font-size: 13px; color: #bbb; }
+.cc-lim { display: flex; justify-content: space-between; font-size: 13px; margin: 14px 0 6px; color: #ddd; }
+.cc-resumo .bar { background: rgba(255,255,255,.12); }
+.cc-chart { padding: 14px 12px 12px; }
+.cc-bars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; height: 150px; align-items: end; }
+.cc-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.cc-bar i { width: 70%; max-width: 34px; background: #8a8a8a; border-radius: 6px 6px 2px 2px; display: block; }
+.cc-bar.atual i { background: var(--cruz); }
+.cc-bar.futuro i { background: transparent; border: 2px dashed #8a8a8a; }
+.cc-bv { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.cc-bm { font-size: 11.5px; color: var(--muted); text-transform: capitalize; }
+.cc-bar.atual .cc-bm, .cc-bar.atual .cc-bv { color: var(--text); font-weight: 700; }
+.cc-cats { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.cc-cat { display: grid; grid-template-columns: 22px minmax(0, 1fr) 64px 96px; align-items: center; gap: 8px; font-size: 13px; }
+.cc-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-cb { height: 6px; background: var(--card-2); border-radius: 99px; overflow: hidden; }
+.cc-cb i { display: block; height: 100%; border-radius: 99px; }
+.cc-cat b { text-align: right; }
