@@ -618,3 +618,4 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .ct-n { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ct-c b { font-size: 16.5px; }
 .ct-c small { font-size: 11px; color: var(--faint); }
+.hero .forecast.divida { background: rgba(227,25,44,.18); border: 1px solid rgba(227,25,44,.45); opacity: 1; }

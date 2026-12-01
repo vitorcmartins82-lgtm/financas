@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.9.1';
+  const VERSION = '2.9.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -373,6 +373,8 @@
   // A partir do corte, gasto da obra pago com conta/cartão pessoal (e o reembolso dele) mexe no SEU dinheiro:
   // aparece no Pessoal (marcado como obra, fora do consumo) e não altera o caixa da obra.
   const CORTE_OBRA = (window.FIN_CONFIG && window.FIN_CONFIG.CORTE_OBRA) || '2026-11-30';
+  const contaBenef = c => !!c && /ifood|benef|vale|refei|alimenta/i.test(c.nome || '');
+  const noTotal = c => !!c && c.ativa && c.incluir_no_total && !contaBenef(c);
   const cartaoObra = c => !!c && (c.etiqueta === 'cartao-obra' || contaObra(c.conta_id));
   const contaObra = id => { const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
   const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
@@ -381,7 +383,10 @@
   const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || (S.caixa === 'tudo' && isObra(l, ids)) || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
   const saldoObraCat = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
-  const saldoObra = () => Math.round(S.contas.filter(c => c.ativa && contaObra(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0) * 100) / 100;
+  const saldoContasObra = () => Math.round(S.contas.filter(c => c.ativa && contaObra(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0) * 100) / 100;
+  const saldoObra = saldoObraCat;
+  // quanto do dinheiro da obra está nas suas contas pessoais (+ você deve à obra; − a obra te deve)
+  const dividaObra = () => Math.round((saldoObraCat() - saldoContasObra()) * 100) / 100;
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
@@ -942,8 +947,9 @@
     const h = hoje(), m = catMap(), cm = contaMap(), ids = obraIds();
     const modo = S.caixa;
     const { fim } = mesRange(mesDe(h));
-    const inclui = id => cm[id] && cm[id].ativa && cm[id].incluir_no_total;
-    const saldoContas = S.contas.filter(c => c.ativa && c.incluir_no_total).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
+    const inclui = id => noTotal(cm[id]);
+    const saldoContas = S.contas.filter(noTotal).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
+    const saldoBenefTot = S.contas.filter(c => c.ativa && contaBenef(c)).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
     const sObra = saldoObra();
     const saldoTotal = modo === 'tudo' ? saldoContas : modo === 'obra' ? sObra : saldoContas - sObra;
     const doModo = l => noCaixa(l, ids);
@@ -982,7 +988,7 @@
     }
     const ultimos = S.atual.filter(doModo).slice(0, 5);
     if (modo === 'obra') delta = 0; // caixa da obra não tem previsão: só o que já aconteceu
-    return { modo, saldoContas, sObra, saldoTotal, entr, said, entrPrev, saidPrev, previsao: saldoTotal + delta, atrasadas, proximas, vence2, negativas, classificar, gastos, ultimos };
+    return { modo, saldoContas, saldoBenefTot, sObra, saldoTotal, entr, said, entrPrev, saidPrev, previsao: saldoTotal + delta, atrasadas, proximas, vence2, negativas, classificar, gastos, ultimos };
   }
 
   // =====================================================================
@@ -1235,7 +1241,7 @@
     const inclui = id => cm[id] && cm[id].ativa && cm[id].incluir_no_total;
     const benef = id => /ifood|benef|vale|refei|alimenta/i.test((cm[id] && cm[id].nome) || '');
     const saldoBenef = S.contas.filter(c => c.ativa && c.incluir_no_total && benef(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
-    const R = { ate, hoje: P.saldoTotal - saldoBenef, entra: 0, reemb: 0, benef: 0, fatPes: 0, fatObra: 0, fixas: 0, outros: 0, dReemb: null };
+    const R = { ate, hoje: P.saldoTotal, entra: 0, reemb: 0, benef: 0, fatPes: 0, fatObra: 0, fixas: 0, outros: 0, dReemb: null };
     const itens = [...(S.posPend || S.pend)].filter(l => l.data <= ate && noCaixa(l, ids));
     // fixas ainda não geradas no período
     S.fixas.filter(f => f.ativa).forEach(f => {
@@ -1293,14 +1299,14 @@
   // as contas logo abaixo do card principal: saldo de cada uma, toque abre o extrato
   function contasTopo() {
     const cs = S.contas.filter(c => c.ativa); if (!cs.length) return '';
-    const ordem = c => contaObra(c.id) ? 2 : c.tipo === 'corrente' ? 0 : 1;
+    const ordem = c => contaBenef(c) ? 3 : contaObra(c.id) ? 2 : c.tipo === 'corrente' ? 0 : 1;
     const lista = [...cs].sort((a, b) => ordem(a) - ordem(b));
     return `<div class="section-title">Suas contas <button data-go="contas">Ver todas</button></div>
       <div class="ct-grid">${lista.map(c => { const v = S.saldos[c.id] || 0, ob = contaObra(c.id); return `
         <button class="ct-c ${ob ? 'obra' : ''}" data-action="ver-conta" data-id="${c.id}">
           <span class="ct-n">${esc(c.icone)} ${esc(c.nome)}</span>
           <b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b>
-          <small>${ob ? '🏗️ caixa da obra' : c.incluir_no_total ? (TIPOS_CONTA[c.tipo] || '') : 'fora do total'}</small>
+          <small>${ob ? '🏗️ caixa da obra' : contaBenef(c) ? '🍔 benefício · fora do total' : c.incluir_no_total ? (TIPOS_CONTA[c.tipo] || '') : 'fora do total'}</small>
         </button>`; }).join('')}</div>`;
   }
 
@@ -1339,7 +1345,12 @@
     const totalG = P.gastos.reduce((s, g) => s + g.v, 0);
     const ultimos = P.ultimos;
     const heroLabel = P.modo === 'obra' ? '🏗️ Caixa da obra' : P.modo === 'pessoal' ? '👤 Seu saldo (sem caixa da obra)' : 'Saldo em contas (com caixa da obra)';
-    const heroNota = P.modo === 'tudo' && P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Desse total, da obra</span><b class="num">${fmt(P.sObra)}</b></div>` : (P.modo === 'pessoal' ? `<div class="forecast" style="margin-top:6px;opacity:.75"><span>Contas ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}</span></div>` : '');
+    const dv = dividaObra(), cxo = saldoContasObra(), temDv = !api.demo && Math.abs(dv) > 0.009;
+    const linDv = temDv ? (dv > 0 ? `você deve à obra ${fmt(dv)}` : `a obra te deve ${fmt(-dv)}`) : '';
+    const notaBenef = P.modo !== 'obra' && P.saldoBenefTot > 0.004 ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>🍔 À parte: iFood/benefício (só comida, não é dinheiro)</span><b class="num">${fmt(P.saldoBenefTot)}</b></div>` : '';
+    const heroNota = P.modo === 'tudo' ? (P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>Desse total, da obra ${fmt(P.sObra)}${temDv ? ` (Inter ${fmt(cxo)} ${dv > 0 ? '+' : '−'} ${fmt(Math.abs(dv))} ${dv > 0 ? 'que está com você' : 'que a obra te deve'})` : ''}</span></div>` : '')
+      : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '🔁 Você deve à obra · devolver ao Inter' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)}${temDv ? ` ${dv > 0 ? '−' : '+'} ${linDv}` : ''} = livre de verdade ${fmt(P.saldoTotal)}`}</span></div>`
+      : temDv ? `<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>No Inter ${fmt(cxo)} ${dv > 0 ? `+ ${fmt(dv)} que está com você (a devolver)` : `− ${fmt(-dv)} que a obra te deve`}</span></div>` : '';
 
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
     return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, `${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!`, `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
@@ -1353,6 +1364,7 @@
         </div>
         ${P.modo === 'obra' ? '' : `<div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>`}
         ${heroNota}
+        ${notaBenef}
         ${P.entr || P.said ? `<div class="placar"><span><span class="pl-t">⚽ Placar do mês (entrou x saiu)</span><b class="num">${fmt(P.entr)} x ${fmt(P.said)}</b></span><span class="res ${P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'}">${P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'}</span></div>` : ''}
       </section>
       ${contasTopo()}
@@ -1371,7 +1383,7 @@
           ${S.contas.filter(c => c.ativa).length ? `<div class="list">${S.contas.filter(c => c.ativa).map(c => `
             <div class="item" role="button" data-action="ver-conta" data-id="${c.id}">
               <div class="avatar" style="background:${hexA(c.cor, .18)}">${esc(c.icone)}</div>
-              <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo] || ''}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
+              <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo] || ''}${contaBenef(c) ? ' · benefício, fora do total' : c.incluir_no_total ? '' : ' · fora do total'}</div></div>
               <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
             </div>`).join('')}</div>` : `<div class="card empty" style="padding:22px">Nenhuma conta ainda.</div>`}
         </div>
@@ -1565,7 +1577,7 @@
 
   // quanto um lançamento muda o saldo do modo atual (Pessoal = contas − obra; Obra = caixa da obra; Tudo = contas)
   function deltaModo(l, ids = obraIds()) {
-    const c = S.contas, inc = id => { const x = c.find(y => y.id === id); return !!x && x.ativa && x.incluir_no_total; };
+    const c = S.contas, inc = id => noTotal(c.find(y => y.id === id));
     const v = +l.valor;
     let tot = 0;
     if (l.tipo === 'receita') tot = inc(l.conta_id) ? v : 0;
@@ -1768,7 +1780,7 @@
   }
 
   function viewContas() {
-    const total = S.contas.filter(c => c.ativa && c.incluir_no_total).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
+    const total = S.contas.filter(noTotal).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
     return `${topbar('Contas', `Total ${fmt(total)}`, `<button class="icon-btn" data-action="nova-conta" aria-label="Nova conta">${ICON.plus}</button>`, 'mais')}
       ${S.contas.length ? `<div class="list" style="margin-top:6px">${S.contas.map(c => `
         <div class="item" role="button" data-action="ver-conta" data-id="${c.id}" style="${c.ativa ? '' : 'opacity:.5'}">
@@ -2873,7 +2885,7 @@
   function calcPrevisao() {
     const h = hoje(), mes0 = mesDe(h), cm = contaMap(), ids = obraIds(), m = catMap();
     const meses = Array.from({ length: MESES_PREV }, (_, i) => addMeses(mes0, i));
-    const conta = id => cm[id] && cm[id].ativa && cm[id].incluir_no_total;
+    const conta = id => noTotal(cm[id]);
     const doModo = l => noCaixa(l, ids);
     // itens reais pendentes
     const itens = [];
