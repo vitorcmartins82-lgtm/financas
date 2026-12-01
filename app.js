@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.8.3';
+  const VERSION = '2.9.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -526,6 +526,7 @@
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
       S.fxCache = {}; S.fxSal = {};
+      if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
   }
@@ -579,9 +580,9 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = ['contas', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -1754,12 +1755,123 @@
     const total = S.contas.filter(c => c.ativa && c.incluir_no_total).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
     return `${topbar('Contas', `Total ${fmt(total)}`, `<button class="icon-btn" data-action="nova-conta" aria-label="Nova conta">${ICON.plus}</button>`, 'mais')}
       ${S.contas.length ? `<div class="list" style="margin-top:6px">${S.contas.map(c => `
-        <div class="item" role="button" data-action="editar-conta" data-id="${c.id}" style="${c.ativa ? '' : 'opacity:.5'}">
+        <div class="item" role="button" data-action="ver-conta" data-id="${c.id}" style="${c.ativa ? '' : 'opacity:.5'}">
           <div class="avatar" style="background:${hexA(c.cor, .18)}">${esc(c.icone)}</div>
           <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo]}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}${c.ativa ? '' : ' · desativada'}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
           <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
         </div>`).join('')}</div>` : `<div class="card empty"><div class="e">🏦</div>Nenhuma conta. Toque no <b>+</b>.</div>`}
-      <div class="muted" style="font-size:13px;margin:12px 4px">O saldo é o saldo inicial + tudo que foi pago/recebido a partir da data dele. Cartões de crédito entram na etapa 2.</div>`;
+      <div class="muted" style="font-size:13px;margin:12px 4px">Toque numa conta para ver o extrato dela, com o saldo de cada dia. O saldo é o saldo inicial + tudo que foi pago/recebido a partir da data dele.</div>`;
+  }
+
+  // =====================================================================
+  // EXTRATO DA CONTA: movimentações de uma conta, com saldo do dia (igual ao banco)
+  // =====================================================================
+  // quanto o lançamento mexe no saldo desta conta (+ entra, − sai)
+  const deltaConta = (l, id) => l.tipo === 'receita' ? (l.conta_id === id ? +l.valor : 0)
+    : l.tipo === 'despesa' ? (l.conta_id === id ? -l.valor : 0)
+    : (l.conta_id === id ? -l.valor : 0) + (l.conta_destino_id === id ? +l.valor : 0);
+  async function carregarConta() {
+    const X = S.cx; if (!X) return;
+    const chave = X.id + '|' + X.mes;
+    try {
+      const lista = await api.lanc.range(mesRange(X.mes).ini, '2099-12-31');
+      if (!S.cx || S.cx.id + '|' + S.cx.mes !== chave) return;
+      S.cx.lista = lista.filter(l => l.conta_id === X.id || l.conta_destino_id === X.id);
+    } catch (e) { S.cx.lista = []; toast('Erro ao carregar: ' + e.message); }
+    if (S.view === 'conta') render();
+  }
+  function abrirExtrato(id, mes) {
+    S.cx = { id, mes: mes || mesDe(hoje()), lista: null, volta: S.view === 'conta' ? (S.cx && S.cx.volta) : S.view };
+    S.view = 'conta'; history.replaceState(null, '', '#contas'); render(); window.scrollTo(0, 0);
+    carregarConta();
+  }
+  function viewConta() {
+    const X = S.cx, c = X && S.contas.find(k => k.id === X.id);
+    if (!c) { S.view = 'contas'; return viewContas(); }
+    const saldo = S.saldos[c.id] || 0, h = hoje();
+    const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="icon-btn" data-action="cx-voltar" aria-label="Voltar">${ICON.back}</button><div style="min-width:0"><h1>${esc(c.icone)} ${esc(c.nome)}</h1><div class="sub">${TIPOS_CONTA[c.tipo] || ''}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}</div></div></div><button class="icon-btn" data-action="editar-conta" data-id="${c.id}" aria-label="Editar conta">✏️</button></header>`;
+    const outras = S.contas.filter(k => k.ativa || k.id === c.id);
+    const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${esc(k.icone)} ${esc(k.nome)}</button>`).join('')}</div>`;
+    const hero = `<section class="hero" style="margin-top:10px"><div class="label">Saldo hoje no app</div><div class="big num">${fmt(saldo)}</div>
+      <div class="forecast click" role="button" data-action="cx-conferir"><span>Saldo inicial ${fmt(c.saldo_inicial)} em ${fmtCurto(c.data_saldo_inicial)} · <u>conferir com o banco</u></span><b>⚖️</b></div></section>`;
+    const nav = `<div class="monthnav card" style="padding:8px;margin-top:12px">
+        <button class="icon-btn" data-action="cx-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(X.mes)}</div>
+        <button class="icon-btn" data-action="cx-mes" data-n="1" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    if (!X.lista) return head + chips + hero + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const { ini, fim } = mesRange(X.mes), dsi = c.data_saldo_inicial, m = catMap(), cm = contaMap();
+    // saldo depois de cada dia: parte do saldo de hoje e desconta, do mais novo para o mais antigo
+    const pagos = X.lista.filter(l => l.pago).sort((a, b) => b.data.localeCompare(a.data) || String(b.criado_em).localeCompare(String(a.criado_em)));
+    const saldoDia = {}; let bal = saldo;
+    pagos.forEach(l => { if (!(l.data in saldoDia)) saldoDia[l.data] = bal; if (l.data >= dsi) bal -= deltaConta(l, c.id); });
+    const doMes = pagos.filter(l => l.data >= ini && l.data <= fim);
+    const conta = doMes.filter(l => l.data >= dsi);
+    const entr = conta.reduce((t, l) => t + Math.max(deltaConta(l, c.id), 0), 0), said = conta.reduce((t, l) => t + Math.max(-deltaConta(l, c.id), 0), 0);
+    const pend = X.lista.filter(l => !l.pago && l.data >= ini && l.data <= fim).sort((a, b) => a.data.localeCompare(b.data));
+    const pendTot = pend.reduce((t, l) => t + deltaConta(l, c.id), 0);
+    const linha = l => {
+      const d = deltaConta(l, c.id), antes = l.data < dsi;
+      let icone, cor, titulo, meta;
+      if (l.tipo === 'transferencia') { icone = '🔁'; cor = '#7c6cff'; titulo = l.descricao || 'Transferência'; meta = d >= 0 ? `de ${esc(cm[l.conta_id]?.nome || '?')}` : `para ${esc(cm[l.conta_destino_id]?.nome || '?')}`; }
+      else { const v = catVisual(l.categoria_id, m); icone = v.icone; cor = v.cor; titulo = l.descricao || catLabel(l.categoria_id, m); meta = esc(catLabel(l.categoria_id, m)); }
+      if (!l.pago) meta = `${fmtCurto(l.data)} · ${meta}`;
+      if (antes) meta += ' · <span class="faint">antes do saldo inicial</span>';
+      return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}" style="${antes ? 'opacity:.55' : ''}">
+        <div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>
+        <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}</div></div>
+        <div class="right"><div class="amount num ${d > 0 ? 'pos' : ''}">${d > 0 ? '+ ' : d < 0 ? '− ' : ''}${fmt(Math.abs(d))}</div>${!l.pago ? `<span class="badge ${l.data < h ? 'late' : 'pend'}">${l.data < h ? 'atrasado' : d > 0 ? 'a receber' : 'a pagar'}</span>` : ''}</div></div>`;
+    };
+    const dias = []; doMes.forEach(l => { const g = dias[dias.length - 1]; if (g && g.data === l.data) g.itens.push(l); else dias.push({ data: l.data, itens: [l] }); });
+    let corpo = dias.map(g => `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${g.data >= dsi ? 'Saldo do dia ' + fmt(saldoDia[g.data]) : ''}</span></div><div class="list">${g.itens.map(linha).join('')}</div>`);
+    if (dsi >= ini && dsi <= fim) {
+      const i = dias.findIndex(g => g.data < dsi);
+      corpo.splice(i < 0 ? corpo.length : i, 0, `<div class="day-head"><span>📌 Saldo inicial em ${fmtCurto(dsi)}</span><span class="num">${fmt(c.saldo_inicial)}</span></div>`);
+    }
+    const futuros = pend.length ? `<div class="section-title">A vencer neste mês · ${pendTot >= 0 ? '+ ' : '− '}${fmt(Math.abs(pendTot))}</div><div class="list">${pend.map(linha).join('')}</div>` : '';
+    return `${head}${chips}${hero}${nav}
+      <div class="card" style="display:flex;justify-content:space-around;padding:12px;margin-top:10px;text-align:center">
+        <div><div class="muted" style="font-size:12px">Entrou</div><div class="num pos" style="font-weight:700">${fmt(entr)}</div></div>
+        <div><div class="muted" style="font-size:12px">Saiu</div><div class="num" style="font-weight:700">${fmt(said)}</div></div>
+        <div><div class="muted" style="font-size:12px">Resultado</div><div class="num ${entr - said < 0 ? 'neg' : 'pos'}" style="font-weight:700">${fmt(entr - said)}</div></div></div>
+      ${futuros}
+      <div class="section-title">Extrato</div>
+      ${corpo.length ? corpo.join('') : '<div class="card empty">Nenhuma movimentação neste mês.</div>'}`;
+  }
+  function conferirConta() {
+    const c = S.contas.find(k => k.id === S.cx.id); if (!c) return;
+    const calc = S.saldos[c.id] || 0;
+    openSheet(`<h2><span>Conferir ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13.5px">Abra o app do banco e digite o saldo que aparece lá agora.</div>
+      <div class="field-label">Saldo no banco</div><input class="input num" id="cf-real" inputmode="decimal" placeholder="0,00">
+      <div id="cf-res" class="card" style="margin-top:12px;padding:12px">No app: <b class="num">${fmt(calc)}</b></div>
+      <div class="btn-row"><button class="btn" data-act="acertar" type="button" disabled>Lançar ajuste da diferença</button></div>`, body => {
+      const inp = $('#cf-real', body), res = $('#cf-res', body), btn = $('[data-act="acertar"]', body);
+      let dif = 0;
+      inp.oninput = () => {
+        const real = parseMoney(inp.value);
+        if (isNaN(real)) { res.innerHTML = `No app: <b class="num">${fmt(calc)}</b>`; btn.disabled = true; return; }
+        dif = Math.round((real - calc) * 100) / 100;
+        res.innerHTML = Math.abs(dif) < 0.01 ? `✅ <b>Bateu!</b> App e banco com ${fmt(calc)}.`
+          : `No app <b class="num">${fmt(calc)}</b> · no banco <b class="num">${fmt(real)}</b><br><span class="${dif < 0 ? 'neg' : 'pos'}">Diferença de ${fmt(Math.abs(dif))}</span>: ${dif < 0 ? 'falta lançar alguma saída' : 'falta lançar alguma entrada'}. Confira o extrato abaixo contra o do banco.`;
+        btn.disabled = Math.abs(dif) < 0.01;
+      };
+      body.onclick = async ev => {
+        const t = ev.target.closest('button'); if (!t) return;
+        if (t.dataset.act === 'fechar') return closeSheet();
+        if (t.dataset.act === 'acertar' && Math.abs(dif) >= 0.01) {
+          t.disabled = true;
+          const catAcerto = S.cats.find(k => k.nome === 'Acerto de saldo'), topObra = S.cats.find(k => !k.pai_id && k.nome === 'Caixa da obra');
+          try {
+            await api.lanc.save({ tipo: dif > 0 ? 'receita' : 'despesa', valor: Math.abs(dif), data: hoje(), pago: true, conta_id: c.id, conta_destino_id: null,
+              categoria_id: contaObra(c.id) && topObra ? topObra.id : (catAcerto ? catAcerto.id : null),
+              descricao: `Ajuste de saldo ${c.nome} (a identificar)`,
+              observacao: `Pelo app ${fmt(calc)}, no banco ${fmt(calc + dif)}. Quando achar o que faltou, apague este ajuste e lance o certo.`,
+              etiquetas: ['acerto', 'a-identificar'], origem: 'manual' });
+            closeSheet(); toast('Ajuste lançado'); await refresh();
+          } catch (e) { toast('Erro: ' + e.message); t.disabled = false; }
+        }
+      };
+    });
   }
 
   function viewCategorias() {
@@ -3076,7 +3188,11 @@
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
       case 'ver-pendentes': S.filtro = 'pendentes'; S.filtroConta = null; go('lancamentos'); break;
       case 'ver-classificar': S.filtro = 'classificar'; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); break;
-      case 'ver-conta': S.filtroConta = id; S.filtro = 'todos'; go('lancamentos'); break;
+      case 'ver-conta': abrirExtrato(id); break;
+      case 'cx-conta': abrirExtrato(id, S.cx && S.cx.mes); break;
+      case 'cx-mes': { S.cx.mes = addMeses(S.cx.mes, +a.dataset.n); S.cx.lista = null; render(); carregarConta(); break; }
+      case 'cx-conferir': conferirConta(); break;
+      case 'cx-voltar': go(S.cx && S.cx.volta && S.cx.volta !== 'conta' ? S.cx.volta : 'contas'); break;
       case 'limpar-conta': S.filtroConta = null; render(); break;
       case 'limpar-cat': S.filtroCat = null; render(); break;
       case 'ver-cat': if (id) verCategoria(id); else { if (S.view !== 'lancamentos' && S.view !== 'porcat') { S.mes = mesDe(hoje()); S.lancMes = S.atual; } S.filtroCat = null; go('porcat'); } break;
