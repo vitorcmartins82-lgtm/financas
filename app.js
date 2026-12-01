@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.9.5';
+  const VERSION = '2.9.6';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -386,7 +386,11 @@
   const saldoContasObra = () => Math.round(S.contas.filter(c => c.ativa && contaObra(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0) * 100) / 100;
   const saldoObra = saldoObraCat;
   // quanto do dinheiro da obra está nas suas contas pessoais (+ você deve à obra; − a obra te deve)
-  const dividaObra = () => Math.round((saldoObraCat() - saldoContasObra()) * 100) / 100;
+  const dividaObra = () => {
+    const xs = new Map([...(S.pend || []), ...(S.posPend || [])].filter(l => !l.pago && l.tipo === 'transferencia' && (l.etiquetas || []).includes('emprestimo-obra')).map(l => [l.id, l]));
+    let t = 0; xs.forEach(l => { if (contaObra(l.conta_destino_id)) t += +l.valor; else if (contaObra(l.conta_id)) t -= +l.valor; });
+    return Math.round(t * 100) / 100;
+  };
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
@@ -965,7 +969,7 @@
     S.pend.filter(l => l.data <= fim && doModo(l)).forEach(l => {
       if (l.tipo === 'receita' && inclui(l.conta_id)) delta += +l.valor;
       if (l.tipo === 'despesa' && inclui(l.conta_id)) delta -= +l.valor;
-      if (l.tipo === 'transferencia') { if (inclui(l.conta_id)) delta -= +l.valor; if (inclui(l.conta_destino_id)) delta += +l.valor; }
+      if (l.tipo === 'transferencia') { if ((l.etiquetas || []).includes('emprestimo-obra')) return; if (inclui(l.conta_id)) delta -= +l.valor; if (inclui(l.conta_destino_id)) delta += +l.valor; }
     });
     const pend = S.pend.filter(doModo);
     const atrasadas = pend.filter(l => l.data < h);
@@ -1256,7 +1260,7 @@
     const ev = [];
     itens.forEach(l => {
       const v = +l.valor, d = l.data < h ? h : l.data;
-      if (l.tipo === 'transferencia') { const sg = (inclui(l.conta_destino_id) && !benef(l.conta_destino_id) ? 1 : 0) - (inclui(l.conta_id) && !benef(l.conta_id) ? 1 : 0); if (sg) { if (sg > 0) R.entra += v; else R.outros += v; ev.push({ d, v: sg * v }); } return; }
+      if (l.tipo === 'transferencia') { if ((l.etiquetas || []).includes('emprestimo-obra')) return; const sg = (inclui(l.conta_destino_id) && !benef(l.conta_destino_id) ? 1 : 0) - (inclui(l.conta_id) && !benef(l.conta_id) ? 1 : 0); if (sg) { if (sg > 0) R.entra += v; else R.outros += v; ev.push({ d, v: sg * v }); } return; }
       if (!inclui(l.conta_id)) return;
       if (l.tipo === 'receita') {
         if (benef(l.conta_id)) { R.benef += v; return; }
@@ -1268,13 +1272,10 @@
       else if (l.fixa_id) R.fixas += v; else R.outros += v;
       ev.push({ d, v: -v });
     });
-    const dvPos = !api.demo && dividaObra() > 0.009 ? dividaObra() : 0;
-    if (dvPos) { const tr = itens.find(l => l.tipo === 'transferencia' && (l.etiquetas || []).includes('emprestimo-obra')); ev.push({ d: tr ? (tr.data < h ? h : tr.data) : h, v: -dvPos }); }
     ev.sort((a, b) => a.d.localeCompare(b.d) || b.v - a.v);
     const minimo = semRe => { let sal = R.hoje, mn = R.hoje, dm = h; ev.forEach(e => { if (semRe && e.re) return; sal += e.v; if (sal < mn - 0.004) { mn = sal; dm = e.d; } }); return { v: mn, d: dm }; };
     R.min = minimo(false); R.minSem = minimo(true);
-    R.devolver = dvPos;
-    R.sobra = R.hoje + R.entra + R.reemb - R.fatPes - R.fatObra - R.fixas - R.outros - R.devolver;
+    R.sobra = R.hoje + R.entra + R.reemb - R.fatPes - R.fatObra - R.fixas - R.outros;
     return R;
   }
 
@@ -1294,7 +1295,6 @@
       ${fat ? lin('Faturas dos cartões', '− ' + fmt(fat), 'neg', R.fatObra ? `${fmt(R.fatPes)} seus + ${fmt(R.fatObra)} da obra` : '') : ''}
       ${R.fixas ? lin('Contas fixas', '− ' + fmt(R.fixas), 'neg') : ''}
       ${R.outros > 0.004 ? lin('Outros a pagar', '− ' + fmt(R.outros), 'neg') : ''}
-      ${R.devolver ? lin('Devolver ao caixa da obra', '− ' + fmt(R.devolver), 'neg') : ''}
       <div class="pos-l pos-tot"><span>Sobra em ${fmtCurto(R.ate)}</span><b class="num ${R.sobra < 0 ? 'neg' : 'pos'}">${fmt(R.sobra)}</b></div>
       ${nota}
       ${R.benef ? `<div class="faint" style="font-size:12px;margin-top:6px">À parte: + ${fmt(R.benef)} de iFood/benefícios (só para comida).</div>` : ''}
@@ -1354,7 +1354,7 @@
     const linDv = temDv ? (dv > 0 ? `você deve à obra ${fmt(dv)}` : `a obra te deve ${fmt(-dv)}`) : '';
     const notaBenef = P.modo !== 'obra' && P.saldoBenefTot > 0.004 ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>🍔 À parte: iFood/benefício (só comida, não é dinheiro)</span><b class="num">${fmt(P.saldoBenefTot)}</b></div>` : '';
     const heroNota = P.modo === 'tudo' ? (P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>Desse total, da obra ${fmt(P.sObra)}${temDv ? ` (Inter ${fmt(cxo)} ${dv > 0 ? '+' : '−'} ${fmt(Math.abs(dv))} ${dv > 0 ? 'que está com você' : 'que a obra te deve'})` : ''}</span></div>` : '')
-      : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '⚠️ Aviso: devolver ao caixa da obra (Inter)' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Em conta: contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)} = ${fmt(P.saldoTotal)}${temDv && dv > 0 ? ` · descontando a devolução fica ${fmt(P.saldoTotal - dv)}` : ''}`}</span></div>`
+      : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '⚠️ Aviso: devolver ao caixa da obra (Inter)' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Em conta: contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)} = ${fmt(P.saldoTotal)}`}</span></div>`
       : temDv ? `<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>No Inter ${fmt(cxo)} ${dv > 0 ? `+ ${fmt(dv)} que está com você (a devolver)` : `− ${fmt(-dv)} que a obra te deve`}</span></div>` : '';
 
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
@@ -3207,7 +3207,19 @@
       case 'det-todos': S.det.all = true; render(); break;
       case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
       case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
-      case 'pagar': ev.stopPropagation(); pagar(id); break;
+      case 'pagar': {
+        ev.stopPropagation();
+        if (S.pagConf !== id) {
+          S.pagConf = id; clearTimeout(S._pagConfT);
+          const lx = findLanc(id), rec = lx && lx.tipo === 'receita';
+          a.classList.add('confirmar');
+          a.textContent = lx && lx.data > hoje() ? `${rec ? 'Recebeu' : 'Pagar'} antes de ${fmtCurto(lx.data)}?` : (rec ? 'Confirmar recebido?' : 'Confirmar pagamento?');
+          S._pagConfT = setTimeout(() => { S.pagConf = null; render(); }, 5000);
+          break;
+        }
+        S.pagConf = null; clearTimeout(S._pagConfT);
+        pagar(id); break;
+      }
       case 'pagar-fatura': {
         ev.stopPropagation();
         const k = a.dataset.tag + '|' + a.dataset.data;
