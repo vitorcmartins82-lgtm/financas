@@ -619,3 +619,7 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .ct-c b { font-size: 16.5px; }
 .ct-c small { font-size: 11px; color: var(--faint); }
 .hero .forecast.divida { background: rgba(227,25,44,.18); border: 1px solid rgba(227,25,44,.45); opacity: 1; }
+
+.cc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: .05em; }
+.cc-uso { display: block; height: 5px; border-radius: 99px; background: var(--card-2); overflow: hidden; margin-top: 6px; }
+.cc-uso i { display: block; height: 100%; border-radius: 99px; }

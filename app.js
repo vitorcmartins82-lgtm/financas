@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.9.4';
+  const VERSION = '2.9.5';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1303,7 +1303,7 @@
 
   // as contas logo abaixo do card principal: saldo de cada uma, toque abre o extrato
   function contasTopo() {
-    const cs = S.contas.filter(c => c.ativa); if (!cs.length) return '';
+    const cs = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome)); if (!cs.length) return '';
     const ordem = c => contaBenef(c) ? 3 : contaObra(c.id) ? 2 : c.tipo === 'corrente' ? 0 : 1;
     const lista = [...cs].sort((a, b) => ordem(a) - ordem(b));
     return `<div class="section-title">Suas contas <button data-go="contas">Ver todas</button></div>
@@ -1373,13 +1373,13 @@
         ${P.entr || P.said ? `<div class="placar"><span><span class="pl-t">⚽ Placar do mês (entrou x saiu)</span><b class="num">${fmt(P.entr)} x ${fmt(P.said)}</b></span><span class="res ${P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'}">${P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'}</span></div>` : ''}
       </section>
       ${contasTopo()}
+      ${painelCartoes()}
       ${P.modo === 'pessoal' ? quadroPosicao(P) : ''}
       <div class="alerts">${alerts.join('')}</div>
       ${INS && INS.perdas.length ? cardPerdas(INS.perdas) : ''}
       ${onboarding}
       ${quadroMovimento()}
       ${P.modo === 'obra' ? obraMesAMes() : ''}
-      ${painelCartoes()}
       <div class="dash-grid">
         <div>
           <div class="section-title">Próximas contas <button data-action="ver-pendentes">Ver todas</button></div>
@@ -2972,14 +2972,17 @@
   // =====================================================================
   function painelCartoes() {
     const cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); if (!cs.length) return '';
-    const totProx = cs.reduce((t, c) => { const f = resumoCartao(c).atual; return t + (f ? f.tot : 0); }, 0);
-    return `<div class="section-title">Cartões · ${fmt(totProx)} nas próximas faturas <button data-go="cartoes">Ver tudo</button></div>
-      <div class="list">${cs.map(c => { const R = resumoCartao(c); const f = R.atual; return `
-        <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
-          <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
-          <div class="main"><div class="title">${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</div><div class="meta">${f ? `${f.fechada ? 'fechada' : 'aberta'} · vence ${fmtCurto(f.data)} · ${f.n} compra${f.n > 1 ? 's' : ''}` : 'sem fatura em aberto'}${R.disponivel != null ? ` · disp. ${fmt(R.disponivel)}` : ''}</div></div>
-          <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">Marcar paga</button>` : ''}</div>
-        </div>`; }).join('')}</div>`;
+    const Rs = cs.map(c => ({ c, R: resumoCartao(c) }));
+    const totProx = Rs.reduce((t, x) => t + (x.R.atual ? x.R.atual.tot : 0), 0);
+    const h = hoje();
+    return `<div class="section-title">Seus cartões · ${fmt(totProx)} <button data-go="cartoes">Ver tudo</button></div>
+      <div class="ct-grid">${Rs.map(({ c, R }) => { const f = R.atual, pct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : null; return `
+        <button class="ct-c cc-mini ${cartaoObra(c) ? 'obra' : ''}" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
+          <span class="ct-n"><i class="cc-dot" style="background:${c.cor || '#888'}"></i>${esc(c.nome)}${c.final ? ` <span class="faint">•${esc(c.final)}</span>` : ''}</span>
+          <b class="num">${fmt(f ? f.tot : 0)}</b>
+          <small>${f ? `${f.data < h ? '<span class="neg">venceu</span>' : 'vence'} ${fmtCurto(f.data)} · ${f.fechada ? 'fechada' : 'aberta'}` : 'sem fatura em aberto'}</small>
+          ${pct != null ? `<span class="cc-uso"><i style="width:${pct.toFixed(1)}%;background:${pct >= 80 ? 'var(--cruz)' : (c.cor || '#fff')}"></i></span><small>limite usado ${Math.round(pct)}% de ${fmtK(c.limite)}</small>` : ''}
+        </button>`; }).join('')}</div>`;
   }
 
   // custo dos cartões mês a mês (pelo vencimento): passado pelo histórico, futuro pelas compras em aberto
