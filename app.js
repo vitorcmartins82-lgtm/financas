@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.9.3';
+  const VERSION = '2.9.4';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -951,7 +951,8 @@
     const saldoContas = S.contas.filter(noTotal).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
     const saldoBenefTot = S.contas.filter(c => c.ativa && contaBenef(c)).reduce((s, c) => s + (S.saldos[c.id] || 0), 0);
     const sObra = saldoObra();
-    const saldoTotal = modo === 'tudo' ? saldoContas : modo === 'obra' ? sObra : saldoContas - sObra;
+    // Sem caixa = dinheiro em conta de verdade (contas sem as da obra e sem benefício); a dívida com a obra aparece só como aviso
+    const saldoTotal = modo === 'tudo' ? saldoContas : modo === 'obra' ? sObra : (api.demo ? saldoContas - sObra : saldoContas - saldoContasObra());
     const doModo = l => noCaixa(l, ids);
     let entr = 0, said = 0, entrPrev = 0, saidPrev = 0;
     S.atual.filter(doModo).forEach(l => {
@@ -1267,10 +1268,13 @@
       else if (l.fixa_id) R.fixas += v; else R.outros += v;
       ev.push({ d, v: -v });
     });
+    const dvPos = !api.demo && dividaObra() > 0.009 ? dividaObra() : 0;
+    if (dvPos) { const tr = itens.find(l => l.tipo === 'transferencia' && (l.etiquetas || []).includes('emprestimo-obra')); ev.push({ d: tr ? (tr.data < h ? h : tr.data) : h, v: -dvPos }); }
     ev.sort((a, b) => a.d.localeCompare(b.d) || b.v - a.v);
     const minimo = semRe => { let sal = R.hoje, mn = R.hoje, dm = h; ev.forEach(e => { if (semRe && e.re) return; sal += e.v; if (sal < mn - 0.004) { mn = sal; dm = e.d; } }); return { v: mn, d: dm }; };
     R.min = minimo(false); R.minSem = minimo(true);
-    R.sobra = R.hoje + R.entra + R.reemb - R.fatPes - R.fatObra - R.fixas - R.outros;
+    R.devolver = dvPos;
+    R.sobra = R.hoje + R.entra + R.reemb - R.fatPes - R.fatObra - R.fixas - R.outros - R.devolver;
     return R;
   }
 
@@ -1290,6 +1294,7 @@
       ${fat ? lin('Faturas dos cartões', '− ' + fmt(fat), 'neg', R.fatObra ? `${fmt(R.fatPes)} seus + ${fmt(R.fatObra)} da obra` : '') : ''}
       ${R.fixas ? lin('Contas fixas', '− ' + fmt(R.fixas), 'neg') : ''}
       ${R.outros > 0.004 ? lin('Outros a pagar', '− ' + fmt(R.outros), 'neg') : ''}
+      ${R.devolver ? lin('Devolver ao caixa da obra', '− ' + fmt(R.devolver), 'neg') : ''}
       <div class="pos-l pos-tot"><span>Sobra em ${fmtCurto(R.ate)}</span><b class="num ${R.sobra < 0 ? 'neg' : 'pos'}">${fmt(R.sobra)}</b></div>
       ${nota}
       ${R.benef ? `<div class="faint" style="font-size:12px;margin-top:6px">À parte: + ${fmt(R.benef)} de iFood/benefícios (só para comida).</div>` : ''}
@@ -1349,7 +1354,7 @@
     const linDv = temDv ? (dv > 0 ? `você deve à obra ${fmt(dv)}` : `a obra te deve ${fmt(-dv)}`) : '';
     const notaBenef = P.modo !== 'obra' && P.saldoBenefTot > 0.004 ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>🍔 À parte: iFood/benefício (só comida, não é dinheiro)</span><b class="num">${fmt(P.saldoBenefTot)}</b></div>` : '';
     const heroNota = P.modo === 'tudo' ? (P.sObra ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>Desse total, da obra ${fmt(P.sObra)}${temDv ? ` (Inter ${fmt(cxo)} ${dv > 0 ? '+' : '−'} ${fmt(Math.abs(dv))} ${dv > 0 ? 'que está com você' : 'que a obra te deve'})` : ''}</span></div>` : '')
-      : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '🔁 Você deve à obra · devolver ao Inter' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)}${temDv ? ` ${dv > 0 ? '−' : '+'} ${linDv}` : ''} = livre de verdade ${fmt(P.saldoTotal)}`}</span></div>`
+      : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '⚠️ Aviso: devolver ao caixa da obra (Inter)' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Em conta: contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)} = ${fmt(P.saldoTotal)}${temDv && dv > 0 ? ` · descontando a devolução fica ${fmt(P.saldoTotal - dv)}` : ''}`}</span></div>`
       : temDv ? `<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>No Inter ${fmt(cxo)} ${dv > 0 ? `+ ${fmt(dv)} que está com você (a devolver)` : `− ${fmt(-dv)} que a obra te deve`}</span></div>` : '';
 
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
