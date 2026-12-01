@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.9.0';
+  const VERSION = '2.9.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -380,7 +380,8 @@
   // entra nas somas de entrada/saída do modo atual? (consumo neutro fica fora, exceto obra paga com seu dinheiro)
   const contaNoFluxo = (l, m, ids) => l.tipo !== 'transferencia' && !isAjuste(l) && (S.caixa === 'obra' || (S.caixa === 'tudo' && isObra(l, ids)) || !isNeutro(l, m) || obraPessoal(l, ids) || (l.etiquetas || []).includes('fatura-paga'));
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
-  const saldoObra = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
+  const saldoObraCat = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
+  const saldoObra = () => Math.round(S.contas.filter(c => c.ativa && contaObra(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0) * 100) / 100;
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
@@ -1289,6 +1290,20 @@
     </div>`;
   }
 
+  // as contas logo abaixo do card principal: saldo de cada uma, toque abre o extrato
+  function contasTopo() {
+    const cs = S.contas.filter(c => c.ativa); if (!cs.length) return '';
+    const ordem = c => contaObra(c.id) ? 2 : c.tipo === 'corrente' ? 0 : 1;
+    const lista = [...cs].sort((a, b) => ordem(a) - ordem(b));
+    return `<div class="section-title">Suas contas <button data-go="contas">Ver todas</button></div>
+      <div class="ct-grid">${lista.map(c => { const v = S.saldos[c.id] || 0, ob = contaObra(c.id); return `
+        <button class="ct-c ${ob ? 'obra' : ''}" data-action="ver-conta" data-id="${c.id}">
+          <span class="ct-n">${esc(c.icone)} ${esc(c.nome)}</span>
+          <b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b>
+          <small>${ob ? '🏗️ caixa da obra' : c.incluir_no_total ? (TIPOS_CONTA[c.tipo] || '') : 'fora do total'}</small>
+        </button>`; }).join('')}</div>`;
+  }
+
   function viewPainel() {
     const P = calcPainel();
     const hr = new Date().getHours();
@@ -1340,6 +1355,7 @@
         ${heroNota}
         ${P.entr || P.said ? `<div class="placar"><span><span class="pl-t">⚽ Placar do mês (entrou x saiu)</span><b class="num">${fmt(P.entr)} x ${fmt(P.said)}</b></span><span class="res ${P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'}">${P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'}</span></div>` : ''}
       </section>
+      ${contasTopo()}
       ${P.modo === 'pessoal' ? quadroPosicao(P) : ''}
       <div class="alerts">${alerts.join('')}</div>
       ${INS && INS.perdas.length ? cardPerdas(INS.perdas) : ''}
