@@ -623,3 +623,51 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .cc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: .05em; }
 .cc-uso { display: block; height: 5px; border-radius: 99px; background: var(--card-2); overflow: hidden; margin-top: 6px; }
 .cc-uso i { display: block; height: 100%; border-radius: 99px; }
+
+/* ---------- separar custos ---------- */
+.sp-tots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sp-t { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.sp-t span { font-size: 13px; color: var(--muted); }
+.sp-t b { font-size: 18px; }
+.sp-t small { font-size: 11px; color: var(--faint); }
+.sp-t.obra { border-color: rgba(234,179,8,.45); }
+.sp-t.on { outline: 2px solid var(--text); outline-offset: -1px; }
+.sp-lado { margin-top: 4px; border-radius: 99px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid var(--line); background: var(--card-2); color: var(--text); white-space: nowrap; }
+.sp-lado.obra { background: rgba(234,179,8,.18); border-color: rgba(234,179,8,.55); }
+.sp-i .right { display: flex; flex-direction: column; align-items: flex-end; }
+.sp-alerta { font-size: 11.5px; color: #eab308; margin-top: 2px; }
+.sp-g { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.sp-g .chip:first-child { font-weight: 700; }
+
+.sp-t em { font-style: normal; font-size: 11.5px; color: var(--muted); }
+.sp-var { font-weight: 700; font-size: 11.5px; }
+.sp-var.up { color: #f87171; }
+.sp-var.down { color: #4ade80; }
+.sp-nota { font-size: 11.5px; line-height: 1.5; margin: 8px 4px 0; }
+.sp-meses { margin-top: 12px; padding: 12px; }
+.sp-h { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.sp-h .faint { font-weight: 400; font-size: 11.5px; }
+.sp-cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; align-items: end; }
+.sp-col { background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; border-radius: 10px; }
+.sp-col b { font-size: 11.5px; color: var(--muted); }
+.sp-col small { font-size: 12px; color: var(--muted); text-transform: capitalize; }
+.sp-col.on { background: var(--card-2); }
+.sp-col.on b, .sp-col.on small { color: var(--text); font-weight: 700; }
+.sp-bar { width: 60%; height: 110px; display: flex; flex-direction: column-reverse; border-radius: 8px 8px 3px 3px; overflow: hidden; background: transparent; border-bottom: 2px solid var(--line); }
+.sp-bar i { display: block; width: 100%; transition: height .3s; }
+.sp-bar i.pe, .sp-leg i.pe { background: var(--muted); }
+.sp-bar i.ob, .sp-leg i.ob { background: #eab308; }
+.sp-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; margin-top: 8px; color: var(--muted); }
+.sp-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+.sp-cats { padding: 6px 10px 10px; }
+.sp-cat { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; padding: 10px 2px; }
+.sp-cat:last-of-type { border-bottom: 0; }
+.sp-cat.on { background: var(--card-2); border-radius: 10px; }
+.sp-ci { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; font-size: 17px; }
+.sp-cm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sp-cn { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.sp-cn > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-cb { position: relative; height: 7px; border-radius: 99px; background: var(--line); }
+.sp-cb i { display: block; height: 100%; border-radius: 99px; }
+.sp-cb em { position: absolute; top: -3px; width: 2px; height: 13px; background: var(--text); border-radius: 2px; opacity: .85; }
+.sp-cs { font-size: 11.5px; color: var(--muted); }
