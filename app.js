@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.10.0';
+  const VERSION = '2.10.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -464,10 +464,10 @@
     // marcados para apagar (observação começa com "DUPLICADO:"), só se ainda não pagos
     const marcados = [...new Map([...S.pend, ...S.atual].filter(l => !l.pago && /^DUPLICADO:/i.test(l.observacao || '')).map(l => [l.id, l])).values()];
     // marcados para apagar valem sempre; a limpeza automática respeita o "Desfazer" (fin_sem_limpeza)
-    if (store.get('fin_sem_limpeza', false)) return marcados.length ? apagarComDesfazer(marcados) : false;
+    if (store.get('fin_sem_limpeza', false)) return marcados.length ? apagarMarcados(marcados) : false;
     const cands = S.pend.filter(l => l.fixa_id && !l.pago && !tagCartao(l) && l.data <= addDays(h, 5) && !marcados.includes(l));
     if (!cands.length && !marcados.length) return false;
-    if (!cands.length) return apagarComDesfazer(marcados);
+    if (!cands.length) return apagarMarcados(marcados);
     const ini = cands.reduce((a, l) => l.data < a ? l.data : a, h), fim = cands.reduce((a, l) => l.data > a ? l.data : a, ini);
     let pool;
     try { pool = await api.lanc.range(addDays(ini, -12), addDays(fim, 12)); } catch (e) { return false; }
@@ -478,7 +478,18 @@
         && (x.pago || tagCartao(x)) && Math.abs((new Date(dataCompra(x)) - new Date(f.data)) / 864e5) <= 12);
       if (par) { usados.add(par.id); apagar.push(f); }
     });
-    return apagarComDesfazer(apagar.concat(marcados));
+    const r1 = await apagarMarcados(marcados), r2 = await apagarComDesfazer(apagar);
+    return r1 || r2;
+  }
+
+  // lançamentos marcados como repetidos (observação "DUPLICADO:"): apaga e só avisa, sem desfazer
+  async function apagarMarcados(xs) {
+    if (!xs.length) return false;
+    try {
+      for (const f of xs) await api.lanc.remove(f.id);
+      setTimeout(() => toast(`Apaguei ${xs.length > 1 ? xs.length + ' lançamentos repetidos' : '1 lançamento repetido'} (marcados como duplicados). O saldo não muda: eles não estavam pagos.`), 600);
+      return true;
+    } catch (e) { console.warn('limpeza duplicados', e); return false; }
   }
 
   async function apagarComDesfazer(apagar) {
@@ -486,7 +497,7 @@
     try {
       for (const f of apagar) await api.lanc.remove(f.id);
       setTimeout(() => toast(`Tirei ${apagar.length > 1 ? apagar.length + ' lançamentos repetidos' : '1 lançamento repetido'}: ${apagar.map(f => `${f.descricao} ${fmt(f.valor)}`).join(', ')}`, 'Desfazer', async () => {
-        for (const f of apagar) { const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined, observacao: String(o.observacao || '').replace(/^DUPLICADO:\s*/i, '') || null }); }
+        for (const f of apagar) { if (/^DUPLICADO:/i.test(f.observacao || '')) continue; const { criado_em, ...o } = f; await api.lanc.save({ ...o, id: undefined }); }
         store.set('fin_sem_limpeza', true); await refresh();
       }), 600);
       return true;
@@ -1960,7 +1971,11 @@
     const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="icon-btn" data-action="cx-voltar" aria-label="Voltar">${ICON.back}</button><div style="min-width:0"><h1>${esc(c.icone)} ${esc(c.nome)}</h1><div class="sub">${TIPOS_CONTA[c.tipo] || ''}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}</div></div></div><button class="icon-btn" data-action="editar-conta" data-id="${c.id}" aria-label="Editar conta">✏️</button></header>`;
     const outras = S.contas.filter(k => k.ativa || k.id === c.id);
     const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${esc(k.icone)} ${esc(k.nome)}</button>`).join('')}</div>`;
-    const hero = `<section class="hero" style="margin-top:10px"><div class="label">Saldo hoje no app</div><div class="big num">${fmt(saldo)}</div>
+    const dupl = l => /^DUPLICADO:/i.test(l.observacao || '');
+    const pendTodos = [...new Map([...(S.pend || []), ...(S.posPend || []), ...(X.lista || [])].filter(l => !l.pago && !dupl(l) && (l.conta_id === c.id || l.conta_destino_id === c.id)).map(l => [l.id, l])).values()];
+    const pendSoma = pendTodos.reduce((t, l) => t + deltaConta(l, c.id), 0);
+    const notaPend = pendTodos.length ? `<div class="forecast" style="margin-top:6px;opacity:.85;display:block"><span>⏳ Pendente, ainda não está no banco: ${pendTodos.length} lançamento${pendTodos.length > 1 ? 's' : ''}, ${pendSoma >= 0 ? '+ ' : '− '}${fmt(Math.abs(pendSoma))}. Se tudo acontecer, a conta fica em ${fmt(saldo + pendSoma)}.</span></div>` : '';
+    const hero = `<section class="hero" style="margin-top:10px"><div class="label">Saldo real hoje · só o que já entrou e saiu (igual ao banco)</div><div class="big num">${fmt(saldo)}</div>${notaPend}
       <div class="forecast click" role="button" data-action="cx-conferir"><span>Saldo inicial ${fmt(c.saldo_inicial)} em ${fmtCurto(c.data_saldo_inicial)} · <u>conferir com o banco</u></span><b>⚖️</b></div></section>`;
     const nav = `<div class="monthnav card" style="padding:8px;margin-top:12px">
         <button class="icon-btn" data-action="cx-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
@@ -1975,7 +1990,7 @@
     const doMes = pagos.filter(l => l.data >= ini && l.data <= fim);
     const conta = doMes.filter(l => l.data >= dsi);
     const entr = conta.reduce((t, l) => t + Math.max(deltaConta(l, c.id), 0), 0), said = conta.reduce((t, l) => t + Math.max(-deltaConta(l, c.id), 0), 0);
-    const pend = X.lista.filter(l => !l.pago && l.data >= ini && l.data <= fim).sort((a, b) => a.data.localeCompare(b.data));
+    const pend = X.lista.filter(l => !l.pago && !dupl(l) && l.data >= ini && l.data <= fim).sort((a, b) => a.data.localeCompare(b.data));
     const pendTot = pend.reduce((t, l) => t + deltaConta(l, c.id), 0);
     const linha = l => {
       const d = deltaConta(l, c.id), antes = l.data < dsi;
@@ -1995,7 +2010,7 @@
       const i = dias.findIndex(g => g.data < dsi);
       corpo.splice(i < 0 ? corpo.length : i, 0, `<div class="day-head"><span>📌 Saldo inicial em ${fmtCurto(dsi)}</span><span class="num">${fmt(c.saldo_inicial)}</span></div>`);
     }
-    const futuros = pend.length ? `<div class="section-title">A vencer neste mês · ${pendTot >= 0 ? '+ ' : '− '}${fmt(Math.abs(pendTot))}</div><div class="list">${pend.map(linha).join('')}</div>` : '';
+    const futuros = pend.length ? `<div class="section-title">Pendentes neste mês (fora do saldo) · ${pendTot >= 0 ? '+ ' : '− '}${fmt(Math.abs(pendTot))}</div><div class="list">${pend.map(linha).join('')}</div>` : '';
     return `${head}${chips}${hero}${nav}
       <div class="card" style="display:flex;justify-content:space-around;padding:12px;margin-top:10px;text-align:center">
         <div><div class="muted" style="font-size:12px">Entrou</div><div class="num pos" style="font-weight:700">${fmt(entr)}</div></div>
