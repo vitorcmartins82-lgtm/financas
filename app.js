@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.10.2';
+  const VERSION = '2.10.3';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -384,13 +384,15 @@
   const catTree = id => new Set([id, ...S.cats.filter(c => c.pai_id === id).map(c => c.id)]);
   const saldoObraCat = () => Math.round((S.obraTot.rec - S.obraTot.desp - ((S.obraPes && S.obraPes.rec) || 0) + ((S.obraPes && S.obraPes.desp) || 0)) * 100) / 100;
   const saldoContasObra = () => Math.round(S.contas.filter(c => c.ativa && contaObra(c.id)).reduce((t, c) => t + (S.saldos[c.id] || 0), 0) * 100) / 100;
-  const saldoObra = saldoObraCat;
   // quanto do dinheiro da obra está nas suas contas pessoais (+ você deve à obra; − a obra te deve)
   const dividaObra = () => {
     const xs = new Map([...(S.pend || []), ...(S.posPend || [])].filter(l => !l.pago && l.tipo === 'transferencia' && (l.etiquetas || []).includes('emprestimo-obra')).map(l => [l.id, l]));
     let t = 0; xs.forEach(l => { if (contaObra(l.conta_destino_id)) t += +l.valor; else if (contaObra(l.conta_id)) t -= +l.valor; });
     return Math.round(t * 100) / 100;
   };
+  // caixa da obra = saldo real das contas da obra (Inter + Cartão Obra) + devolução ainda a fazer (só a etiqueta emprestimo-obra).
+  // Itens "Caixa da obra" em contas pessoais (gastos pagos com seu dinheiro e reembolsos) não entram aqui.
+  const saldoObra = () => Math.round((saldoContasObra() + dividaObra()) * 100) / 100;
   const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
