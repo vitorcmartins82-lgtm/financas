@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.10.1';
+  const VERSION = '2.10.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2131,6 +2131,7 @@
     };
     if (!l) aplicarContaObra();
     F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
+    F.orig = l ? { pago: !!l.pago, origem: l.origem || null } : null;
     if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
     document.addEventListener('keydown', keypadKeys);
@@ -2399,9 +2400,17 @@
       case 'cats-all': F.showAll = true; renderLancSheet(body); break;
       case 'cats-less': F.showAll = false; renderLancSheet(body); break;
       case 'more': F.showMore = true; renderLancSheet(body); break;
-      case 'pago':
+      case 'pago': {
         if (!F.pago && F.data > hoje() && ehCompraCartao(F.etiquetas)) { toast('Compra de cartão: ela fica paga quando você toca em "Marcar fatura como paga".'); break; }
+        const o = F.orig;
+        if (F.pago && o && o.pago) {
+          // desmarcar algo que já estava pago muda o saldo da conta: extrato do banco não deixa; o resto pede 2º toque
+          if (o.origem === 'importacao') { toast('Este veio do extrato do banco: o dinheiro já saiu/entrou de verdade, então fica como pago.'); break; }
+          if (!F.confDesp) { F.confDesp = true; toast(`Toque de novo para deixar como ${F.tipo === 'receita' ? 'a receber' : 'a pagar'}. Atenção: o saldo da conta muda.`); clearTimeout(F._cdT); F._cdT = setTimeout(() => { if (F) F.confDesp = false; }, 5000); break; }
+          F.despOk = true;
+        }
         F.pago = !F.pago; renderLancSheet(body); break;
+      }
       case 'salvar': salvarLanc(body); break;
       case 'apagar':
         if (!F.confirmDel) { F.confirmDel = true; renderLancSheet(body); setTimeout(() => { if (F && F.confirmDel) { F.confirmDel = false; renderLancSheet(); } }, 3500); }
@@ -2436,6 +2445,17 @@
         }
       } else if (F.cartaoOrig && !F.cartao) payload.etiquetas = payload.etiquetas.filter(t => !/^cartao-/.test(t));
       if (F.id) payload.id = F.id;
+      // proteção: algo já pago só volta a "a pagar" com confirmação; vindo do extrato do banco, nunca
+      const orig = F.id && F.orig;
+      if (orig && orig.pago && !payload.pago) {
+        if (orig.origem === 'importacao') payload.pago = true;
+        else if (!F.despOk) {
+          F.despOk = true;
+          if (btn) { btn.disabled = false; btn.textContent = 'Confirmar: deixar como não pago?'; btn.classList.add('confirmar'); }
+          toast('Este lançamento estava pago. Salvar vai deixá-lo pendente e o saldo da conta muda. Toque em salvar de novo para confirmar.');
+          return;
+        }
+      }
       const novo = !F.id, tipo = F.tipo;
       await api.lanc.save(payload);
       if (payload.descricao) S.dic.unshift({ descricao: payload.descricao, categoria_id: payload.categoria_id, conta_id: payload.conta_id, tipo: payload.tipo });

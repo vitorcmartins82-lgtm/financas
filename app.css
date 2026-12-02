@@ -671,3 +671,4 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .sp-cb i { display: block; height: 100%; border-radius: 99px; }
 .sp-cb em { position: absolute; top: -3px; width: 2px; height: 13px; background: var(--text); border-radius: 2px; opacity: .85; }
 .sp-cs { font-size: 11.5px; color: var(--muted); }
+.btn.confirmar { background: var(--cruz); border-color: var(--cruz); color: #fff; }
