@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.10.3';
+  const VERSION = '2.10.4';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2459,7 +2459,9 @@
         }
       }
       const novo = !F.id, tipo = F.tipo;
+      const junto = F.id && F.orig && !F.orig.pago && payload.pago ? holeriteJunto({ ...payload, id: F.id }) : [];
       await api.lanc.save(payload);
+      for (const x of junto) await api.lanc.save({ id: x.id, pago: true });
       if (payload.descricao) S.dic.unshift({ descricao: payload.descricao, categoria_id: payload.categoria_id, conta_id: payload.conta_id, tipo: payload.tipo });
       store.set('fin_last_conta', payload.conta_id);
       closeSheet();
@@ -2516,14 +2518,20 @@
     } catch (e) { toast('Erro: ' + (e.message || e)); }
   }
 
+  // descontos do holerite (etiqueta "holerite") acompanham o salário: mesma data e mesma conta
+  const holeriteJunto = l => !l || l.tipo === 'transferencia' ? [] : [...new Map([...(S.pend || []), ...(S.posPend || []), ...(S.atual || []), ...(S.lancMes || [])]
+    .filter(x => x.id !== l.id && !x.pago && (x.etiquetas || []).includes('holerite') && x.data === l.data && x.conta_id === l.conta_id && ((l.etiquetas || []).includes('holerite') || (l.tipo === 'receita' && /sal[aá]rio/i.test(`${l.descricao || ''} ${catLabel(l.categoria_id)}`)))).map(x => [x.id, x])).values()];
+
   async function pagar(id) {
     const l = [...S.pend, ...S.atual, ...(S.lancMes || [])].find(x => x.id === id);
     if (!l) return;
     if (/^DUPLICADO:/i.test(l.observacao || '')) { try { await api.lanc.remove(id); toast(`${l.descricao || 'Lançamento'} era repetido e foi apagado.`); await refresh(); } catch (e) { toast('Erro: ' + e.message); } return; }
     try {
+      const junto = holeriteJunto(l);
       await api.lanc.save({ id, pago: true });
+      for (const x of junto) await api.lanc.save({ id: x.id, pago: true });
       await refresh();
-      toast(`${l.descricao || 'Conta'} marcada como ${l.tipo === 'receita' ? 'recebida' : 'paga'}`, 'Desfazer', async () => { await api.lanc.save({ id, pago: false }); await refresh(); });
+      toast(`${l.descricao || 'Conta'} marcada como ${l.tipo === 'receita' ? 'recebida' : 'paga'}${junto.length ? ` (+ ${junto.length} desconto${junto.length > 1 ? 's' : ''} do holerite)` : ''}`, 'Desfazer', async () => { await api.lanc.save({ id, pago: false }); for (const x of junto) await api.lanc.save({ id: x.id, pago: false }); await refresh(); });
     } catch (e) { toast('Erro: ' + (e.message || e)); }
   }
 
