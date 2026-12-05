@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.11.0';
+  const VERSION = '2.12.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -433,6 +433,7 @@
     try { S.avisosReg = (await api.meta.get('avisos')) || []; } catch (e) { S.avisosReg = S.avisosReg || []; }
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
     try { S.figs = (await api.meta.get('figurinhas')) || []; } catch (e) { S.figs = S.figs || []; }
+    try { S.consCfg = (await api.meta.get('consorcio')) || null; } catch (e) { S.consCfg = S.consCfg || null; }
     carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
     if (S.rateio && S.rateio.pessoas) {
@@ -536,7 +537,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio'].includes(v)) S.view = v;
     render();
   }
 
@@ -548,7 +549,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {};
+      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null;
       if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -603,14 +604,15 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = S.view === 'mes' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
+    if ((S.view === 'consorcio' || S.view === 'mais') && !S.consLanc) carregarConsorcio();
     if (S.view === 'mes') { const mm = S.rmMes || mesDe(hoje()); if (!(S.rmCache && S.rmCache[mm])) carregarResumoMes(mm); }
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
     if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
@@ -624,6 +626,85 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // CONSÓRCIO: só leitura, a partir da conta fixa do consórcio + dados da cota (Mais → Consórcio)
+  // =====================================================================
+  function consInfo() {
+    const cfg = S.consCfg || {};
+    const f = S.fixas.find(x => x.id === cfg.fixa_id) || S.fixas.find(x => /cons[oó]rcio/i.test(x.descricao || ''));
+    if (!f) return null;
+    const mt = /([\d.,]+)\s*mil/i.exec(f.descricao || '');
+    const carta = +cfg.carta || (mt ? parseFloat(mt[1].replace(/\./g, '').replace(',', '.')) * 1000 : 0);
+    const meses = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)) + 1;
+    const total = +cfg.total_parcelas || (f.fim ? meses(f.inicio, f.fim) : 0);
+    const lanc = S.consLanc || [];
+    const pagosL = lanc.filter(l => l.pago), pagas = (+cfg.pagas_antes || 0) + pagosL.length;
+    const pagoTot = (+cfg.pago_antes || 0) + pagosL.reduce((t, l) => t + +l.valor, 0);
+    const faltam = Math.max(total - pagas, 0), h = hoje();
+    const prox = lanc.filter(l => !l.pago).sort((a, b) => a.data.localeCompare(b.data))[0];
+    let proxData = prox ? prox.data : null;
+    if (!proxData && faltam) { let mm = mesDe(h); let dt = diaNoMes(mm, f.dia_vencimento); if (dt < h) dt = diaNoMes(addMeses(mm, 1), f.dia_vencimento); proxData = dt; }
+    const lanceDia = +cfg.lance_dia || 0;
+    let proxLance = cfg.proximo_lance && cfg.proximo_lance >= h ? cfg.proximo_lance : null;
+    if (!proxLance && lanceDia) { proxLance = diaNoMes(mesDe(h), lanceDia); if (proxLance < h) proxLance = diaNoMes(addMeses(mesDe(h), 1), lanceDia); }
+    return { f, cfg, carta, total, pagas, faltam, pagoTot, valor: +f.valor, faltaTot: Math.round(faltam * +f.valor * 100) / 100, proxData, proxValor: prox ? +prox.valor : +f.valor, lanceDia, proxLance,
+      grupo: cfg.grupo || null, cota: cfg.cota || null, situacao: cfg.situacao || 'Em dia', bem: cfg.bem || null, reajuste: cfg.reajuste || '+5% ao ano', conta: (contaMap()[f.conta_id] || {}).nome };
+  }
+  async function carregarConsorcio() {
+    const ci = consInfo(); if (!ci) { S.consLanc = []; return; }
+    if (S._consCarregando) return; S._consCarregando = true;
+    try { const xs = await api.lanc.range(addDays(ci.f.inicio, -62), ci.f.fim || '2099-12-31'); S.consLanc = xs.filter(l => l.fixa_id === ci.f.id); }
+    catch (e) { S.consLanc = []; toast('Erro ao carregar o consórcio: ' + e.message); }
+    S._consCarregando = false;
+    if (S.view === 'consorcio' || S.view === 'mais') render();
+  }
+  function viewConsorcio() {
+    const top = topbar('Consórcio', 'Sua cota, parcelas e lances', `<button class="icon-btn" data-action="cons-editar" aria-label="Editar dados da cota">✏️</button>`, 'mais');
+    const ci = consInfo();
+    if (!ci) return top + '<div class="card empty" style="padding:20px">Nenhuma conta fixa de consórcio cadastrada.</div>';
+    if (!S.consLanc) return top + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const pc = ci.total ? ci.pagas / ci.total * 100 : 0, h = hoje();
+    const dias = d => Math.round((parseYmd(d) - parseYmd(h)) / 864e5);
+    const lin = (k, v, cls = '') => `<div class="pos-l"><span>${k}</span><b class="num ${cls}">${v}</b></div>`;
+    return `${top}
+      <section class="hero cons-hero">
+        <div class="label">🤝 Carta de crédito${ci.bem ? ` · ${esc(ci.bem)}` : ''}</div>
+        <div class="big num">${fmt(ci.carta)}</div>
+        <div class="cons-tags">${ci.grupo ? `<span>Grupo <b>${esc(ci.grupo)}</b></span>` : ''}${ci.cota ? `<span>Cota <b>${esc(ci.cota)}</b></span>` : ''}<span class="ok">✅ ${esc(ci.situacao)}</span></div>
+        <div class="cons-barra"><i style="width:${pc.toFixed(1)}%"></i></div>
+        <div class="cons-sub"><span><b>${ci.pagas}</b> de ${ci.total} parcelas pagas</span><span>faltam <b>${ci.faltam}</b></span></div>
+      </section>
+      ${ci.proxLance ? `<div class="card cons-lance"><div class="cons-ic">🎯</div><div><div class="k">Próxima data de lance</div><div class="v">${fmtCurto(ci.proxLance)} · ${['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][parseYmd(ci.proxLance).getDay()]}</div><div class="faint">${dias(ci.proxLance) === 0 ? 'é hoje!' : `daqui a ${dias(ci.proxLance)} dia${dias(ci.proxLance) === 1 ? '' : 's'}`}${ci.lanceDia ? ` · todo dia ${ci.lanceDia}` : ''} · aparece na Agenda</div></div></div>` : `<button class="rm-falta" data-action="cons-editar">🎯 Toque para marcar o dia do lance (aparece também na Agenda) ›</button>`}
+      <div class="section-title">Parcelas</div>
+      <div class="card" style="padding:6px 14px">
+        ${lin('Valor da parcela', fmt(ci.valor))}
+        ${ci.proxData ? lin(`Próxima parcela (${fmtCurto(ci.proxData)})`, fmt(ci.proxValor)) : ''}
+        ${lin(`Já pago (${ci.pagas} parcela${ci.pagas === 1 ? '' : 's'})`, fmt(ci.pagoTot), 'pos')}
+        ${lin(`Falta pagar (${ci.faltam} × ${fmt(ci.valor)})`, fmt(ci.faltaTot), 'neg')}
+        ${lin('Débito em', esc(ci.conta || '?') + ` · dia ${ci.f.dia_vencimento}`)}
+        <div class="faint" style="font-size:11.5px;padding:6px 0 8px;line-height:1.5">Reajuste de ${esc(ci.reajuste)}: o valor da parcela é atualizado quando o reajuste vier. "Falta pagar" usa a parcela de hoje. Termina em ${fmtCurto(ci.f.fim || h)}${ci.f.fim ? '/' + ci.f.fim.slice(0, 4) : ''}.</div>
+      </div>`;
+  }
+  function editarConsorcio() {
+    const ci = consInfo(); if (!ci) return;
+    const c = ci.cfg;
+    const campo = (id, rot, v, ph, mode = 'text') => `<div class="field-label">${rot}</div><input class="input" id="${id}" inputmode="${mode}" value="${esc(v == null ? '' : String(v))}" placeholder="${ph}" style="margin-bottom:10px">`;
+    openSheet(`<h2><span>🤝 Dados da cota</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      ${campo('cs-grupo', 'Grupo', c.grupo, 'ex.: 50160', 'numeric')}${campo('cs-cota', 'Cota', c.cota, 'ex.: 1612', 'numeric')}
+      ${campo('cs-lance', 'Dia do lance (todo mês)', c.lance_dia, 'ex.: 15', 'numeric')}${campo('cs-bem', 'Bem', c.bem, 'ex.: veículo leve')}
+      ${campo('cs-carta', 'Valor da carta', c.carta || ci.carta, '40000', 'decimal')}${campo('cs-total', 'Total de parcelas', c.total_parcelas || ci.total, '79', 'numeric')}
+      <button class="btn" data-act="salvar">Salvar</button>`, body => {
+      body.onclick = async ev => {
+        const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act !== 'salvar') return;
+        const v = id => $('#' + id, body).value.trim();
+        const novo = { ...c, fixa_id: ci.f.id, grupo: v('cs-grupo') || null, cota: v('cs-cota') || null, lance_dia: +v('cs-lance') || null, bem: v('cs-bem') || null, carta: parseMoney(v('cs-carta')) || null, total_parcelas: +v('cs-total') || null };
+        try { await api.meta.set('consorcio', novo); S.consCfg = novo; closeSheet(); toast('Dados do consórcio salvos'); render(); } catch (e) { toast('Erro: ' + e.message); }
+      };
+    });
   }
 
   // =====================================================================
@@ -877,10 +958,11 @@
       g.valor += l.tipo === 'receita' ? -l.valor : +l.valor; if (!l.pago) g.pago = false;
     });
     Object.values(fats).forEach(g => { if (!g.valor && g.pagamentoValor) g.valor = g.pagamentoValor; if (g.valor > 0.004) out.push(g); });
+    const ci = consInfo(); if (ci && ci.lanceDia) { const dl = diaNoMes(mes, ci.lanceDia); if (mes >= mes0) out.push({ uid: `lance-${dl}`, data: dl, tipo: 'lance', valor: 0, titulo: `🎯 Lance do consórcio${ci.grupo ? ` (grupo ${ci.grupo}, cota ${ci.cota})` : ''}`, pago: false, lance: true }); }
     return out.sort((a, b) => a.data.localeCompare(b.data) || (a.tipo === 'receita') - (b.tipo === 'receita'));
   }
 
-  function statusAg(x, h = hoje()) { return x.pago ? 'ok' : x.data < h ? 'late' : x.tipo === 'receita' ? 'in' : 'out'; }
+  function statusAg(x, h = hoje()) { return x.lance ? 'in' : x.pago ? 'ok' : x.data < h ? 'late' : x.tipo === 'receita' ? 'in' : 'out'; }
 
   function viewAgenda() {
     const mes0 = mesDe(hoje()), mes = S.agMes || mes0, h = hoje();
@@ -907,7 +989,7 @@
     const linha = x => { const st = statusAg(x, h); return `<div class="item ag-i" role="button" ${x.id ? `data-action="editar" data-id="${x.id}"` : x.fatura ? `data-action="ver-fatura" data-tag="${x.tag}" data-data="${x.data}"` : ''}>
         <div class="avatar" style="background:var(--card-2)">${x.fatura ? '💳' : x.tipo === 'receita' ? '💰' : x.fixa ? '🔁' : '🧾'}</div>
         <div class="main"><div class="title">${esc(x.titulo)}</div><div class="meta">${st === 'ok' ? '<span class="badge ok">pago</span>' : st === 'late' ? '<span class="badge late">atrasado</span>' : x.tipo === 'receita' ? '<span class="badge pend">a receber</span>' : '<span class="badge pend">a pagar</span>'}${x.virtual ? ' · previsto' : ''}</div></div>
-        <div class="right num ${x.tipo === 'receita' ? 'pos' : ''}">${x.tipo === 'receita' ? '+ ' : ''}${fmt(x.valor)}</div></div>`; };
+        <div class="right num ${x.tipo === 'receita' ? 'pos' : ''}">${x.lance ? '🎯' : `${x.tipo === 'receita' ? '+ ' : ''}${fmt(x.valor)}`}</div></div>`; };
     const corpo = dias.length ? dias.map(dt => `<div class="ag-d ${dt < h ? 'passado' : ''}">${dt === h ? 'Hoje' : fmtCurto(dt)} · ${['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(dt + 'T12:00:00').getDay()]}</div><div class="list">${mostrar.filter(x => x.data === dt).map(linha).join('')}</div>`).join('')
       : `<div class="card empty" style="padding:20px;margin-top:10px"><div class="e">🗓️</div>${S.agDia ? 'Nada vence neste dia.' : 'Nenhum vencimento neste mês.'}</div>`;
     return `${top}${nav}
@@ -935,7 +1017,7 @@
       `DTSTAMP:${agora}`,
       `DTSTART;VALUE=DATE:${icsDia(x.data)}`,
       `DTEND;VALUE=DATE:${icsDia(addDays(x.data, 1))}`,
-      `SUMMARY:${icsTxt(`${x.tipo === 'receita' ? '💰 Receber' : '💸 Pagar'}: ${x.titulo} · ${fmt(x.valor)}`)}`,
+      `SUMMARY:${icsTxt(x.lance ? x.titulo : `${x.tipo === 'receita' ? '💰 Receber' : '💸 Pagar'}: ${x.titulo} · ${fmt(x.valor)}`)}`,
       `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app Finanças. Bora, Gigante!`)}`,
       'TRANSP:TRANSPARENT',
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(x.titulo)}`, 'TRIGGER:-PT15H', 'END:VALARM',
@@ -2004,6 +2086,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
+        ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
         ${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}
         ${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}
@@ -3546,6 +3629,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
+      case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
       case 'rm-aba': S.rmAba = a.dataset.a; S.rmOpen = null; render(); break;
       case 'rm-abrir': { S.rmOpen = S.rmOpen || new Set(); const k = a.dataset.k; S.rmOpen.has(k) ? S.rmOpen.delete(k) : S.rmOpen.add(k); render(); break; }
