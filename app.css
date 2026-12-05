@@ -699,3 +699,6 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .cons-lance .faint { font-size: 11.5px; }
 
 .mov-l em { font-style: normal; font-size: 10.5px; color: #eab308; }
+
+.fg-l { display: grid; grid-template-columns: 1fr 110px 38px; gap: 6px; margin-bottom: 8px; align-items: center; }
+.fg-l .icon-btn { width: 38px; height: 38px; }

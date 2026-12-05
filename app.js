@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.12.1';
+  const VERSION = '2.13.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -434,6 +434,7 @@
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
     try { S.figs = (await api.meta.get('figurinhas')) || []; } catch (e) { S.figs = S.figs || []; }
     try { S.consCfg = (await api.meta.get('consorcio')) || null; } catch (e) { S.consCfg = S.consCfg || null; }
+    try { S.fgts = (await api.meta.get('fgts')) || null; } catch (e) { S.fgts = S.fgts || null; }
     carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
     if (S.rateio && S.rateio.pessoas) {
@@ -537,7 +538,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts'].includes(v)) S.view = v;
     render();
   }
 
@@ -604,9 +605,9 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = S.view === 'mes' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -626,6 +627,54 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // FGTS: saldo por empregador, guardado à parte (não é conta, não entra nos saldos)
+  // =====================================================================
+  const fgtsTotal = () => ((S.fgts && S.fgts.contas) || []).reduce((t, c) => t + (+c.saldo || 0), 0);
+  function viewFgts() {
+    const F = S.fgts || {}, cs = F.contas || [], tot = fgtsTotal(), hist = (F.hist || []).slice(-6);
+    const top = topbar('FGTS', 'Fundo de garantia, por empregador', `<button class="icon-btn" data-action="fgts-editar" aria-label="Atualizar valores">✏️</button>`, 'mais');
+    if (!cs.length) return `${top}<div class="card empty" style="padding:22px"><div class="e">🏦</div>Ainda não tem FGTS cadastrado.<br><br><button class="btn" data-action="fgts-editar">Cadastrar agora</button></div>`;
+    const ant = hist.length > 1 ? hist[hist.length - 2] : null;
+    const linhas = cs.map(c => `<div class="pos-l"><span>${esc(c.nome)}${+c.saldo ? '' : '<small>sem saldo</small>'}</span><b class="num">${fmt(+c.saldo || 0)}</b></div>`).join('');
+    return `${top}
+      <section class="hero">
+        <div class="label">🏦 Seu FGTS (total)</div>
+        <div class="big num">${fmt(tot)}</div>
+        <div class="forecast" style="display:block"><span>Atualizado em ${fmtCurto(F.atualizado || hoje())}${F.atualizado ? '/' + F.atualizado.slice(0, 4) : ''}${ant ? ` · antes: ${fmt(ant.total)} em ${fmtCurto(ant.data)} (${tot - ant.total >= 0 ? '+' : '−'} ${fmt(Math.abs(tot - ant.total))})` : ''}</span></div>
+      </section>
+      <div class="section-title">Contas por empregador</div>
+      <div class="card" style="padding:6px 14px">${linhas}
+        <div class="pos-l pos-tot"><span>Total</span><b class="num pos">${fmt(tot)}</b></div></div>
+      <div class="faint" style="font-size:11.5px;margin:8px 4px 0;line-height:1.5">O FGTS é seu, mas fica guardado: só dá para sacar em casos como demissão sem justa causa, compra de imóvel ou saque-aniversário. Por isso ele não entra nos saldos das contas; no Painel aparece "à parte". Para atualizar, abra o app FGTS da Caixa, veja os valores e toque no ✏️ aqui em cima.</div>`;
+  }
+  function editarFgts() {
+    const F = S.fgts || {}; let cs = (F.contas || []).map(c => ({ ...c })); if (!cs.length) cs = [{ nome: '', saldo: 0 }];
+    const html = () => `<h2><span>🏦 Atualizar FGTS</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Copie do app FGTS da Caixa o nome do empregador e o saldo de cada conta.</div>
+      ${cs.map((c, i) => `<div class="fg-l"><input class="input" data-i="${i}" data-f="nome" value="${esc(c.nome || '')}" placeholder="Empregador"><input class="input num" data-i="${i}" data-f="saldo" inputmode="decimal" value="${c.saldo ? moneyInput(c.saldo) : ''}" placeholder="0,00"><button class="icon-btn" data-act="tirar" data-i="${i}" aria-label="Tirar">✕</button></div>`).join('')}
+      <button class="chip" data-act="mais" style="margin:4px 0 14px">+ Outra conta</button>
+      <button class="btn" data-act="salvar">Salvar</button>`;
+    const ler = body => { $$('input[data-i]', body).forEach(x => { const c = cs[+x.dataset.i]; if (!c) return; if (x.dataset.f === 'nome') c.nome = x.value.trim(); else c.saldo = x.value.trim() ? parseMoney(x.value) : 0; }); };
+    openSheet(html(), body => {
+      body.onclick = async ev => {
+        const b = ev.target.closest('button'); if (!b) return;
+        const act = b.dataset.act;
+        if (act === 'fechar') return closeSheet();
+        ler(body);
+        if (act === 'mais') { cs.push({ nome: '', saldo: 0 }); body.innerHTML = html(); return; }
+        if (act === 'tirar') { cs.splice(+b.dataset.i, 1); if (!cs.length) cs.push({ nome: '', saldo: 0 }); body.innerHTML = html(); return; }
+        if (act !== 'salvar') return;
+        const contas = cs.filter(c => c.nome);
+        if (!contas.length) { toast('Digite pelo menos um empregador'); return; }
+        const total = Math.round(contas.reduce((t, c) => t + (+c.saldo || 0), 0) * 100) / 100, h = hoje();
+        const hist = (F.hist || []).filter(x => x.data !== h).concat([{ data: h, total }]).slice(-24);
+        const novo = { contas, atualizado: h, hist };
+        try { await api.meta.set('fgts', novo); S.fgts = novo; closeSheet(); toast('FGTS atualizado'); render(); } catch (e) { toast('Erro: ' + e.message); }
+      };
+    });
   }
 
   // =====================================================================
@@ -1710,6 +1759,7 @@
         ${P.modo === 'obra' ? '' : `<div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>`}
         ${heroNota}
         ${notaBenef}
+        ${P.modo !== 'obra' && fgtsTotal() > 0.004 ? `<div class="forecast click" role="button" data-go="fgts" style="margin-top:6px;opacity:.8"><span>🏦 À parte: FGTS (guardado, não é dinheiro disponível)</span><b class="num">${fmt(fgtsTotal())}</b></div>` : ''}
         ${P.entr || P.said ? `<div class="placar"><span><span class="pl-t">⚽ Placar do mês (entrou x saiu)</span><b class="num">${fmt(P.entr)} x ${fmt(P.said)}</b></span><span class="res ${P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'}">${P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'}</span></div>` : ''}
       </section>
       ${contasTopo()}
@@ -2111,6 +2161,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
+        ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
         ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
         ${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}
@@ -3654,6 +3705,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
+      case 'fgts-editar': editarFgts(); break;
       case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
       case 'rm-aba': S.rmAba = a.dataset.a; S.rmOpen = null; render(); break;
