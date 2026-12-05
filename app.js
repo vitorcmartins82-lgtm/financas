@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.12.0';
+  const VERSION = '2.12.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1528,18 +1528,43 @@
     return R;
   }
 
+  // saldo que veio do mês passado + entrou − saiu = saldo de hoje, por grupo de contas (igual ao extrato do banco)
+  function movContas() {
+    const ids = obraIds(), h = hoje(), ini = mesRange(mesDe(h)).ini;
+    const grupo = c => !c || !c.ativa ? null : contaObra(c.id) ? 'obra' : noTotal(c) ? 'sem' : null;
+    const cm = contaMap();
+    const R = {}; ['sem', 'obra', 'com'].forEach(k => R[k] = { hoje: 0, ent: 0, sai: 0, entObra: 0, saiObra: 0 });
+    S.contas.forEach(c => { const g = grupo(c); if (!g) return; const v = S.saldos[c.id] || 0; R[g].hoje += v; R.com.hoje += v; });
+    const lista = [...new Map([...(S.atual || [])].map(l => [l.id, l])).values()].filter(l => l.pago && l.data >= ini);
+    const ehObra = l => isObra(l, ids) || (l.etiquetas || []).includes('emprestimo-obra') || (l.etiquetas || []).includes('obra');
+    lista.forEach(l => {
+      const v = +l.valor, co = cm[l.conta_id], cd = cm[l.conta_destino_id];
+      const conta = c => c && (!c.data_saldo_inicial || l.data >= c.data_saldo_inicial);
+      const go = conta(co) ? grupo(co) : null, gd = l.tipo === 'transferencia' && conta(cd) ? grupo(cd) : null;
+      const mov = (g, lado) => { if (!g) return; R[g][lado] += v; if (g === 'sem' && (ehObra(l) || (l.tipo === 'transferencia' && (gd === 'obra' || go === 'obra')))) R[g][lado + 'Obra'] += v; };
+      if (l.tipo === 'receita') { mov(go, 'ent'); if (go) R.com.ent += v; }
+      else if (l.tipo === 'despesa') { mov(go, 'sai'); if (go) R.com.sai += v; }
+      else {
+        if (go !== gd) { mov(go, 'sai'); mov(gd, 'ent'); }
+        if (!go && gd) R.com.ent += v; if (go && !gd) R.com.sai += v;
+      }
+    });
+    Object.values(R).forEach(x => { x.veio = Math.round((x.hoje - x.ent + x.sai) * 100) / 100; });
+    return R;
+  }
+
   function quadroMovimento() {
-    const mes0 = mesDe(hoje());
-    const lista = [...new Map([...(S.atual || [])].map(l => [l.id, l])).values()];
-    const R = movimentoMes(lista);
-    const col = (k, rot, cls) => { const x = R[k], res = x.ent - x.sai; return `<button class="mov-c ${S.caixa === k.replace('sem', 'pessoal').replace('com', 'tudo') ? 'on' : ''} ${cls}" data-action="caixa" data-c="${k === 'sem' ? 'pessoal' : k === 'com' ? 'tudo' : 'obra'}">
+    const h = hoje(), mesNome = nomeMes(mesDe(h)).split(' ')[0], antNome = nomeMes(addMeses(mesDe(h), -1)).split(' ')[0];
+    const R = movContas();
+    const col = (k, rot, cls) => { const x = R[k]; return `<button class="mov-c ${S.caixa === k.replace('sem', 'pessoal').replace('com', 'tudo') ? 'on' : ''} ${cls}" data-action="caixa" data-c="${k === 'sem' ? 'pessoal' : k === 'com' ? 'tudo' : 'obra'}">
         <span class="mov-t">${rot}</span>
-        <span class="mov-l"><i>Entrou</i><b class="num pos">${fmt(x.ent)}</b></span>
-        <span class="mov-l"><i>Saiu</i><b class="num neg">${fmt(x.sai)}</b></span>
-        <span class="mov-l mov-r"><i>Resultado</i><b class="num ${res < 0 ? 'neg' : 'pos'}">${res < 0 ? '−' : '+'} ${fmt(Math.abs(res))}</b></span></button>`; };
-    return `<div class="section-title">Movimento de ${nomeMes(mes0).split(' ')[0]} até hoje</div>
+        <span class="mov-l"><i>Veio de ${antNome}</i><b class="num">${fmt(x.veio)}</b></span>
+        <span class="mov-l"><i>Entrou</i><b class="num pos">+ ${fmt(x.ent)}</b>${x.entObra > 0.004 ? `<em>${fmt(x.entObra)} da obra</em>` : ''}</span>
+        <span class="mov-l"><i>Saiu</i><b class="num neg">− ${fmt(x.sai)}</b>${x.saiObra > 0.004 ? `<em>${fmt(x.saiObra)} da obra</em>` : ''}</span>
+        <span class="mov-l mov-r"><i>Hoje</i><b class="num ${x.hoje < 0 ? 'neg' : ''}">${fmt(x.hoje)}</b></span></button>`; };
+    return `<div class="section-title">Movimento de ${mesNome} até hoje</div>
       <div class="mov">${col('sem', '👤 Sem caixa', '')}${col('obra', '🏗️ Caixa da obra', 'obra')}${col('com', 'Com caixa', '')}</div>
-      <div class="faint" style="font-size:11.5px;margin:6px 4px 0">Só o que já foi pago ou recebido. Transferências entre suas contas e acertos de saldo não contam. Toque numa coluna para ver só aquela visão.</div>`;
+      <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Igual ao extrato do banco: o que sobrou de ${antNome} + o que entrou − o que saiu = o saldo de hoje. Sem caixa = Itaú e Mercado Pago. Caixa da obra = Inter e Cartão Obra. O iFood fica de fora. O dinheiro passado do Itaú para o Inter conta como saída no Sem caixa e entrada no Caixa da obra. "da obra" mostra o dinheiro da obra que passou pelo Itaú (reembolsos, caixa, repasses). Para ver só os seus gastos por categoria, toque em 📊 Ver o mês por categoria.</div>`;
   }
 
   // caixa da obra mês a mês (modo Caixa da obra)
