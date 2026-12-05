@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.10.4';
+  const VERSION = '2.11.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -536,7 +536,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes'].includes(v)) S.view = v;
     render();
   }
 
@@ -548,7 +548,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {}; S.fxSal = {};
+      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {};
       if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -603,14 +603,15 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes };
     $('#app').innerHTML = (views[S.view] || viewPainel)() + rodapeVasco();
-    const navView = ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
+    if (S.view === 'mes') { const mm = S.rmMes || mesDe(hoje()); if (!(S.rmCache && S.rmCache[mm])) carregarResumoMes(mm); }
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
     if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
@@ -623,6 +624,89 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // RESUMO DO MÊS: o que já entrou/saiu x o que ainda vai, sempre por categoria, sem a obra
+  // =====================================================================
+  // de que lado o lançamento fica no resumo pessoal (null = fora do resumo)
+  function classeMes(l, m, ids, cm) {
+    if (l.tipo === 'transferencia') return { fora: 'transf' };
+    if (isAjuste(l)) return { fora: 'acerto' };
+    if (isObra(l, ids)) return { fora: 'obra' };
+    if (contaBenef(cm[l.conta_id])) return { fora: 'benef' };
+    if (isNeutro(l, m) && !(l.etiquetas || []).includes('fatura-paga')) return { fora: 'neutro' };
+    if (l.tipo === 'despesa' && (l.etiquetas || []).includes('holerite')) return { lado: 'ent', hol: true };
+    return { lado: l.tipo === 'receita' ? 'ent' : 'sai' };
+  }
+  function resumoMes(lista) {
+    const m = catMap(), ids = obraIds(), cm = contaMap();
+    const nova = () => ({ ent: 0, sai: 0, cat: { ent: {}, sai: {} } });
+    const R = { feito: nova(), falta: nova(), todo: nova(), fora: { obra: { ent: 0, sai: 0, n: 0 }, benef: { ent: 0, sai: 0, n: 0 }, transf: { n: 0 }, acerto: { n: 0 }, neutro: { n: 0 } } };
+    const salK = (() => { const c = S.cats.find(x => /^sal[aá]rio/i.test(x.nome)); return c ? c.id : '_sal'; })();
+    (lista || []).forEach(l => {
+      const c = classeMes(l, m, ids, cm), v = +l.valor;
+      if (c.fora) { const f = R.fora[c.fora]; f.n++; const sf = l.pago ? '' : 'P'; if (l.tipo === 'receita') f['ent' + sf] = (f['ent' + sf] || 0) + v; else if (l.tipo === 'despesa') f['sai' + sf] = (f['sai' + sf] || 0) + v; return; }
+      const k = c.hol ? salK : !m[l.categoria_id] ? '_' : c.lado === 'ent' ? l.categoria_id : topCat(m[l.categoria_id], m).id; // entradas pela categoria (Salário, Benefícios...), saídas pela categoria principal
+      [l.pago ? R.feito : R.falta, R.todo].forEach(B => {
+        const g = B.cat[c.lado][k] || (B.cat[c.lado][k] = { k, v: 0, bruto: 0, desc: 0, n: 0, itens: [] });
+        if (c.hol) { g.v -= v; g.desc += v; B.ent -= v; } else { g.v += v; g.bruto += v; B[c.lado] += v; }
+        g.n++; g.itens.push(l);
+      });
+    });
+    return R;
+  }
+  async function carregarResumoMes(mes) {
+    S.rmCache = S.rmCache || {};
+    if (S.rmCache['_' + mes]) return; S.rmCache['_' + mes] = true;
+    const { ini, fim } = mesRange(mes);
+    try { S.rmCache[mes] = await api.lanc.range(ini, fim); } catch (e) { S.rmCache[mes] = []; toast('Erro ao carregar: ' + e.message); }
+    delete S.rmCache['_' + mes];
+    if (S.view === 'mes') render();
+  }
+
+  function viewResumoMes() {
+    const mes0 = mesDe(hoje()), mes = S.rmMes || mes0, h = hoje();
+    const aba = S.rmAba || 'feito';
+    const top = topbar('Resumo do mês', 'O que entrou e saiu, por categoria', '', 'painel');
+    const nav = `<div class="monthnav card" style="padding:8px">
+        <button class="icon-btn" data-action="rm-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
+        <div class="m">${nomeMes(mes).replace(/^./, c => c.toUpperCase())}</div>
+        <button class="icon-btn" data-action="rm-mes" data-n="1" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    const lista = S.rmCache && S.rmCache[mes];
+    if (!lista) return top + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const R = resumoMes(lista), B = R[aba], m = catMap(), cm = contaMap();
+    const seg = `<div class="seg" style="margin-top:10px">${[['feito', '✅ Já aconteceu'], ['falta', '⏳ Vai acontecer'], ['todo', 'Mês todo']].map(([k, n]) => `<button class="${aba === k ? 'on neutro' : ''}" data-action="rm-aba" data-a="${k}">${n}</button>`).join('')}</div>`;
+    const res = B.ent - B.sai;
+    const explica = aba === 'feito' ? `Só o que já caiu ou já saiu das suas contas${mes === mes0 ? ` até hoje (${fmtCurto(h)})` : ''}. É o que o banco mostra.`
+      : aba === 'falta' ? 'O que ainda está lançado como a receber ou a pagar neste mês: ainda não aconteceu.'
+      : 'Tudo junto: o que já aconteceu mais o que ainda vai acontecer.';
+    const totais = `<div class="card rm-tot">
+        <div><span>${aba === 'falta' ? 'Vai entrar' : 'Entrou'}</span><b class="num pos">${fmt(B.ent)}</b></div>
+        <div><span>${aba === 'falta' ? 'Vai sair' : 'Saiu'}</span><b class="num neg">${fmt(B.sai)}</b></div>
+        <div><span>${aba === 'falta' ? 'Diferença' : 'Sobrou'}</span><b class="num ${res < 0 ? 'neg' : 'pos'}">${res < 0 ? '−' : '+'} ${fmt(Math.abs(res))}</b></div></div>
+      <div class="faint rm-nota">${explica}</div>
+      ${aba === 'feito' && (R.falta.ent || R.falta.sai) ? `<button class="rm-falta" data-action="rm-aba" data-a="falta">⏳ Ainda falta neste mês: <b class="num pos">+ ${fmt(R.falta.ent)}</b> a receber e <b class="num neg">− ${fmt(R.falta.sai)}</b> a pagar ›</button>` : ''}`;
+    const bloco = (lado, titulo) => {
+      const arr = Object.values(B.cat[lado]).sort((a, b) => b.v - a.v);
+      if (!arr.length) return `<div class="section-title">${titulo}</div><div class="card empty" style="padding:16px">Nada aqui.</div>`;
+      const mx = Math.max(1, ...arr.map(g => g.bruto || g.v)), tot = lado === 'ent' ? B.ent : B.sai;
+      return `<div class="section-title">${titulo} <span class="faint" style="font-size:12px;font-weight:500">${fmt(tot)}</span></div><div class="card rm-cats">${arr.map(g => {
+        const c = m[g.k], vis = catVisual(c ? g.k : null, m), nome = c ? c.nome : (g.k === '_sal' ? 'Salário' : 'A classificar'), key = lado + ':' + g.k, aberto = S.rmOpen && S.rmOpen.has(key);
+        const sub = g.desc ? `líquido · bruto ${fmt(g.bruto)} − descontos ${fmt(g.desc)}` : `${g.n} lançamento${g.n === 1 ? '' : 's'} · ${tot ? Math.round(g.v / tot * 100) : 0}%`;
+        const itens = aberto ? `<div class="list rm-itens">${[...g.itens].sort((a, b) => a.data.localeCompare(b.data)).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>` : '';
+        return `<button class="rm-cat" data-action="rm-abrir" data-k="${esc(key)}"><span class="sp-ci" style="background:${vis.cor}22">${vis.icone}</span>
+          <span class="sp-cm"><span class="sp-cn"><span>${esc(nome)}</span><b class="num ${lado === 'ent' ? 'pos' : ''}">${fmt(g.v)}</b></span>
+          <span class="sp-cb"><i style="width:${(Math.max(g.v, 0) / mx * 100).toFixed(1)}%;background:${lado === 'ent' ? 'var(--green)' : vis.cor}"></i></span>
+          <span class="sp-cs">${sub} ${aberto ? '▴' : '▾'}</span></span></button>${itens}`; }).join('')}</div>`;
+    };
+    const F = R.fora, foraL = [];
+    if (F.obra.n) foraL.push(`🏗️ Dinheiro da obra que passa pelas suas contas: já entrou ${fmt(F.obra.ent || 0)} e saiu ${fmt(F.obra.sai || 0)}${F.obra.entP || F.obra.saiP ? `; ainda ${F.obra.entP ? `vai entrar ${fmt(F.obra.entP)}` : ''}${F.obra.entP && F.obra.saiP ? ' e ' : ''}${F.obra.saiP ? `vai sair ${fmt(F.obra.saiP)} (gastos da obra no seu cartão)` : ''}` : ''}. São reembolsos e gastos da obra: veja em Mais → Separar custos.`);
+    if (F.benef.n) foraL.push(`🍔 iFood/benefício: entrou ${fmt((F.benef.ent || 0) + (F.benef.entP || 0))}, gastou ${fmt((F.benef.sai || 0) + (F.benef.saiP || 0))} (só comida, não é dinheiro)`);
+    if (F.transf.n) foraL.push(`🔁 ${F.transf.n} transferência${F.transf.n > 1 ? 's' : ''} entre as suas contas (o dinheiro só mudou de lugar)`);
+    if (F.acerto.n) foraL.push(`⚖️ ${F.acerto.n} acerto${F.acerto.n > 1 ? 's' : ''} de saldo${(F.acerto.sai || 0) + (F.acerto.saiP || 0) ? ` (${fmt((F.acerto.sai || 0) + (F.acerto.saiP || 0))})` : ''}`);
+    const fora = foraL.length ? `<div class="section-title">Fora deste resumo (mês todo)</div><div class="card rm-fora">${foraL.map(x => `<div>${x}</div>`).join('')}</div>` : '';
+    return `${top}${nav}${seg}${totais}${bloco('ent', '💰 Entradas por categoria')}${bloco('sai', '💸 Saídas por categoria')}${fora}`;
   }
 
   // =====================================================================
@@ -1139,6 +1223,7 @@
       gastos = Object.entries(porCat).map(([id, v]) => ({ c: m[id] || { id: null, nome: 'A classificar', icone: '❓', cor: '#94a3b8' }, v })).sort((a, b) => b.v - a.v);
     }
     const ultimos = S.atual.filter(doModo).slice(0, 5);
+    if (modo === 'pessoal') { const RM = resumoMes(S.atual); entr = RM.feito.ent; said = RM.feito.sai; entrPrev = RM.falta.ent; saidPrev = RM.falta.sai; }
     if (modo === 'obra') delta = 0; // caixa da obra não tem previsão: só o que já aconteceu
     return { modo, saldoContas, saldoBenefTot, sObra, saldoTotal, entr, said, entrPrev, saidPrev, previsao: saldoTotal + delta, atrasadas, proximas, vence2, negativas, classificar, gastos, ultimos };
   }
@@ -1511,9 +1596,10 @@
         <div class="label">${heroLabel}</div>
         <div class="big num">${fmt(P.saldoTotal)}</div>
         <div class="row">
-          <div class="pill"><div class="k"><span style="color:#5ef0a0">${ICON.up}</span>Entradas</div><div class="v num">${fmt(P.entr)}</div>${P.entrPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.entrPrev)} previsto</div>` : ''}</div>
-          <div class="pill"><div class="k"><span style="color:#ff9aa5">${ICON.down}</span>Saídas</div><div class="v num">${fmt(P.said)}</div>${P.saidPrev ? `<div class="k" style="margin-top:2px">+ ${fmt(P.saidPrev)} a pagar</div>` : ''}</div>
+          <div class="pill ${P.modo !== 'obra' ? 'click' : ''}" ${P.modo !== 'obra' ? 'role="button" data-go="mes"' : ''}><div class="k"><span style="color:#5ef0a0">${ICON.up}</span>Entrou até hoje</div><div class="v num">${fmt(P.entr)}</div>${P.entrPrev ? `<div class="k" style="margin-top:2px">⏳ falta receber ${fmt(P.entrPrev)}</div>` : ''}</div>
+          <div class="pill ${P.modo !== 'obra' ? 'click' : ''}" ${P.modo !== 'obra' ? 'role="button" data-go="mes"' : ''}><div class="k"><span style="color:#ff9aa5">${ICON.down}</span>Saiu até hoje</div><div class="v num">${fmt(P.said)}</div>${P.saidPrev ? `<div class="k" style="margin-top:2px">⏳ falta pagar ${fmt(P.saidPrev)}</div>` : ''}</div>
         </div>
+        ${P.modo !== 'obra' ? `<div class="forecast click" role="button" data-go="mes" style="margin-top:8px"><span>📊 Ver o mês por categoria · <u>já aconteceu x vai acontecer</u></span><b>›</b></div>` : ''}
         ${P.modo === 'obra' ? '' : `<div class="forecast click" role="button" data-go="previsao"><span>Previsão para ${fmtCurto(mesRange(mesDe(hoje())).fim)} · <u>ver meses</u></span><b class="num">${fmt(P.previsao)}</b></div>`}
         ${heroNota}
         ${notaBenef}
@@ -1633,9 +1719,15 @@
     else lista = filtrarLanc(S.lancMes || []);
     const PER = periodoLanc(), mostraMedia = !S.busca && S.filtro !== 'pendentes' && PER.dias > 1;
     const h0 = hoje(); if (PER.ini <= h0 && PER.fim > h0) PER.dias = Math.round((parseYmd(h0) - parseYmd(PER.ini)) / 864e5) + 1;
-    let ent = 0, sai = 0;
+    let ent = 0, sai = 0, entP = 0, saiP = 0;
     const idsO = obraIds();
-    lista.forEach(l => { if (!contaNoFluxo(l, m, idsO)) return; if (l.tipo === 'receita') ent += +l.valor; else sai += +l.valor; });
+    const pes = S.caixa === 'pessoal';
+    lista.forEach(l => {
+      let lado;
+      if (pes) { const c = classeMes(l, m, idsO, cm); if (c.fora) return; lado = c.lado; } else { if (!contaNoFluxo(l, m, idsO)) return; lado = l.tipo === 'receita' ? 'ent' : 'sai'; }
+      const val = (pes && l.tipo === 'despesa' && lado === 'ent') ? -l.valor : +l.valor;
+      if (lado === 'ent') { ent += val; if (!l.pago) entP += val; } else { sai += val; if (!l.pago) saiP += val; }
+    });
     const res = ent - sai;
     const grupos = [];
     const asc = S.filtro === 'pendentes';
@@ -1667,14 +1759,14 @@
         <div class="muted" style="font-size:13px">${nItens} lançamento${nItens !== 1 ? 's' : ''}${falta > 0.004 ? ` · ${fmt(feito)} ${rec ? 'recebido' : 'pago'} + ${fmt(falta)} ${rec ? 'a receber' : 'a pagar'}` : ''}${!rec && mostraMedia && sai ? ` · ${fmt(sai / PER.dias)}/dia` : ''}</div>
       </div>`;
     }
-    const notaPrev = (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
+    const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
       ${focoTipo ? focoCard : `<div class="summary">
-        <div class="s"><div class="k">Entradas</div><div class="v num pos">${fmt(ent)}</div></div>
-        <div class="s"><div class="k">Saídas</div><div class="v num neg">${fmt(sai)}</div>${mostraMedia && sai ? `<div class="k">${fmt(sai / PER.dias)}/dia</div>` : ''}</div>
-        <div class="s"><div class="k">Resultado</div><div class="v num ${res < 0 ? 'neg' : ''}">${fmt(res)}</div></div>
-      </div>${notaPrev}`}
+        <div class="s"><div class="k">Entrou</div><div class="v num pos">${fmt(ent - entP)}</div>${entP > 0.004 ? `<div class="k">⏳ + ${fmt(entP)} a receber</div>` : ''}</div>
+        <div class="s"><div class="k">Saiu</div><div class="v num neg">${fmt(sai - saiP)}</div>${saiP > 0.004 ? `<div class="k">⏳ + ${fmt(saiP)} a pagar</div>` : mostraMedia && sai ? `<div class="k">${fmt(sai / PER.dias)}/dia</div>` : ''}</div>
+        <div class="s"><div class="k">Sobrou</div><div class="v num ${ent - entP - (sai - saiP) < 0 ? 'neg' : ''}">${fmt(ent - entP - (sai - saiP))}</div></div>
+      </div>${S.filtro !== 'pendentes' && !S.busca && (S.per || 'mes') === 'mes' ? `<button class="rm-falta" data-action="rm-ir" style="margin-top:8px">📊 Ver este mês por categoria (já aconteceu x vai acontecer) ›</button>` : ''}${pes && !S.busca ? '<div class="faint" style="font-size:11.5px;margin:6px 4px 0">No 👤 Sem caixa, as somas deixam de fora o dinheiro da obra, o iFood e as transferências entre suas contas.</div>' : ''}`}
       ${grupos.length ? grupos.map(g => {
         const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
         return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
@@ -3453,6 +3545,10 @@
         render(); break;
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
+      case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
+      case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
+      case 'rm-aba': S.rmAba = a.dataset.a; S.rmOpen = null; render(); break;
+      case 'rm-abrir': { S.rmOpen = S.rmOpen || new Set(); const k = a.dataset.k; S.rmOpen.has(k) ? S.rmOpen.delete(k) : S.rmOpen.add(k); render(); break; }
       case 'sp-mes': S.spMes = addMeses(S.spMes || mesDe(hoje()), +a.dataset.n); S.spCat = null; render(); break;
       case 'sp-ir': if (a.dataset.m !== (S.spMes || mesDe(hoje()))) { S.spMes = a.dataset.m; S.spCat = null; render(); } break;
       case 'sp-cat': S.spCat = S.spCat === a.dataset.k ? null : a.dataset.k; render(); if (S.spCat) setTimeout(() => { const t = [...document.querySelectorAll('.section-title')].pop(); t && t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30); break;
