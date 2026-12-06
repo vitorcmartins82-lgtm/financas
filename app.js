@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.13.0';
+  const VERSION = '2.14.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1703,11 +1703,70 @@
         </button>`; }).join('')}</div>`;
   }
 
+  // ---------- Painel limpo (inspirado no Pierre): poucos cards, um número grande em cada ----------
+  const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#ffe600', '#2d3277'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff']];
+  function logoConta(c, sz = 36) {
+    const L = LOGOS.find(x => x[0].test(c.nome || '')) || [null, (c.nome || '?').slice(0, 2).toLowerCase(), c.cor || '#555', '#fff'];
+    return `<span class="lg" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${esc(L[1])}</span>`;
+  }
+  function painelLimpo(P, saud) {
+    const h = hoje(), nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
+    const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
+    const totC = contas.reduce((t, c) => t + Math.max(S.saldos[c.id] || 0, 0), 0) || 1;
+    const titulo = P.modo === 'obra' ? 'Caixa da obra' : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : 'Em conta, com a obra';
+    const barra = `<div class="pl-barra">${contas.filter(c => (S.saldos[c.id] || 0) > 0.004).map(c => { const L = LOGOS.find(x => x[0].test(c.nome)); return `<i style="flex:${((S.saldos[c.id] || 0) / totC).toFixed(4)};background:${L ? L[2] : c.cor || '#888'}"></i>`; }).join('')}</div>`;
+    const lista = contas.map(c => { const v = S.saldos[c.id] || 0; return `<button class="pl-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c)}<span class="pl-cn">${esc(c.nome)}<small>${totC > 1 ? Math.round(Math.max(v, 0) / totC * 100) : 0}%</small></span><b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b></button>`; }).join('');
+    // devolução à obra: só aviso, nunca desconta
+    const dv = !api.demo ? dividaObra() : 0;
+    const aviso = P.modo === 'pessoal' && dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes">⚠️ Devolver ao caixa da obra <b class="num">${fmt(dv)}</b></button>` : '';
+    const atras = P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '';
+    // fluxo do mês
+    const mx = Math.max(P.entr, P.said, 1);
+    const fluxo = P.modo === 'obra' ? '' : `<button class="pl-card" data-go="mes">
+        <span class="pl-k">Fluxo de ${nomeMes(mesDe(h)).split(' ')[0]}</span>
+        <b class="num pl-v">${fmt(P.entr)}</b><b class="num pl-neg">− ${fmt(P.said)}</b>
+        <span class="pl-fx"><i style="width:${(P.entr / mx * 100).toFixed(1)}%;background:var(--green)"></i><i style="width:${(P.said / mx * 100).toFixed(1)}%;background:var(--cruz)"></i></span>
+        ${P.entrPrev || P.saidPrev ? `<small>⏳ falta + ${fmt(P.entrPrev)} / − ${fmt(P.saidPrev)}</small>` : '<small>só o que já aconteceu</small>'}</button>`;
+    // próxima fatura
+    let fat = '';
+    try {
+      const cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)).map(c => ({ c, R: resumoCartao(c) })).filter(x => x.R.atual && x.R.atual.tot > 0.004).sort((a, b) => a.R.atual.data.localeCompare(b.R.atual.data));
+      if (cs.length) { const { c, R } = cs[0], f = R.atual, pct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : null;
+        fat = `<button class="pl-card pl-fat" data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}">
+          <span class="pl-fat-top" style="background:${c.cor || '#222'}"><span>${esc(c.nome)}</span><em>${f.fechada ? 'Fechada' : 'Aberta'}</em></span>
+          <span class="pl-k">Fatura · vence ${fmtCurto(f.data)}</span><b class="num pl-v">${fmt(f.tot)}</b>
+          ${pct != null ? `<span class="pl-fx"><i style="width:${pct.toFixed(1)}%;background:${pct >= 80 ? 'var(--cruz)' : 'var(--green)'}"></i></span><small>limite usado ${Math.round(pct)}%</small>` : ''}
+          ${cs.length > 1 ? `<small>+ ${cs.length - 1} cartão${cs.length > 2 ? 'ões' : ''} · ver todos na aba Cartões</small>` : ''}</button>`; }
+    } catch (e) {}
+    const aParte = [];
+    if (P.modo !== 'obra' && P.saldoBenefTot > 0.004) aParte.push(`<span>🍔 iFood <b class="num">${fmt(P.saldoBenefTot)}</b></span>`);
+    if (P.modo !== 'obra' && typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) aParte.push(`<button data-go="fgts">🏦 FGTS <b class="num">${fmt(fgtsTotal())}</b></button>`);
+    const m = catMap(), cm = contaMap();
+    const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita';
+      return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${v.cor}22">${v.icone}${co ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
+        <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
+        <b class="num ${rec ? 'pos' : 'neg'}">${rec ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}</b></div>`; }).join('');
+    return `<div class="pl-top"><h1>${saud}${nome ? ', ' + esc(nome) : ''}</h1><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
+      <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>
+      <section class="pl-saldo">
+        <span class="pl-k">${titulo}</span>
+        <b class="num pl-big">${fmt(P.saldoTotal)}</b>
+        ${barra}
+        <div class="pl-contas">${lista}</div>
+      </section>
+      ${aviso}${atras}
+      <div class="pl-duo">${fluxo}${fat}</div>
+      ${aParte.length ? `<div class="pl-parte"><span class="pl-k">À parte (não é dinheiro disponível)</span>${aParte.join('')}</div>` : ''}
+      ${P.modo !== 'obra' ? `<button class="pl-link" data-go="previsao">📅 Previsão para ${fmtCurto(mesRange(mesDe(h)).fim)} <b class="num">${fmt(P.previsao)}</b> ›</button>` : ''}
+      ${ult ? `<div class="pl-sec">Últimos lançamentos <button data-go="lancamentos">ver todos</button></div><div class="pl-ult">${ult}</div>` : ''}`;
+  }
+
   function viewPainel() {
     const P = calcPainel();
     const hr = new Date().getHours();
     const saud = hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
     const mes = nomeMes(mesDe(hoje()));
+    if (store.get('fin_visual', 'completo') === 'limpo') return painelLimpo(P, saud);
     const alerts = [];
     if (P.atrasadas.length) alerts.push(`<button class="alert red" data-action="ver-pendentes"><span class="ico">⏰</span><span class="t"><b>${P.atrasadas.length} ${P.atrasadas.length > 1 ? 'contas atrasadas' : 'conta atrasada'}</b> · ${fmt(P.atrasadas.reduce((s, l) => s + (l.tipo === 'receita' ? 0 : +l.valor), 0))}</span>${ICON.next}</button>`);
     P.negativas.forEach(c => alerts.push(`<button class="alert red" data-action="ver-conta" data-id="${c.id}"><span class="ico">🚨</span><span class="t"><b>${esc(c.nome)}</b> está negativa em ${fmt(Math.abs(S.saldos[c.id]))}</span>${ICON.next}</button>`));
@@ -2161,6 +2220,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
+        ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'completo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
         ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
         ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
@@ -3705,6 +3765,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
+      case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'completo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;

@@ -702,3 +702,44 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 
 .fg-l { display: grid; grid-template-columns: 1fr 110px 38px; gap: 6px; margin-bottom: 8px; align-items: center; }
 .fg-l .icon-btn { width: 38px; height: 38px; }
+
+/* ---------- Painel limpo ---------- */
+.pl-top { display: flex; justify-content: space-between; align-items: center; margin: 14px 2px 12px; }
+.pl-top h1 { font-size: 30px; letter-spacing: -.02em; margin: 0; }
+.pl-modos { display: flex; gap: 8px; margin-bottom: 14px; }
+.pl-modos button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 99px; padding: 8px 18px; font: inherit; font-size: 15px; cursor: pointer; }
+.pl-modos button.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.pl-saldo, .pl-card, .pl-parte { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 18px; }
+.pl-k { display: block; font-size: 14px; color: var(--muted); }
+.pl-big { display: block; font-size: 40px; letter-spacing: -.02em; margin: 2px 0 12px; }
+.pl-barra { display: flex; gap: 4px; height: 10px; margin-bottom: 8px; }
+.pl-barra i { border-radius: 99px; min-width: 6px; }
+.pl-conta { width: 100%; display: flex; align-items: center; gap: 12px; background: none; border: 0; color: var(--text); font: inherit; padding: 9px 0; cursor: pointer; text-align: left; }
+.pl-cn { flex: 1; display: flex; flex-direction: column; font-size: 15.5px; font-weight: 600; }
+.pl-cn small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.pl-conta b { font-size: 15.5px; }
+.lg { display: inline-grid; place-items: center; border-radius: 50%; font-weight: 800; letter-spacing: -.03em; flex: none; }
+.pl-aviso { width: 100%; display: flex; justify-content: space-between; margin-top: 10px; background: rgba(227,25,44,.14); border: 1px solid rgba(227,25,44,.4); color: var(--text); border-radius: 16px; padding: 12px 14px; font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.pl-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.pl-card { color: var(--text); font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 16px; }
+.pl-card .pl-v { font-size: 20px; letter-spacing: -.01em; }
+.pl-card .pl-neg { font-size: 15px; color: #ff6b6b; }
+.pl-card small { font-size: 11.5px; color: var(--muted); }
+.pl-fx { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 4px; }
+.pl-fx i { display: block; height: 7px; border-radius: 99px; min-width: 4px; }
+.pl-fat-top { display: flex; justify-content: space-between; align-items: center; border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; font-weight: 700; font-size: 13px; color: #fff; }
+.pl-fat-top em { font-style: normal; font-size: 11px; background: rgba(0,0,0,.35); padding: 2px 8px; border-radius: 99px; }
+.pl-parte { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 14px 18px; }
+.pl-parte .pl-k { width: 100%; font-size: 12px; }
+.pl-parte span, .pl-parte button { font: inherit; font-size: 14px; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; }
+.pl-link { width: 100%; display: flex; justify-content: space-between; margin-top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.pl-sec { display: flex; justify-content: space-between; align-items: center; margin: 22px 2px 6px; font-size: 18px; font-weight: 700; }
+.pl-sec button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.pl-l { display: flex; align-items: center; gap: 12px; padding: 10px 2px; cursor: pointer; }
+.pl-li { position: relative; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; flex: none; }
+.pl-lb { position: absolute; right: -3px; bottom: -3px; }
+.pl-lm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pl-lm b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-lm small { font-size: 12.5px; color: var(--muted); }
+.pl-l > b { font-size: 15px; white-space: nowrap; }
+@media (max-width: 360px) { .pl-duo { grid-template-columns: 1fr; } .pl-big { font-size: 34px; } }
