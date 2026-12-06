@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.19.0';
+  const VERSION = '2.20.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -436,6 +436,7 @@
     try { S.logos = (await api.meta.get('logos')) || {}; } catch (e) { S.logos = S.logos || {}; }
     try { S.consCfg = (await api.meta.get('consorcio')) || null; } catch (e) { S.consCfg = S.consCfg || null; }
     try { S.fgts = (await api.meta.get('fgts')) || null; } catch (e) { S.fgts = S.fgts || null; }
+    try { S.orc = (await api.meta.get('orcamento')) || null; } catch (e) { S.orc = S.orc || null; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
     carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
@@ -540,7 +541,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento'].includes(v)) S.view = v;
     render();
   }
 
@@ -607,10 +608,10 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -630,6 +631,96 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // ORÇAMENTO: limite por categoria no mês (só o pessoal); meta "orcamento" = { lim: { catId: valor } }
+  // =====================================================================
+  const orcLim = () => (S.orc && S.orc.lim) || {};
+  function orcStatus() {
+    const L = orcLim(), m = catMap(); if (!Object.keys(L).length) return [];
+    let cs = []; try { cs = catsDoMes({ modo: 'pessoal' }); } catch (e) {}
+    const by = Object.fromEntries(cs.filter(x => x.id).map(x => [x.id, x]));
+    return Object.entries(L).filter(([id, v]) => +v > 0 && m[id]).map(([id, lim]) => {
+      const c = m[id], x = by[id] || { v: 0, falta: 0 };
+      return { id, nome: c.nome, icone: c.icone || '🏷️', cor: c.cor || '#64748b', lim: +lim, gasto: x.v, falta: x.falta, pct: x.v / lim, pctTot: (x.v + x.falta) / lim };
+    }).sort((a, b) => b.pct - a.pct);
+  }
+  function avisoOrcamento() {
+    const o = orcStatus().filter(x => x.pct >= 0.8); if (!o.length) return '';
+    const t = o[0], est = t.pct >= 1;
+    return `<button class="pl-aviso ${est ? '' : 'amber'}" data-go="orcamento">${est ? '🚨' : '⚠️'} ${esc(t.nome)} ${est ? 'passou do orçamento' : `já usou ${Math.round(t.pct * 100)}% do orçamento`}${o.length > 1 ? ` · +${o.length - 1}` : ''} ›</button>`;
+  }
+  // média dos últimos 3 meses fechados, por categoria principal (mesma conta do Resumo do mês)
+  async function mediaCategorias() {
+    if (S.orcMedia) return S.orcMedia;
+    const m0 = mesDe(hoje()), meses = [1, 2, 3].map(i => addMeses(m0, -i)), soma = {};
+    for (const mm of meses) { const { ini, fim } = mesRange(mm); let l = []; try { l = await api.lanc.range(ini, fim); } catch (e) {} const R = resumoMes(l); Object.entries(R.todo.cat.sai).forEach(([k, x]) => { soma[k] = (soma[k] || 0) + (x.v || 0); }); }
+    S.orcMedia = Object.fromEntries(Object.entries(soma).map(([k, v]) => [k, v / 3]));
+    return S.orcMedia;
+  }
+  const arred = v => Math.max(10, Math.ceil(v / 10) * 10);
+  async function salvarOrc(lim, msg) {
+    const antes = { ...orcLim() }, novo = { lim, atualizado: hoje() };
+    try { await api.meta.set('orcamento', novo); S.orc = novo; render(); toast(msg, 'Desfazer', async () => { const v = { lim: antes, atualizado: hoje() }; await api.meta.set('orcamento', v); S.orc = v; render(); toast('Desfeito'); }); } catch (e) { toast('Erro: ' + e.message); }
+  }
+  function viewOrcamento() {
+    const o = orcStatus(), m = catMap(), L = orcLim(), mesN = nomeMes(mesDe(hoje())).split(' ')[0];
+    if (!S.orcMedia && !S.orcMediaLoad) { S.orcMediaLoad = true; mediaCategorias().then(() => { if (S.view === 'orcamento') render(); }); }
+    const md = S.orcMedia || {};
+    const top = topbar('Orçamento', `Quanto quer gastar em cada categoria em ${mesN}`, '', 'mais');
+    let semLim = []; try { semLim = catsDoMes({ modo: 'pessoal' }).filter(x => x.id && !(+L[x.id] > 0) && !/classificar/i.test(x.nome)); } catch (e) {}
+    const outras = S.cats.filter(c => !c.pai_id && c.ativa !== false && c.tipo === 'despesa' && !(+L[c.id] > 0) && !semLim.some(x => x.id === c.id) && !/obra/i.test(c.nome));
+    const linha = x => { const sobra = x.lim - x.gasto, cls = x.pct >= 1 ? 'bad' : x.pct >= 0.8 ? 'warn' : 'ok';
+      return `<button class="or-l" data-action="orc-editar" data-id="${x.id}"><span class="pr-ic" style="background:${x.cor}22">${x.icone}</span>
+        <span class="or-m"><span class="or-t"><b>${esc(x.nome)}</b><em class="num">${fmt(x.gasto)} <small>de ${fmt(x.lim)}</small></em></span>
+        <span class="or-bar"><i class="${cls}" style="width:${Math.min(100, x.pct * 100)}%"></i><i class="fut" style="width:${Math.max(0, Math.min(100, x.pctTot * 100) - Math.min(100, x.pct * 100))}%"></i></span>
+        <small class="${cls}">${sobra >= 0 ? `Ainda pode gastar ${fmt(sobra)}` : `Passou ${fmt(-sobra)}`}${x.falta > 0.004 ? ` · ${fmt(x.falta)} ainda vai sair` : ''}</small></span></button>`; };
+    const vazio = (c, v) => `<button class="or-l vaz" data-action="orc-editar" data-id="${c.id}"><span class="pr-ic" style="background:${(c.cor || '#64748b')}22">${c.icone || '🏷️'}</span><span class="or-m"><span class="or-t"><b>${esc(c.nome)}</b>${v ? `<em class="num">${fmt(v)}</em>` : ''}</span><small>${md[c.id] ? `Média ${fmt(md[c.id])}/mês · ` : ''}toque para pôr um limite</small></span></button>`;
+    if (!o.length) return `${top}
+      <div class="card or-intro"><div class="e">🎯</div><b>Escolha quanto quer gastar por mês em cada categoria.</b><br><span class="muted">O app mostra uma barrinha enchendo e avisa no Painel quando chegar perto do limite (80%) ou passar.</span>
+        <button class="btn" data-action="orc-sugerir" style="margin-top:14px">✨ Sugerir pela média dos últimos 3 meses</button>
+        <span class="faint" style="display:block;margin-top:8px;font-size:12px">Ou toque numa categoria aqui embaixo para pôr o limite na mão.</span></div>
+      ${semLim.length ? `<div class="section-title">Onde você já gastou em ${mesN}</div><div class="card or-lista">${semLim.map(c => vazio(c, c.v + c.falta)).join('')}</div>` : ''}
+      ${outras.length ? `<div class="section-title">Outras categorias</div><div class="card or-lista">${outras.map(c => vazio(c, 0)).join('')}</div>` : ''}`;
+    const tl = o.reduce((t, x) => t + x.lim, 0), tg = o.reduce((t, x) => t + x.gasto, 0), tf = o.reduce((t, x) => t + x.falta, 0), pc = tg / tl;
+    return `${top}
+      <section class="hero or-hero">
+        <div class="label">🎯 Gastou do orçamento de ${mesN}</div>
+        <div class="big num">${Math.round(pc * 100)}%</div>
+        <span class="or-bar big"><i class="${pc >= 1 ? 'bad' : pc >= 0.8 ? 'warn' : 'ok'}" style="width:${Math.min(100, pc * 100)}%"></i><i class="fut" style="width:${Math.max(0, Math.min(100, (tg + tf) / tl * 100) - Math.min(100, pc * 100))}%"></i></span>
+        <div class="forecast" style="display:block"><span>${fmt(tg)} de ${fmt(tl)}${tf > 0.004 ? ` · mais ${fmt(tf)} a pagar` : ''}</span></div>
+      </section>
+      <div class="section-title">Com limite</div>
+      <div class="card or-lista">${o.map(linha).join('')}</div>
+      <div class="faint or-leg"><span><i class="ok"></i>já gastou</span><span><i class="fut"></i>ainda vai sair (a pagar)</span></div>
+      ${semLim.length ? `<div class="section-title">Sem limite, mas com gasto em ${mesN}</div><div class="card or-lista">${semLim.map(c => vazio(c, c.v + c.falta)).join('')}</div>` : ''}
+      <button class="chip" data-action="orc-sugerir" style="margin:14px auto 0;display:block">✨ Sugerir limite pela média de 3 meses</button>
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Conta só o pessoal (sem obra, sem iFood e sem transferências), igual ao Resumo do mês. Vale para o mês corrente e recomeça todo dia 1º. Para mudar ou tirar um limite, toque na categoria.</div>`;
+  }
+  async function orcSugerir() {
+    toast('Calculando a média…'); const md = await mediaCategorias(), m = catMap(), L = { ...orcLim() };
+    let n = 0; Object.entries(md).forEach(([id, v]) => { const c = m[id]; if (!c || c.pai_id || v < 20 || +L[id] > 0 || /obra|classificar/i.test(c.nome) || c.tipo !== 'despesa') return; L[id] = arred(v); n++; });
+    if (!n) { toast('Não achei categorias novas para sugerir'); return; }
+    await salvarOrc(L, `Pus limite em ${n} categoria${n > 1 ? 's' : ''} pela média`);
+  }
+  function orcEditar(id) {
+    const c = catMap()[id]; if (!c) return; const L = orcLim(), md = (S.orcMedia || {})[id];
+    openSheet(`<h2><span>${c.icone || '🏷️'} ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você quer gastar, no máximo, por mês nesta categoria?</div>
+      <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L[id] > 0 ? moneyInput(L[id]) : ''}" style="font-size:22px">
+      ${md ? `<button class="chip" data-act="media" style="margin:10px 0 0">Usar a média: ${fmt(arred(md))}</button>` : ''}
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
+      ${+L[id] > 0 ? `<button class="btn ghost" data-act="tirar" style="margin-top:8px">Tirar o limite</button>` : ''}`, body => {
+      setTimeout(() => { const i = $('#orc-v', body); if (i) i.focus(); }, 150);
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (a === 'media') { $('#orc-v', body).value = moneyInput(arred(md)); return; }
+        const novo = { ...orcLim() };
+        if (a === 'tirar') { delete novo[id]; closeSheet(); return salvarOrc(novo, `Limite de ${c.nome} tirado`); }
+        if (a === 'salvar') { const v = parseMoney($('#orc-v', body).value || ''); if (!(v > 0)) { toast('Digite um valor'); return; } novo[id] = Math.round(v * 100) / 100; closeSheet(); return salvarOrc(novo, `Limite de ${c.nome}: ${fmt(v)}`); }
+      };
+    });
   }
 
   // =====================================================================
@@ -1937,7 +2028,7 @@
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
     };
 
-    const atras = P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '';
+    const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoOrcamento());
     const mes = nomeMes(mesDe(h));
     const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
       <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
@@ -1951,7 +2042,9 @@
         fluxo: () => { if (P.modo === 'obra') return null; const mx = Math.max(P.entr, P.said, 1), sb = P.entr - P.said;
           return { s: sb < -0.004 ? 'Saiu mais do que entrou' : 'Entrou mais do que saiu 👍', tom: sb < -0.004 ? 'bad' : 'ok',
             vis: `<span class="pr-barras"><i class="e" style="width:${Math.max(6, P.entr / mx * 100)}%"></i><i class="s" style="width:${Math.max(6, P.said / mx * 100)}%"></i></span>` }; },
-        categorias: () => { const cs = cats().filter(x => x.v > 0.004).slice(0, 5); if (!cs.length) return { s: 'Sem gastos ainda' };
+        categorias: () => { const cs = cats().filter(x => x.v > 0.004).slice(0, 5); const o = P.modo === 'obra' ? [] : orcStatus();
+          if (o.length) { const t = o[0], pc = Math.round(t.pct * 100); return { s: t.pct >= 1 ? `${esc(t.nome)} passou do limite` : `${esc(t.nome)}: ${pc}% do limite`, tom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', bar: Math.min(1, t.pct), barTom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', vis: `<span class="pr-bols">${bol(t.cor, t.icone, t.nome)}</span>` }; }
+          if (!cs.length) return { s: 'Sem gastos ainda' };
           return { s: `${esc(cs[0].nome)} na frente`, vis: `<span class="pr-bols">${cs.map(c => bol(c.cor || '#94a3b8', c.icone || '🏷️', c.nome)).join('')}</span>` }; },
         apagar: () => { const it = agruparFaturas(S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids))); const at = it.filter(x => x.data < h).length;
           return it.length ? { s: `${it.length} conta${it.length > 1 ? 's' : ''} até o fim do mês${at ? ` · ${at} atrasada${at > 1 ? 's' : ''}` : ''}`, tom: at ? 'bad' : '' } : { s: 'Nada mais este mês 🎉', tom: 'ok' }; },
@@ -1994,7 +2087,7 @@
         if (S.pbAberto === k) {
           let full = ''; try { full = R[k](); } catch (e) { console.warn('bloco', k, e); }
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
-        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small></span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
+        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
       return `${topo}${atalhos()}${atras}${hero}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
@@ -2500,6 +2593,7 @@
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
         ${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} aqui em Mais` : ''}`, 'data-go="montar"')}
         ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
+        ${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}
         ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
         ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
@@ -4069,6 +4163,8 @@
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
+      case 'orc-editar': orcEditar(id); break;
+      case 'orc-sugerir': orcSugerir(); break;
       case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
       case 'rm-aba': S.rmAba = a.dataset.a; S.rmOpen = null; render(); break;
