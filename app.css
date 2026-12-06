@@ -946,3 +946,11 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 @media (max-width: 340px) { .pr-grid { grid-template-columns: 1fr; } }
 .pr-mais { width: 100%; margin-top: 10px; background: var(--card-2); border: 0; color: var(--text); border-radius: 99px; padding: 11px; font: inherit; font-size: 14px; cursor: pointer; }
 .pr-mais + .pb-montar { margin-top: 10px; padding: 11px; font-size: 13px; }
+/* atalhos do Painel (estilo app do banco) */
+.at-row { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 14px 0; padding: 2px 16px 4px 0; scroll-snap-type: x proximity; }
+.at-row::-webkit-scrollbar { display: none; }
+.at { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; gap: 7px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; scroll-snap-align: start; padding: 0; }
+.at-i { width: 60px; height: 60px; border-radius: 20px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); }
+.at:first-child .at-i { background: var(--cruz); border-color: var(--cruz); color: #fff; }
+.at:active .at-i { transform: scale(.94); }
+.at small { font-size: 12px; line-height: 1.2; text-align: center; color: var(--muted); }

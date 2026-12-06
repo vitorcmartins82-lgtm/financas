@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.17.0';
+  const VERSION = '2.18.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1782,6 +1782,21 @@
     return `<span class="lg" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${mp ? MP_SVG : esc(L[1])}</span>`;
   }
 
+  // atalhos no topo do Painel (estilo app do banco): ícone simples + nome, rola para o lado
+  const AT_SVG = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ATALHOS = [
+    ['Lançar', 'data-action="novo"', '<path d="M12 5v14M5 12h14"/>'],
+    ['Contas a pagar', 'data-action="ver-pendentes"', '<path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12"/>'],
+    ['Cartões', 'data-go="cartoes"', '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>'],
+    ['Extrato', 'data-go="lancamentos"', '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'],
+    ['Agenda', 'data-go="agenda"', '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+    ['O mês', 'data-go="mes"', '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'],
+    ['Previsão', 'data-go="previsao"', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
+    ['Contas', 'data-go="contas"', '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>'],
+    ['Álbum', 'data-go="album"', '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 17l8-11"/>']
+  ];
+  const atalhos = () => `<div class="at-row">${ATALHOS.map(([n, a, d]) => `<button class="at" ${a}><span class="at-i">${AT_SVG(d)}</span><small>${n}</small></button>`).join('')}</div>`;
+
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
@@ -1970,7 +1985,7 @@
       });
       const N = 4, extra = tiles.length - N, abertoX = S.pbMais || (S.pbAberto && tiles.slice(N).some(t => t.includes('class="pr-open"')));
       const vis = abertoX ? tiles : tiles.slice(0, N);
-      return `${topo}${atras}${hero}<div class="pr-grid">${vis.join('')}</div>
+      return `${topo}${atalhos()}${atras}${hero}<div class="pr-grid">${vis.join('')}</div>
         ${extra > 0 ? `<button class="pr-mais" data-action="pb-mais">${abertoX ? 'Menos números ▴' : `Mais ${extra} número${extra > 1 ? 's' : ''} ▾`}</button>` : ''}
         <button class="pb-montar" data-go="montar">🧩 Escolher os números do Painel</button>`;
     }
