@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.14.0';
+  const VERSION = '2.15.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -393,7 +393,7 @@
   // caixa da obra = saldo real das contas da obra (Inter + Cartão Obra) + devolução ainda a fazer (só a etiqueta emprestimo-obra).
   // Itens "Caixa da obra" em contas pessoais (gastos pagos com seu dinheiro e reembolsos) não entram aqui.
   const saldoObra = () => Math.round((saldoContasObra() + dividaObra()) * 100) / 100;
-  const caixaSeg = () => `<div class="seg caixa-seg">${[['pessoal', '👤 Sem caixa'], ['obra', '🏗️ Caixa obra'], ['tudo', 'Com caixa']].map(([k, n]) => `<button class="${S.caixa === k ? 'on ' + (k === 'obra' ? 'obra' : 'neutro') : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+  const caixaSeg = () => `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
     const h = hoje();
@@ -806,15 +806,16 @@
     const lista = S.rmCache && S.rmCache[mes];
     if (!lista) return top + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
     const R = resumoMes(lista), B = R[aba], m = catMap(), cm = contaMap();
-    const seg = `<div class="seg" style="margin-top:10px">${[['feito', '✅ Já aconteceu'], ['falta', '⏳ Vai acontecer'], ['todo', 'Mês todo']].map(([k, n]) => `<button class="${aba === k ? 'on neutro' : ''}" data-action="rm-aba" data-a="${k}">${n}</button>`).join('')}</div>`;
+    const seg = `<div class="pl-modos" style="margin-top:6px">${[['feito', 'Feito'], ['falta', 'Falta'], ['todo', 'Mês todo']].map(([k, n]) => `<button class="${aba === k ? 'on' : ''}" data-action="rm-aba" data-a="${k}">${n}</button>`).join('')}</div>`;
     const res = B.ent - B.sai;
     const explica = aba === 'feito' ? `Só o que já caiu ou já saiu das suas contas${mes === mes0 ? ` até hoje (${fmtCurto(h)})` : ''}. É o que o banco mostra.`
       : aba === 'falta' ? 'O que ainda está lançado como a receber ou a pagar neste mês: ainda não aconteceu.'
       : 'Tudo junto: o que já aconteceu mais o que ainda vai acontecer.';
-    const totais = `<div class="card rm-tot">
-        <div><span>${aba === 'falta' ? 'Vai entrar' : 'Entrou'}</span><b class="num pos">${fmt(B.ent)}</b></div>
-        <div><span>${aba === 'falta' ? 'Vai sair' : 'Saiu'}</span><b class="num neg">${fmt(B.sai)}</b></div>
-        <div><span>${aba === 'falta' ? 'Diferença' : 'Sobrou'}</span><b class="num ${res < 0 ? 'neg' : 'pos'}">${res < 0 ? '−' : '+'} ${fmt(Math.abs(res))}</b></div></div>
+    const totais = `<div class="pl-card rm-tot2">
+        <span class="pl-k">${aba === 'falta' ? 'Diferença do que falta' : aba === 'todo' ? 'Sobra no mês todo' : 'Sobrou até agora'}</span>
+        <b class="num pl-big" style="font-size:36px;margin:2px 0 8px">${res < 0 ? '−' : ''}${fmt(Math.abs(res))}</b>
+        <span class="lc-l"><i style="background:var(--green)"></i>${aba === 'falta' ? 'Vai entrar' : 'Entrou'} ${fmt(B.ent)}</span>
+        <span class="lc-l"><i style="background:var(--cruz)"></i>${aba === 'falta' ? 'Vai sair' : 'Saiu'} ${fmt(B.sai)}</span></div>
       <div class="faint rm-nota">${explica}</div>
       ${aba === 'feito' && (R.falta.ent || R.falta.sai) ? `<button class="rm-falta" data-action="rm-aba" data-a="falta">⏳ Ainda falta neste mês: <b class="num pos">+ ${fmt(R.falta.ent)}</b> a receber e <b class="num neg">− ${fmt(R.falta.sai)}</b> a pagar ›</button>` : ''}`;
     const bloco = (lado, titulo) => {
@@ -1766,7 +1767,7 @@
     const hr = new Date().getHours();
     const saud = hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
     const mes = nomeMes(mesDe(hoje()));
-    if (store.get('fin_visual', 'completo') === 'limpo') return painelLimpo(P, saud);
+    if (store.get('fin_visual', 'limpo') === 'limpo') return painelLimpo(P, saud);
     const alerts = [];
     if (P.atrasadas.length) alerts.push(`<button class="alert red" data-action="ver-pendentes"><span class="ico">⏰</span><span class="t"><b>${P.atrasadas.length} ${P.atrasadas.length > 1 ? 'contas atrasadas' : 'conta atrasada'}</b> · ${fmt(P.atrasadas.reduce((s, l) => s + (l.tipo === 'receita' ? 0 : +l.valor), 0))}</span>${ICON.next}</button>`);
     P.negativas.forEach(c => alerts.push(`<button class="alert red" data-action="ver-conta" data-id="${c.id}"><span class="ico">🚨</span><span class="t"><b>${esc(c.nome)}</b> está negativa em ${fmt(Math.abs(S.saldos[c.id]))}</span>${ICON.next}</button>`));
@@ -1978,11 +1979,12 @@
     const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      ${focoTipo ? focoCard : `<div class="summary">
-        <div class="s"><div class="k">Entrou</div><div class="v num pos">${fmt(ent - entP)}</div>${entP > 0.004 ? `<div class="k">⏳ + ${fmt(entP)} a receber</div>` : ''}</div>
-        <div class="s"><div class="k">Saiu</div><div class="v num neg">${fmt(sai - saiP)}</div>${saiP > 0.004 ? `<div class="k">⏳ + ${fmt(saiP)} a pagar</div>` : mostraMedia && sai ? `<div class="k">${fmt(sai / PER.dias)}/dia</div>` : ''}</div>
-        <div class="s"><div class="k">Sobrou</div><div class="v num ${ent - entP - (sai - saiP) < 0 ? 'neg' : ''}">${fmt(ent - entP - (sai - saiP))}</div></div>
-      </div>${S.filtro !== 'pendentes' && !S.busca && (S.per || 'mes') === 'mes' ? `<button class="rm-falta" data-action="rm-ir" style="margin-top:8px">📊 Ver este mês por categoria (já aconteceu x vai acontecer) ›</button>` : ''}${pes && !S.busca ? '<div class="faint" style="font-size:11.5px;margin:6px 4px 0">No 👤 Sem caixa, as somas deixam de fora o dinheiro da obra, o iFood e as transferências entre suas contas.</div>' : ''}`}
+      ${focoTipo ? focoCard : `<button class="pl-card lc-fluxo" data-action="rm-ir">
+        <span class="pl-k">${pes ? 'Seu fluxo' : 'Fluxo'} · ${esc(PER.label)}</span>
+        <b class="num pl-big" style="font-size:32px;margin:2px 0 6px">${ent - entP - (sai - saiP) < 0 ? '−' : ''}${fmt(Math.abs(ent - entP - (sai - saiP)))}</b>
+        <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>
+        <span class="lc-l"><i style="background:var(--cruz)"></i>Saiu ${fmt(sai - saiP)}${saiP > 0.004 ? ` <em>· falta ${fmt(saiP)}</em>` : ''}</span>
+        <small>${pes ? 'Só o que já aconteceu, sem obra, iFood e transferências. ' : 'Só o que já aconteceu. '}Toque para ver por categoria ›</small></button>`}
       ${grupos.length ? grupos.map(g => {
         const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
         return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
@@ -2220,7 +2222,7 @@
     return `${topbar('Mais')}
       <div class="list" style="margin-top:6px">
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
-        ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'completo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
+        ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
         ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
         ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
         ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
@@ -3765,7 +3767,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
-      case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'completo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
+      case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
