@@ -912,3 +912,37 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .mt-b { width: 30px; height: 30px; }
 .mt-sw { flex: none; display: flex; }
 .mt-sw .switch { display: block; }
+
+/* ---------- v2.17: Painel resumido (só os números; toque abre) + logo com foto ---------- */
+.lg-img { background: #fff center/cover no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+.ct-logo { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+.ct-logo-b { position: relative; flex: 0 0 auto; padding: 0 16px; height: 40px; display: inline-flex; align-items: center; cursor: pointer; }
+.pr-hero { padding: 0; margin-bottom: 12px; }
+.pr-hb { width: 100%; display: block; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 18px 18px 16px; cursor: pointer; }
+.pr-hero .pl-big { margin-bottom: 10px; }
+.pr-logos { display: flex; align-items: center; }
+.pr-logos .lg { margin-right: -7px; box-shadow: 0 0 0 2px #000; font-size: 9px !important; }
+.pr-logos em { font-style: normal; font-size: 13px; color: rgba(255,255,255,.65); margin-left: 16px; }
+.pr-hero .pl-contas { margin: 0 18px 10px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 4px; }
+.pr-hero .pl-conta { color: #fff; }
+.pr-hero .pl-cn small { color: rgba(255,255,255,.65); }
+.pr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pr-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 14px 13px; color: var(--text); font: inherit; cursor: pointer; }
+.pr-t:active { transform: scale(.98); }
+.pr-n { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-n .cruz-t { width: 12px; height: 12px; flex: none; }
+.pr-t b { font-size: clamp(17px, 5vw, 21px); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-t b.neg { color: #ff6b6b; }
+.pr-t small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-t.vas { background: #000; color: #fff; border-color: rgba(255,255,255,.12); border-left: 4px solid var(--cruz); }
+.pr-t.vas .pr-n, .pr-t.vas small { color: rgba(255,255,255,.65); }
+.pr-open { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.pr-fechar { display: flex; justify-content: space-between; align-items: center; background: none; border: 0; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; padding: 4px 4px 0; cursor: pointer; }
+.pr-fechar em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--muted); }
+.pr-open .pb-cab { justify-content: flex-end; min-height: 0; } .pr-open .pb-cab > .pl-k { display: none; }
+.pr-grid + .pb-montar { margin-top: 14px; padding: 11px; font-size: 13px; }
+.mt-jeito { display: flex; margin-bottom: 6px; }
+.mt-jeito button { flex: 1; font-size: 13.5px; }
+@media (max-width: 340px) { .pr-grid { grid-template-columns: 1fr; } }
+.pr-mais { width: 100%; margin-top: 10px; background: var(--card-2); border: 0; color: var(--text); border-radius: 99px; padding: 11px; font: inherit; font-size: 14px; cursor: pointer; }
+.pr-mais + .pb-montar { margin-top: 10px; padding: 11px; font-size: 13px; }

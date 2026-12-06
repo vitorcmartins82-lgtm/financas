@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.16.0';
+  const VERSION = '2.17.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -182,9 +182,9 @@
         remove: path => q(sb.storage.from('comprovantes').remove([path]))
       },
       figurinha: {
-        async upload(blob) {
-          const path = `${uid}/figurinhas/${uuid()}.jpg`;
-          await q(sb.storage.from('comprovantes').upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+        async upload(blob, pasta = 'figurinhas') {
+          const png = blob.type === 'image/png', path = `${uid}/${pasta}/${uuid()}.${png ? 'png' : 'jpg'}`;
+          await q(sb.storage.from('comprovantes').upload(path, blob, { contentType: png ? 'image/png' : 'image/jpeg', upsert: false }));
           return path;
         },
         urls: paths => q(sb.storage.from('comprovantes').createSignedUrls(paths, 3600)),
@@ -433,6 +433,7 @@
     try { S.avisosReg = (await api.meta.get('avisos')) || []; } catch (e) { S.avisosReg = S.avisosReg || []; }
     try { S.rateio = (await api.meta.get('rateio')) || null; } catch (e) { S.rateio = S.rateio || null; }
     try { S.figs = (await api.meta.get('figurinhas')) || []; } catch (e) { S.figs = S.figs || []; }
+    try { S.logos = (await api.meta.get('logos')) || {}; } catch (e) { S.logos = S.logos || {}; }
     try { S.consCfg = (await api.meta.get('consorcio')) || null; } catch (e) { S.consCfg = S.consCfg || null; }
     try { S.fgts = (await api.meta.get('fgts')) || null; } catch (e) { S.fgts = S.fgts || null; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
@@ -1103,7 +1104,7 @@
 
   async function carregarFigUrls() {
     S.figUrl = S.figUrl || {};
-    const need = (S.figs || []).map(f => f.p).filter(p => !S.figUrl[p] || S.figUrl[p].exp < Date.now());
+    const need = [...(S.figs || []).map(f => f.p), ...Object.values(S.logos || {})].filter(p => p && (!S.figUrl[p] || S.figUrl[p].exp < Date.now()));
     if (!need.length || S._figLoad) return;
     S._figLoad = true;
     try {
@@ -1167,6 +1168,18 @@
         <label class="fig-add">${S.figEnviando ? '<div class="spinner"></div><span>Colando…</span>' : '<b>+</b><span>Colar figurinha</span>'}<input id="fig-file" type="file" accept="image/*" multiple hidden></label>
       </div>
       <div class="faint" style="font-size:12px;margin:12px 4px 0;line-height:1.5">As figurinhas aparecem no card do Bob Dinamite e no rodapé de cada tela, uma por dia. As fotos ficam guardadas só na sua conta, numa área privada; não vão para o site público.${api.demo ? ' No modo demonstração elas somem ao recarregar.' : ''}</div>`;
+  }
+
+  // logo: recorta o quadrado do meio e reduz para 192 px
+  async function comprimirLogo(file) {
+    const url = URL.createObjectURL(file), img = new Image();
+    try {
+      await new Promise((ok, err) => { img.onload = ok; img.onerror = err; img.src = url; });
+      const w = img.naturalWidth, h = img.naturalHeight, l = Math.min(w, h), n = 192;
+      const c = document.createElement('canvas'); c.width = c.height = n;
+      c.getContext('2d').drawImage(img, (w - l) / 2, (h - l) / 2, l, l, 0, 0, n, n);
+      return await new Promise(r => c.toBlob(r, 'image/png'));
+    } finally { URL.revokeObjectURL(url); }
   }
 
   async function comprimirFoto(file, max = 900) {
@@ -1723,14 +1736,15 @@
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' }
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
-  const PAINEL_PADRAO = { ordem: BLOCOS.map(b => b.k), off: ['fgts'] };
+  const PAINEL_PADRAO = { ordem: BLOCOS.map(b => b.k), off: ['fgts'], jeito: 'resumo' };
   function cfgPainel() {
     const c = S.painelCfg || store.get('fin_painel', null) || PAINEL_PADRAO;
     const ordem = (c.ordem || []).filter(k => BLOCO[k]);
     BLOCOS.forEach(b => { if (!ordem.includes(b.k)) ordem.push(b.k); }); // bloco novo entra no fim
-    return { ordem, off: (c.off || []).filter(k => BLOCO[k]) };
+    return { ordem, off: (c.off || []).filter(k => BLOCO[k]), jeito: c.jeito || 'resumo' };
   }
   async function salvarPainel(c) {
+    c = { jeito: cfgPainel().jeito, ...c };
     S.painelCfg = c; store.set('fin_painel', c); render();
     try { await api.meta.set('painel', c); } catch (e) { /* fica salvo neste aparelho */ }
   }
@@ -1758,7 +1772,11 @@
   const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#00b1ea', '#fff'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff']];
   // Mercado Pago: aperto de mãos branco no azul claro, como no app do banco
   const MP_SVG = '<svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11.5l3.2-3.2 3.3.9 2.3-1.7a2 2 0 0 1 2.3 0l1.6 1.1 2.2-.7 5.1 3.6"/><path d="M5.2 8.3 3.6 13.6l3.3 3.1"/><path d="m18.8 9.7 1.6 4.4-4.1 3.5"/><path d="M8.6 12.3l3.3 2.8a1.2 1.2 0 0 0 1.7-1.7"/><path d="M10.1 15.8l1.7 1.5a1.2 1.2 0 0 0 1.7-1.7"/><path d="M7.1 14.4l1.6 1.4a1.2 1.2 0 0 0 1.7-1.7"/><path d="M12.2 17.9l.9.8a1.2 1.2 0 0 0 1.7-1.7l-1.3-1.2"/></svg>';
+  // logo de verdade: a foto que você escolhe em Editar conta → Logo (fica na sua área privada)
+  const logoFoto = c => { const p = c && S.logos && S.logos[c.id]; return p ? figUrl({ p }) : ''; };
   function logoConta(c, sz = 36) {
+    const u = logoFoto(c);
+    if (u) return `<span class="lg lg-img" style="width:${sz}px;height:${sz}px;background-image:url('${esc(u)}')"></span>`;
     const L = LOGOS.find(x => x[0].test(c.nome || '')) || [null, (c.nome || '?').slice(0, 2).toLowerCase(), c.cor || '#555', '#fff'];
     const mp = L[1] === 'mp';
     return `<span class="lg" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${mp ? MP_SVG : esc(L[1])}</span>`;
@@ -1904,6 +1922,59 @@
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
     };
 
+    const atras = P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '';
+    const mes = nomeMes(mesDe(h));
+    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
+      <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+
+    // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
+    if (cfgPainel().jeito !== 'completo') {
+      const ids = obraIds(), { fim } = mesRange(mesDe(h));
+      const T = {
+        fluxo: () => { if (P.modo === 'obra') return null; const sb = P.entr - P.said; return { v: `${sb < 0 ? '−' : ''}${fmt(Math.abs(sb))}`, neg: sb < 0, s: sb < 0 ? 'saiu mais que entrou' : 'sobrou no mês' }; },
+        categorias: () => { const t = cats().filter(x => x.v > 0.004)[0]; return t ? { v: fmt(t.v), s: `${t.icone || ''} ${t.nome} na frente` } : { v: '—', s: 'sem gastos ainda' }; },
+        apagar: () => { const it = agruparFaturas(S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids))); const tot = it.reduce((t, x) => t + +x.valor, 0), at = it.filter(x => x.data < h).length; return { v: fmt(tot), neg: at > 0, s: it.length ? `${it.length} conta${it.length > 1 ? 's' : ''}${at ? ` · ${at} atrasada${at > 1 ? 's' : ''}` : ''}` : 'nada mais este mês 🎉' }; },
+        cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)).map(c => resumoCartao(c)); } catch (e) { return null; } if (!cs.length) return null; const tot = cs.reduce((t, r) => t + (r.atual ? r.atual.tot : 0), 0); return { v: fmt(tot), s: `faturas de ${cs.length} cart${cs.length > 1 ? 'ões' : 'ão'}` }; },
+        assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m)); return { v: fmt(ss.reduce((t, f) => t + +f.valor, 0)), s: ss.length ? `${ss.length} por mês` : 'nenhuma cadastrada' }; },
+        obra: () => P.modo === 'obra' ? null : { v: fmt(saldoObra()), s: 'dinheiro da obra' },
+        ifood: () => P.modo === 'obra' ? null : { v: fmt(P.saldoBenefTot), s: 'só comida' },
+        agenda: () => { const d7 = addDays(h, 6), it = agruparFaturas(S.pend.filter(l => noCaixa(l, ids) && l.data >= h && l.data <= d7 && l.tipo !== 'receita')).sort((a, b) => a.data.localeCompare(b.data)); return { v: fmt(it.reduce((t, x) => t + +x.valor, 0)), s: it.length ? `próx.: ${it[0].data === h ? 'hoje' : fmtCurto(it[0].data)}` : 'nada em 7 dias' }; },
+        vasco: () => { const r = P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'; return { v: `${fmtK(P.entr)} x ${fmtK(P.said)}`, s: `${r} no mês`, cls: 'vas' }; },
+        previsao: () => P.modo === 'obra' ? null : { v: fmt(P.previsao), neg: P.previsao < 0, s: `em ${fmtCurto(fim)}` },
+        ultimos: () => { const l = P.ultimos[0]; return l ? { v: `${l.tipo === 'receita' ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}`, s: l.descricao || catLabel(l.categoria_id, m) } : null; },
+        fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { v: fmt(fgtsTotal()), s: 'guardado' }
+      };
+      const NOME = { fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar no mês', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês' };
+      // hero: só o total; os logos das contas em fila, a lista abre ao tocar
+      const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
+      const abertoS = S.pbAberto === 'saldo';
+      const titulo = P.modo === 'obra' ? 'Caixa da obra' : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : 'Em conta, com a obra';
+      let hero = '';
+      if (blocosOn().includes('saldo')) {
+        const dv = P.modo === 'pessoal' && !api.demo ? dividaObra() : 0;
+        hero = `<section class="pl-saldo vasco pr-hero ${P.modo === 'obra' ? 'obra' : ''}">
+          <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>
+            <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''} ▾`}</em></span></button>
+          ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') : ''}
+        </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
+      }
+      const tiles = [];
+      blocosOn().filter(k => k !== 'saldo').forEach(k => {
+        let t = null; try { t = T[k] && T[k](); } catch (e) { console.warn('resumo', k, e); }
+        if (!t) return;
+        const b = BLOCO[k];
+        if (S.pbAberto === k) {
+          let full = ''; try { full = R[k](); } catch (e) { console.warn('bloco', k, e); }
+          tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
+        } else tiles.push(`<button class="pr-t ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-n">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic + ' '}${NOME[k] || b.n}</span><b class="num ${t.neg ? 'neg' : ''}">${t.v}</b><small>${esc(t.s)}</small></button>`);
+      });
+      const N = 4, extra = tiles.length - N, abertoX = S.pbMais || (S.pbAberto && tiles.slice(N).some(t => t.includes('class="pr-open"')));
+      const vis = abertoX ? tiles : tiles.slice(0, N);
+      return `${topo}${atras}${hero}<div class="pr-grid">${vis.join('')}</div>
+        ${extra > 0 ? `<button class="pr-mais" data-action="pb-mais">${abertoX ? 'Menos números ▴' : `Mais ${extra} número${extra > 1 ? 's' : ''} ▾`}</button>` : ''}
+        <button class="pb-montar" data-go="montar">🧩 Escolher os números do Painel</button>`;
+    }
+
     // monta na ordem escolhida; Caixa da obra e iFood ficam lado a lado quando vêm em sequência
     const on = blocosOn(), html = [];
     for (let i = 0; i < on.length; i++) {
@@ -1914,10 +1985,7 @@
       }
       try { html.push(R[k]()); } catch (e) { console.warn('bloco', k, e); }
     }
-    const atras = P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '';
-    const mes = nomeMes(mesDe(h));
-    return `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
-      <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>
+    return `${topo}
       ${atras}
       <div class="pb-col">${html.filter(Boolean).join('')}</div>
       <button class="pb-montar" data-go="montar">🧩 Montar o Painel: escolher e ordenar os blocos</button>`;
@@ -1931,6 +1999,8 @@
         <div class="mt-acts">${lig ? `<button class="mt-b" data-action="mt-mover" data-k="${k}" data-n="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">▲</button><button class="mt-b" data-action="mt-mover" data-k="${k}" data-n="1" ${i === on.length - 1 ? 'disabled' : ''} aria-label="Descer">▼</button>` : ''}
           <button class="mt-sw" data-action="mt-lig" data-k="${k}" aria-label="${lig ? 'Tirar do Painel' : 'Pôr no Painel'}"><span class="switch ${lig ? 'on' : ''}"></span></button></div></div>`; };
     return `${topbar('Montar o Painel', 'Escolha o que aparece e em que ordem', '', 'painel')}
+      <div class="section-title" style="margin-top:8px">Jeito do Painel</div>
+      <div class="seg mt-jeito"><button class="${c.jeito !== 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="resumo">Resumido: só os números</button><button class="${c.jeito === 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="completo">Completo</button></div>
       <div class="mt-pre">
         <button class="btn ghost" data-action="mt-todos">Mostrar tudo</button>
         <button class="btn ghost" data-action="mt-simples">Só o essencial</button>
@@ -3110,7 +3180,8 @@
   function abrirConta(c) {
     const novo = !c;
     c = c || { nome: '', tipo: 'corrente', instituicao: '', cor: CORES[S.contas.length % CORES.length], icone: '🏦', saldo_inicial: 0, data_saldo_inicial: hoje(), incluir_no_total: true, ativa: true };
-    let cor = c.cor, icone = c.icone, confirmDel = false;
+    let cor = c.cor, icone = c.icone, confirmDel = false, logoP = c.id ? (S.logos || {})[c.id] || null : null, logoEnv = false;
+    const logoPrev = () => logoP && figUrl({ p: logoP }) ? `<span class="lg lg-img" style="width:52px;height:52px;background-image:url('${esc(figUrl({ p: logoP }))}')"></span>` : logoConta({ ...c, id: null }, 52);
     const html = () => `
       <h2><span>${novo ? 'Nova conta' : 'Editar conta'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="field-label">Nome</div><input class="input" id="c-nome" value="${esc(c.nome)}" placeholder="Ex.: Inter, Itaú, Carteira">
@@ -3119,13 +3190,33 @@
       <div class="grid2"><div><div class="field-label">Saldo em</div><input class="input" id="c-data" type="date" value="${c.data_saldo_inicial}"></div>
         <div><div class="field-label">Saldo nessa data</div><input class="input num" id="c-saldo" inputmode="decimal" value="${moneyInput(c.saldo_inicial)}" placeholder="0,00"></div></div>
       <div class="muted" style="font-size:12.5px;margin:6px 2px 0">Lançamentos a partir dessa data mexem no saldo. Use negativo para cheque especial (ex.: -292,33).</div>
+      <div class="field-label">Logo</div>
+      <div class="ct-logo">${logoEnv ? '<div class="spinner"></div>' : logoPrev()}
+        <label class="btn ghost ct-logo-b">${logoP ? 'Trocar foto' : 'Usar foto do logo'}<input id="c-logo" type="file" accept="image/*" hidden></label>
+        ${logoP ? '<button class="btn-link" data-act="sem-logo" type="button">Tirar</button>' : ''}</div>
+      <div class="faint" style="font-size:12px;margin:4px 2px 0;line-height:1.45">Dica: tire um print do logo no app do banco e recorte só o logo. O meio da foto vira o círculo.</div>
       <div class="field-label">Ícone</div><div class="swatches">${ICONES_CONTA.map(i => `<button class="swatch ${icone === i ? 'on' : ''}" data-icone="${i}" type="button" style="width:38px;height:38px;font-size:19px;background:var(--card)">${i}</button>`).join('')}</div>
       <div class="field-label">Cor</div><div class="swatches">${CORES.map(k => `<button class="swatch ${cor === k ? 'on' : ''}" data-cor="${k}" type="button" style="background:${k}"></button>`).join('')}</div>
       ${switchRow('c-total', 'Somar no saldo total', c.incluir_no_total, 'Desligue para investimentos ou contas de terceiros')}
       ${switchRow('c-ativa', 'Ativa', c.ativa)}
       <div class="btn-row">${novo ? '' : `<button class="btn danger" data-act="apagar" type="button" style="flex:0 0 ${confirmDel ? '46%' : '30%'}">${confirmDel ? 'Toque p/ confirmar' : 'Apagar'}</button>`}<button class="btn" data-act="salvar" type="button">Salvar</button></div>`;
     const snap = body => { c = { ...c, nome: $('#c-nome', body).value, tipo: $('#c-tipo', body).value, instituicao: $('#c-inst', body).value, data_saldo_inicial: $('#c-data', body).value, saldo_inicial: $('#c-saldo', body).value, incluir_no_total: isOn(body, 'c-total'), ativa: isOn(body, 'c-ativa') }; };
-    const draw = body => { body.innerHTML = html(); bindSwitches(body); };
+    const draw = body => {
+      body.innerHTML = html(); bindSwitches(body);
+      const inp = $('#c-logo', body);
+      if (inp) inp.addEventListener('change', async () => {
+        const f = inp.files[0]; if (!f || !/^image\//.test(f.type)) return;
+        snap(body); logoEnv = true; draw(body);
+        try { const b = await comprimirLogo(f); logoP = await api.figurinha.upload(b, 'logos'); S.figUrl = S.figUrl || {}; S.figUrl[logoP] = { u: URL.createObjectURL(b), exp: Date.now() + 50 * 60e3 }; }
+        catch (e) { toast('Erro na foto: ' + e.message); }
+        logoEnv = false; draw(body);
+      });
+    };
+    const gravarLogo = async id => {
+      if (!id || ((S.logos || {})[id] || null) === logoP) return;
+      S.logos = { ...(S.logos || {}) }; if (logoP) S.logos[id] = logoP; else delete S.logos[id];
+      try { await api.meta.set('logos', S.logos); } catch (e) { toast('Logo não salvo: ' + e.message); }
+    };
     openSheet('', body => {
       draw(body);
       body.onclick = async ev => {
@@ -3133,6 +3224,7 @@
         if (t.dataset.icone) { snap(body); icone = t.dataset.icone; draw(body); return; }
         if (t.dataset.cor) { snap(body); cor = t.dataset.cor; draw(body); return; }
         if (t.dataset.act === 'fechar') return closeSheet();
+        if (t.dataset.act === 'sem-logo') { snap(body); logoP = null; draw(body); return; }
         if (t.dataset.act === 'apagar') {
           if (!confirmDel) { snap(body); confirmDel = true; draw(body); return; }
           try { await api.contas.remove(c.id); closeSheet(); toast('Conta apagada'); await refresh(); }
@@ -3146,7 +3238,7 @@
           if (isNaN(saldo)) return toast('Saldo inválido');
           const payload = { nome: c.nome.trim(), tipo: c.tipo, instituicao: c.instituicao.trim() || null, cor, icone, saldo_inicial: saldo, data_saldo_inicial: c.data_saldo_inicial || hoje(), incluir_no_total: c.incluir_no_total, ativa: c.ativa };
           if (!novo) payload.id = c.id; else payload.ordem = S.contas.length;
-          try { await api.contas.save(payload); closeSheet(); toast(novo ? 'Conta criada' : 'Conta atualizada'); await refresh(); }
+          try { const r = await api.contas.save(payload); await gravarLogo(novo ? r && r.id : c.id); closeSheet(); toast(novo ? 'Conta criada' : 'Conta atualizada'); await refresh(); }
           catch (e) { toast('Erro: ' + e.message); }
         }
       };
@@ -3968,6 +4060,9 @@
       case 'mt-simples': salvarPainel({ ordem: ['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood', ...cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood'].includes(k))], off: cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood'].includes(k)) }); toast('Painel só com o essencial'); break;
       case 'mt-padrao': salvarPainel(PAINEL_PADRAO); toast('Painel no padrão'); break;
       case 'pb-cats': S.pbCatsTodas = !S.pbCatsTodas; render(); break;
+      case 'pb-mais': S.pbMais = !S.pbMais; if (!S.pbMais) S.pbAberto = null; render(); break;
+      case 'pb-abrir': S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
+      case 'pb-jeito': salvarPainel({ ...cfgPainel(), jeito: a.dataset.j }); toast(a.dataset.j === 'completo' ? 'Painel completo' : 'Painel resumido'); break;
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
       case 'ag-ics': exportarAgenda(a); break;
