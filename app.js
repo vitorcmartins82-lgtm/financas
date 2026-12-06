@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.18.0';
+  const VERSION = '2.19.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1945,21 +1945,34 @@
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
     if (cfgPainel().jeito !== 'completo') {
       const ids = obraIds(), { fim } = mesRange(mesDe(h));
+      // cada setor numa linha só: ícone + nome + um desenho/frase curta, sem valor em R$ (o valor aparece ao tocar)
+      const bol = (cor, ic, t = '') => `<span class="pr-bol" style="background:${cor}22" ${t ? `title="${esc(t)}"` : ''}>${ic}</span>`;
       const T = {
-        fluxo: () => { if (P.modo === 'obra') return null; const sb = P.entr - P.said; return { v: `${sb < 0 ? '−' : ''}${fmt(Math.abs(sb))}`, neg: sb < 0, s: sb < 0 ? 'saiu mais que entrou' : 'sobrou no mês' }; },
-        categorias: () => { const t = cats().filter(x => x.v > 0.004)[0]; return t ? { v: fmt(t.v), s: `${t.icone || ''} ${t.nome} na frente` } : { v: '—', s: 'sem gastos ainda' }; },
-        apagar: () => { const it = agruparFaturas(S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids))); const tot = it.reduce((t, x) => t + +x.valor, 0), at = it.filter(x => x.data < h).length; return { v: fmt(tot), neg: at > 0, s: it.length ? `${it.length} conta${it.length > 1 ? 's' : ''}${at ? ` · ${at} atrasada${at > 1 ? 's' : ''}` : ''}` : 'nada mais este mês 🎉' }; },
-        cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)).map(c => resumoCartao(c)); } catch (e) { return null; } if (!cs.length) return null; const tot = cs.reduce((t, r) => t + (r.atual ? r.atual.tot : 0), 0); return { v: fmt(tot), s: `faturas de ${cs.length} cart${cs.length > 1 ? 'ões' : 'ão'}` }; },
-        assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m)); return { v: fmt(ss.reduce((t, f) => t + +f.valor, 0)), s: ss.length ? `${ss.length} por mês` : 'nenhuma cadastrada' }; },
-        obra: () => P.modo === 'obra' ? null : { v: fmt(saldoObra()), s: 'dinheiro da obra' },
-        ifood: () => P.modo === 'obra' ? null : { v: fmt(P.saldoBenefTot), s: 'só comida' },
-        agenda: () => { const d7 = addDays(h, 6), it = agruparFaturas(S.pend.filter(l => noCaixa(l, ids) && l.data >= h && l.data <= d7 && l.tipo !== 'receita')).sort((a, b) => a.data.localeCompare(b.data)); return { v: fmt(it.reduce((t, x) => t + +x.valor, 0)), s: it.length ? `próx.: ${it[0].data === h ? 'hoje' : fmtCurto(it[0].data)}` : 'nada em 7 dias' }; },
-        vasco: () => { const r = P.entr > P.said + 0.004 ? 'Vitória' : P.entr < P.said - 0.004 ? 'Derrota' : 'Empate'; return { v: `${fmtK(P.entr)} x ${fmtK(P.said)}`, s: `${r} no mês`, cls: 'vas' }; },
-        previsao: () => P.modo === 'obra' ? null : { v: fmt(P.previsao), neg: P.previsao < 0, s: `em ${fmtCurto(fim)}` },
-        ultimos: () => { const l = P.ultimos[0]; return l ? { v: `${l.tipo === 'receita' ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}`, s: l.descricao || catLabel(l.categoria_id, m) } : null; },
-        fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { v: fmt(fgtsTotal()), s: 'guardado' }
+        fluxo: () => { if (P.modo === 'obra') return null; const mx = Math.max(P.entr, P.said, 1), sb = P.entr - P.said;
+          return { s: sb < -0.004 ? 'Saiu mais do que entrou' : 'Entrou mais do que saiu 👍', tom: sb < -0.004 ? 'bad' : 'ok',
+            vis: `<span class="pr-barras"><i class="e" style="width:${Math.max(6, P.entr / mx * 100)}%"></i><i class="s" style="width:${Math.max(6, P.said / mx * 100)}%"></i></span>` }; },
+        categorias: () => { const cs = cats().filter(x => x.v > 0.004).slice(0, 5); if (!cs.length) return { s: 'Sem gastos ainda' };
+          return { s: `${esc(cs[0].nome)} na frente`, vis: `<span class="pr-bols">${cs.map(c => bol(c.cor || '#94a3b8', c.icone || '🏷️', c.nome)).join('')}</span>` }; },
+        apagar: () => { const it = agruparFaturas(S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids))); const at = it.filter(x => x.data < h).length;
+          return it.length ? { s: `${it.length} conta${it.length > 1 ? 's' : ''} até o fim do mês${at ? ` · ${at} atrasada${at > 1 ? 's' : ''}` : ''}`, tom: at ? 'bad' : '' } : { s: 'Nada mais este mês 🎉', tom: 'ok' }; },
+        cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); } catch (e) { return null; } if (!cs.length) return null;
+          const prox = cs.map(c => ({ c, r: resumoCartao(c) })).filter(x => x.r.atual).sort((x, y) => x.r.atual.data.localeCompare(y.r.atual.data))[0];
+          return { s: prox ? `Próxima: ${esc(prox.c.nome)}, vence ${prox.r.atual.data === h ? 'hoje' : fmtCurto(prox.r.atual.data)}` : 'Nenhuma fatura aberta',
+            vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
+        assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
+          return { s: ss.length ? `${ss.length} por mês` : 'Nenhuma cadastrada', vis: ss.length ? `<span class="pr-bols">${ss.slice(0, 5).map(f => { const v = catVisual(f.categoria_id, m); return bol(v.cor, v.icone, f.descricao); }).join('')}</span>` : '' }; },
+        obra: () => P.modo === 'obra' ? null : { s: 'Dinheiro da obra, separado do seu' },
+        ifood: () => P.modo === 'obra' ? null : { s: 'À parte · só para comida' },
+        agenda: () => { const dias = [...Array(7)].map((_, i) => addDays(h, i)), pend = S.pend.filter(l => noCaixa(l, ids) && l.tipo !== 'receita' && l.data >= h && l.data <= dias[6]);
+          const tem = new Set(pend.map(l => l.data));
+          return { s: pend.length ? `${tem.size} dia${tem.size > 1 ? 's' : ''} com conta` : 'Semana livre 🎉', tom: pend.length ? '' : 'ok',
+            vis: `<span class="pr-dias">${dias.map(x => `<i class="${tem.has(x) ? 'tem' : ''} ${x === h ? 'hoje' : ''}">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(x + 'T12:00:00').getDay()]}</i>`).join('')}</span>` }; },
+        vasco: () => { const r = P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'; return { s: `${r === 'v' ? 'Vitória' : r === 'd' ? 'Derrota' : 'Empate'} no placar do mês`, tom: r === 'v' ? 'ok' : r === 'd' ? 'bad' : '', cls: 'vas' }; },
+        previsao: () => P.modo === 'obra' ? null : { s: P.previsao < 0 ? 'Fecha o mês no vermelho' : 'Fecha o mês no azul 👍', tom: P.previsao < 0 ? 'bad' : 'ok' },
+        ultimos: () => { const ls = P.ultimos.slice(0, 5); return ls.length ? { s: esc(ls[0].descricao || catLabel(ls[0].categoria_id, m)), vis: `<span class="pr-bols">${ls.map(l => { const v = catVisual(l.categoria_id, m); return bol(v.cor, v.icone); }).join('')}</span>` } : null; },
+        fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { s: 'Guardado à parte' }
       };
-      const NOME = { fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar no mês', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês' };
+      const NOME = { fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: 'Caixa da obra', ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const abertoS = S.pbAberto === 'saldo';
@@ -1981,13 +1994,10 @@
         if (S.pbAberto === k) {
           let full = ''; try { full = R[k](); } catch (e) { console.warn('bloco', k, e); }
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
-        } else tiles.push(`<button class="pr-t ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-n">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic + ' '}${NOME[k] || b.n}</span><b class="num ${t.neg ? 'neg' : ''}">${t.v}</b><small>${esc(t.s)}</small></button>`);
+        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small></span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      const N = 4, extra = tiles.length - N, abertoX = S.pbMais || (S.pbAberto && tiles.slice(N).some(t => t.includes('class="pr-open"')));
-      const vis = abertoX ? tiles : tiles.slice(0, N);
-      return `${topo}${atalhos()}${atras}${hero}<div class="pr-grid">${vis.join('')}</div>
-        ${extra > 0 ? `<button class="pr-mais" data-action="pb-mais">${abertoX ? 'Menos números ▴' : `Mais ${extra} número${extra > 1 ? 's' : ''} ▾`}</button>` : ''}
-        <button class="pb-montar" data-go="montar">🧩 Escolher os números do Painel</button>`;
+      return `${topo}${atalhos()}${atras}${hero}<div class="pr-lista">${tiles.join('')}</div>
+        <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
 
     // monta na ordem escolhida; Caixa da obra e iFood ficam lado a lado quando vêm em sequência
@@ -2015,7 +2025,7 @@
           <button class="mt-sw" data-action="mt-lig" data-k="${k}" aria-label="${lig ? 'Tirar do Painel' : 'Pôr no Painel'}"><span class="switch ${lig ? 'on' : ''}"></span></button></div></div>`; };
     return `${topbar('Montar o Painel', 'Escolha o que aparece e em que ordem', '', 'painel')}
       <div class="section-title" style="margin-top:8px">Jeito do Painel</div>
-      <div class="seg mt-jeito"><button class="${c.jeito !== 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="resumo">Resumido: só os números</button><button class="${c.jeito === 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="completo">Completo</button></div>
+      <div class="seg mt-jeito"><button class="${c.jeito !== 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="resumo">Resumido: limpo, detalhe ao tocar</button><button class="${c.jeito === 'completo' ? 'on' : ''}" data-action="pb-jeito" data-j="completo">Completo</button></div>
       <div class="mt-pre">
         <button class="btn ghost" data-action="mt-todos">Mostrar tudo</button>
         <button class="btn ghost" data-action="mt-simples">Só o essencial</button>
