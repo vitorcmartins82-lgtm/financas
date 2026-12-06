@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.20.0';
+  const VERSION = '2.21.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -437,6 +437,8 @@
     try { S.consCfg = (await api.meta.get('consorcio')) || null; } catch (e) { S.consCfg = S.consCfg || null; }
     try { S.fgts = (await api.meta.get('fgts')) || null; } catch (e) { S.fgts = S.fgts || null; }
     try { S.orc = (await api.meta.get('orcamento')) || null; } catch (e) { S.orc = S.orc || null; }
+    try { S.regras = (await api.meta.get('regras')) || []; } catch (e) { S.regras = S.regras || []; }
+    try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
     carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
@@ -541,7 +543,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar'].includes(v)) S.view = v;
     render();
   }
 
@@ -608,15 +610,16 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
+    if (S.view === 'importar') mountImportar();
     if ((S.view === 'consorcio' || S.view === 'mais') && !S.consLanc) carregarConsorcio();
     if (S.view === 'mes') { const mm = S.rmMes || mesDe(hoje()); if (!(S.rmCache && S.rmCache[mm])) carregarResumoMes(mm); }
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
@@ -631,6 +634,136 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // IMPORTAR EXTRATO (OFX/CSV): mostra antes o que é novo, o que já existe e o previsto que vira pago
+  // =====================================================================
+  const regraDe = desc => { const t = ' ' + semAcento(desc) + ' '; const r = (S.regras || []).find(x => x.t && t.includes(semAcento(x.t))); return r && catMap()[r.c] ? r.c : null; };
+  const numBR = x => { x = String(x || '').replace(/[R$\s]/g, ''); if (!x) return NaN; const neg = /^\(.*\)$/.test(x) || /-$/.test(x); x = x.replace(/[()]/g, '').replace(/-$/, ''); if (x.includes(',') && x.includes('.')) x = x.lastIndexOf(',') > x.lastIndexOf('.') ? x.replace(/\./g, '').replace(',', '.') : x.replace(/,/g, ''); else if (x.includes(',')) x = x.replace(',', '.'); const v = parseFloat(x); return neg ? -Math.abs(v) : v; };
+  const dataBR = x => { x = String(x || '').trim(); let m = x.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${pad(+m[2])}-${pad(+m[1])}`; } m = x.match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
+  function lerOFX(t) {
+    return t.split(/<STMTTRN>/i).slice(1).map(b => { b = b.split(/<\/STMTTRN>/i)[0];
+      const g = tag => { const m = b.match(new RegExp('<' + tag + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+      return { data: dataBR(g('DTPOSTED')), valor: numBR(g('TRNAMT')), desc: (g('MEMO') || g('NAME') || '').replace(/\s+/g, ' ').trim() };
+    }).filter(x => x.data && !isNaN(x.valor));
+  }
+  function lerCSV(t) {
+    const ls = t.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim()), amostra = ls.slice(0, 8).join('\n');
+    const sep = amostra.includes(';') ? ';' : amostra.includes('\t') ? '\t' : ',';
+    const cel = l => { const o = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { o.push(cur.trim()); cur = ''; } else cur += ch; } o.push(cur.trim()); return o; };
+    const rows = ls.map(cel); let hi = rows.findIndex(r => r.some(c => /^(data|date)/i.test(semAcento(c))));
+    let iD = 0, iT = -1, iV = -1, iE = -1, iS = -1;
+    if (hi >= 0) { const h = rows[hi].map(semAcento); iD = h.findIndex(c => /^(data|date)/.test(c)); iT = h.findIndex(c => /descri|hist|lancamento|memo|estabelec|title|nome|detalhe/.test(c)); iV = h.findIndex(c => /^(valor|amount|quantia)/.test(c)); iE = h.findIndex(c => /entrada|credito/.test(c)); iS = h.findIndex(c => /saida|debito/.test(c)); }
+    return rows.slice(hi + 1).map(r => {
+      const data = dataBR(r[iD]); if (!data) return null;
+      let v = iV >= 0 ? numBR(r[iV]) : NaN; if (isNaN(v) && (iE >= 0 || iS >= 0)) { const e = numBR(r[iE]), sd = numBR(r[iS]); v = (isNaN(e) ? 0 : Math.abs(e)) - (isNaN(sd) ? 0 : Math.abs(sd)); }
+      if (isNaN(v)) { const ns = r.map(numBR).map((x, i) => i !== iD && /\d,\d{2}$|\d\.\d{2}$/.test(r[i]) ? x : NaN).filter(x => !isNaN(x)); v = ns.length ? ns[0] : NaN; }
+      const desc = iT >= 0 ? r[iT] : r.filter((c, i) => i !== iD && isNaN(numBR(c))).sort((a, b) => b.length - a.length)[0] || '';
+      return isNaN(v) || Math.abs(v) < 0.005 ? null : { data, valor: v, desc: desc.replace(/\s+/g, ' ').trim() };
+    }).filter(Boolean);
+  }
+  const ehSaldo = d => /^s\s?a\s?l\s?d\s?o|saldo (anterior|do dia|final|total|disponivel)|^sdo /i.test(semAcento(d));
+  const ehFatura = d => /fatura|pagto cart|pag(amento)? cart|cartao de credito/i.test(semAcento(d));
+  async function lerArquivoImp(file) {
+    const buf = await file.arrayBuffer(); let t;
+    try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { t = new TextDecoder('windows-1252').decode(buf); }
+    const ofx = /<OFX>|<STMTTRN>/i.test(t), lin = (ofx ? lerOFX(t) : lerCSV(t)).filter(x => !ehSaldo(x.desc));
+    if (!lin.length) throw new Error('não achei lançamentos neste arquivo');
+    return { lin, tipo: ofx ? 'OFX' : 'CSV' };
+  }
+  async function montarImp(conta, lin, nome, tipo) {
+    const ds = lin.map(x => x.data).sort(), ini = addDays(ds[0], -4), fim = addDays(ds[ds.length - 1], 4);
+    const ex = (await api.lanc.range(ini, fim)).filter(l => !tagCartao(l) && Math.abs(deltaConta(l, conta)) > 0.004).map(l => ({ l, d: deltaConta(l, conta), usado: false }));
+    const dias = (a, b) => Math.abs((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
+    const obraCat = (S.cats.find(c => /caixa da obra/i.test(c.nome)) || {}).id || null;
+    const rows = lin.slice().sort((a, b) => a.data.localeCompare(b.data)).map((x, i) => {
+      const cand = ex.filter(e => !e.usado && Math.abs(e.d - x.valor) < 0.005 && dias(e.l.data, x.data) <= 3).sort((a, b) => (b.l.pago - a.l.pago) || dias(a.l.data, x.data) - dias(b.l.data, x.data))[0];
+      const tipoL = x.valor < 0 ? 'despesa' : 'receita';
+      if (cand) { cand.usado = true; return { i, ...x, tipo: tipoL, st: cand.l.pago ? 'ja' : 'prev', lanc: cand.l, ok: !cand.l.pago }; }
+      const sg = sugerir(x.desc, tipoL), fat = tipoL === 'despesa' && ehFatura(x.desc);
+      return { i, ...x, tipo: tipoL, st: 'novo', fat, ok: !fat, cat: (sg && sg.categoria_id) || (contaObra(conta) && tipoL === 'despesa' ? obraCat : null) };
+    });
+    S.imp = { conta, nome, tipo, rows };
+  }
+  function viewImportar() {
+    const cm = contaMap(), m = catMap(), I = S.imp;
+    const top = topbar('Importar extrato', I ? `${esc(I.nome)} · ${esc(cm[I.conta]?.nome || '')}` : 'Arquivo do banco, sem duplicar', '', 'mais');
+    if (!I) {
+      const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome));
+      const sel = S.impConta && contas.some(c => c.id === S.impConta) ? S.impConta : (contas.find(c => !contaObra(c.id)) || contas[0] || {}).id;
+      const ult = (S.imports || []).slice(-5).reverse();
+      return `${top}
+        <div class="card im-passos">
+          <div><span>1</span><p><b>Baixe o extrato no app do banco.</b> Procure Extrato → Exportar ou Compartilhar → escolha <b>OFX</b> (melhor) ou CSV.</p></div>
+          <div><span>2</span><p><b>Escolha a conta</b> desse extrato:</p></div>
+          <select class="input" id="imp-conta">${contas.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.icone || '')} ${esc(c.nome)}</option>`).join('')}</select>
+          <div><span>3</span><p><b>Escolha o arquivo.</b> Antes de salvar, você vê o que é novo e o que já estava no app.</p></div>
+          <label class="btn im-file">📄 Escolher o arquivo<input type="file" id="imp-arq" accept=".ofx,.qfx,.csv,.txt,text/csv,application/x-ofx" hidden></label>
+        </div>
+        <div class="section-title">Regras de categoria</div>
+        <div class="card or-lista">${(S.regras || []).map((r, k) => { const c = m[r.c] || {}; return `<div class="or-l"><span class="pr-ic" style="background:${(c.cor || '#64748b')}22">${c.icone || '🏷️'}</span><span class="or-m"><span class="or-t"><b>“${esc(r.t)}”</b></span><small>vira ${esc(c.nome || '?')}</small></span><button class="icon-btn" data-action="regra-tirar" data-k="${k}" aria-label="Tirar regra">✕</button></div>`; }).join('') || '<div class="faint" style="padding:12px 14px;font-size:13px">Nenhuma regra ainda. Ao importar, toque no 📌 de uma linha para o app lembrar a categoria daquela descrição.</div>'}
+          <button class="or-l" data-action="regra-nova"><span class="pr-ic">＋</span><span class="or-m"><b>Nova regra</b><small>Quando a descrição tiver um texto, usar uma categoria</small></span></button></div>
+        ${ult.length ? `<div class="section-title">Últimas importações</div><div class="card or-lista">${ult.map(u => `<div class="or-l"><span class="pr-ic">📥</span><span class="or-m"><span class="or-t"><b>${esc(cm[u.conta]?.nome || 'Conta')}</b><em>${fmtCurto(u.data)}</em></span><small>${u.n} novo${u.n !== 1 ? 's' : ''}${u.pagos && u.pagos.length ? ` · ${u.pagos.length} marcado${u.pagos.length > 1 ? 's' : ''} pago` : ''}</small></span>${u.desfeito ? '<small class="faint">desfeita</small>' : `<button class="chip" data-action="imp-desfazer" data-l="${u.lote}">Desfazer</button>`}</div>`).join('')}</div>` : ''}
+        <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">O arquivo é lido aqui no celular. Nada vai para fora do app. Linhas de saldo são ignoradas. Um lançamento conta como "já está no app" quando tem o mesmo valor, na mesma conta, até 3 dias de diferença.</div>`;
+    }
+    const R = I.rows, nv = R.filter(r => r.st === 'novo'), pv = R.filter(r => r.st === 'prev'), ja = R.filter(r => r.st === 'ja');
+    const nOk = nv.filter(r => r.ok).length, pOk = pv.filter(r => r.ok).length;
+    const val = r => `<b class="num ${r.valor < 0 ? 'neg' : 'pos'}">${r.valor < 0 ? '−' : '+'}${fmt(Math.abs(r.valor))}</b>`;
+    const linha = r => `<div class="im-l ${r.ok ? '' : 'off'}"><label class="im-ck"><input type="checkbox" data-ick="${r.i}" ${r.ok ? 'checked' : ''}></label>
+      <div class="im-m"><div class="or-t"><b>${esc(r.desc || '(sem descrição)')}</b>${val(r)}</div>
+        <small>${fmtCurto(r.data)}${r.fat ? ' · <span class="warn">parece pagamento de fatura: use Paguei em Cartões</span>' : ''}${r.st === 'prev' ? ` · estava previsto em ${fmtCurto(r.lanc.data)} como “${esc(r.lanc.descricao || catLabel(r.lanc.categoria_id, m))}”` : ''}</small>
+        ${r.st === 'novo' ? `<div class="im-cat"><select class="input" data-icat="${r.i}"><option value="">A classificar</option>${catOptions(r.cat, r.tipo)}</select><button class="icon-btn" data-action="imp-regra" data-i="${r.i}" title="Lembrar esta categoria" aria-label="Lembrar">📌</button></div>` : ''}</div></div>`;
+    return `${top}
+      <section class="hero im-hero"><div class="label">📄 ${R.length} linha${R.length !== 1 ? 's' : ''} no arquivo ${esc(I.tipo)}</div>
+        <div class="im-res"><span><b>${nv.length}</b>novos</span><span><b>${pv.length}</b>previstos</span><span><b>${ja.length}</b>já no app</span></div></section>
+      ${nv.length ? `<div class="section-title">Novos (vão entrar como pagos)</div><div class="card or-lista">${nv.map(linha).join('')}</div>` : ''}
+      ${pv.length ? `<div class="section-title">Estavam previstos (vão ser marcados como pagos)</div><div class="card or-lista">${pv.map(linha).join('')}</div>` : ''}
+      ${ja.length ? `<details class="im-ja"><summary>${ja.length} já estava${ja.length > 1 ? 'm' : ''} no app (não muda nada)</summary><div class="card or-lista">${ja.map(r => `<div class="im-l off"><div class="im-m"><div class="or-t"><b>${esc(r.desc)}</b>${val(r)}</div><small>${fmtCurto(r.data)} · no app: “${esc(r.lanc.descricao || catLabel(r.lanc.categoria_id, m))}”</small></div></div>`).join('')}</div></details>` : ''}
+      <div class="btn-row im-acoes"><button class="btn ghost" data-action="imp-cancelar">Cancelar</button><button class="btn" data-action="imp-salvar" ${nOk + pOk ? '' : 'disabled'}>Importar ${nOk}${pOk ? ` + ${pOk} pago${pOk > 1 ? 's' : ''}` : ''}</button></div>`;
+  }
+  function mountImportar() {
+    const sc = $('#imp-conta'); if (sc) sc.onchange = () => { S.impConta = sc.value; };
+    const f = $('#imp-arq'); if (f) f.onchange = async () => { const file = f.files[0]; if (!file) return; const conta = (sc && sc.value) || S.impConta;
+      try { toast('Lendo o arquivo…'); const { lin, tipo } = await lerArquivoImp(file); await montarImp(conta, lin, file.name, tipo); render(); window.scrollTo(0, 0); } catch (e) { toast('Não consegui ler: ' + e.message); } };
+    $$('[data-ick]').forEach(x => x.onchange = () => { const r = S.imp.rows[+x.dataset.ick]; r.ok = x.checked; render(); });
+    $$('[data-icat]').forEach(x => x.onchange = () => { S.imp.rows[+x.dataset.icat].cat = x.value || null; });
+  }
+  async function salvarImp(btn) {
+    const I = S.imp; if (!I) return; btn.disabled = true; btn.textContent = 'Salvando…';
+    const lote = 'imp-' + new Date().toISOString().replace(/\D/g, '').slice(0, 12), criados = [], pagos = [];
+    try {
+      for (const r of I.rows.filter(r => r.ok)) {
+        if (r.st === 'novo') { const n = await api.lanc.save({ tipo: r.tipo, valor: Math.round(Math.abs(r.valor) * 100) / 100, data: r.data, descricao: r.desc || null, conta_id: I.conta, conta_destino_id: null, categoria_id: r.cat || null, pago: true, origem: 'importacao', etiquetas: [lote] }); criados.push(n.id); }
+        else if (r.st === 'prev') { pagos.push({ id: r.lanc.id, data: r.lanc.data }); await api.lanc.save({ id: r.lanc.id, pago: true, data: r.data }); }
+      }
+    } catch (e) { toast('Erro: ' + e.message); }
+    const reg = { lote, conta: I.conta, data: hoje(), n: criados.length, ids: criados, pagos };
+    S.imports = (S.imports || []).concat([reg]).slice(-10); try { await api.meta.set('importacoes', S.imports); } catch (e) {}
+    S.imp = null; await refresh(); render();
+    toast(`${criados.length} lançamento${criados.length !== 1 ? 's' : ''} importado${criados.length !== 1 ? 's' : ''}${pagos.length ? ` · ${pagos.length} marcado${pagos.length > 1 ? 's' : ''} pago` : ''}`, 'Desfazer', () => desfazerImp(lote));
+  }
+  async function desfazerImp(lote) {
+    const u = (S.imports || []).find(x => x.lote === lote); if (!u || u.desfeito) return;
+    try { for (const id of u.ids || []) await api.lanc.remove(id); for (const p of u.pagos || []) await api.lanc.save({ id: p.id, pago: false, data: p.data }); } catch (e) { toast('Erro: ' + e.message); return; }
+    u.desfeito = true; try { await api.meta.set('importacoes', S.imports); } catch (e) {}
+    await refresh(); render(); toast('Importação desfeita');
+  }
+  async function salvarRegras(lista, msg) { const antes = (S.regras || []).slice(); try { await api.meta.set('regras', lista); S.regras = lista; render(); toast(msg, 'Desfazer', async () => { await api.meta.set('regras', antes); S.regras = antes; render(); }); } catch (e) { toast('Erro: ' + e.message); } }
+  const chaveRegra = d => semAcento(d).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !/^(pix|ted|doc|pag|pagto|compra|deb|cred|transf|enviado|recebido|cartao|elo|visa|master)$/.test(w)).slice(0, 1).join(' ');
+  function novaRegra(texto = '', cat = '') {
+    openSheet(`<h2><span>📌 Regra de categoria</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="field-label">Quando a descrição tiver</div><input class="input" id="rg-t" value="${esc(texto)}" placeholder="ex.: ifood">
+      <div class="field-label" style="margin-top:10px">Usar a categoria</div><select class="input" id="rg-c"><option value="">Escolha…</option>${catOptions(cat, 'despesa')}${catOptions(cat, 'receita')}</select>
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar regra</button>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'salvar') { const t = $('#rg-t', body).value.trim(), c = $('#rg-c', body).value; if (t.length < 3 || !c) { toast('Escreva o texto (3 letras ou mais) e escolha a categoria'); return; }
+          closeSheet(); const l = (S.regras || []).filter(r => semAcento(r.t) !== semAcento(t)).concat([{ t, c }]);
+          if (S.imp) S.imp.rows.forEach(r => { if (r.st === 'novo' && (' ' + semAcento(r.desc) + ' ').includes(semAcento(t))) r.cat = c; });
+          await salvarRegras(l, `Regra salva: “${t}” vira ${(catMap()[c] || {}).nome || ''}`); }
+      };
+    });
   }
 
   // =====================================================================
@@ -1400,7 +1533,7 @@
       meta = `${esc(catLabel(l.categoria_id, m))} · ${esc(cm[l.conta_id]?.nome || '?')}`;
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
-    const tags = (l.etiquetas || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
+    const tags = (l.etiquetas || []).filter(t => !/^imp-/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
@@ -2593,6 +2726,7 @@
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
         ${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} aqui em Mais` : ''}`, 'data-go="montar"')}
         ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
+        ${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}
         ${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}
         ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
         ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
@@ -2657,7 +2791,7 @@
     const saldo = S.saldos[c.id] || 0, h = hoje();
     const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="icon-btn" data-action="cx-voltar" aria-label="Voltar">${ICON.back}</button><div style="min-width:0"><h1>${esc(c.icone)} ${esc(c.nome)}</h1><div class="sub">${TIPOS_CONTA[c.tipo] || ''}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}</div></div></div><button class="icon-btn" data-action="editar-conta" data-id="${c.id}" aria-label="Editar conta">✏️</button></header>`;
     const outras = S.contas.filter(k => k.ativa || k.id === c.id);
-    const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${esc(k.icone)} ${esc(k.nome)}</button>`).join('')}</div>`;
+    const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${esc(k.icone)} ${esc(k.nome)}</button>`).join('')}<button class="chip" data-action="imp-conta" data-id="${c.id}">📥 Importar extrato</button></div>`;
     const dupl = l => /^DUPLICADO:/i.test(l.observacao || '');
     const pendTodos = [...new Map([...(S.pend || []), ...(S.posPend || []), ...(X.lista || [])].filter(l => !l.pago && !dupl(l) && (l.conta_id === c.id || l.conta_destino_id === c.id)).map(l => [l.id, l])).values()];
     const pendSoma = pendTodos.reduce((t, l) => t + deltaConta(l, c.id), 0);
@@ -2842,6 +2976,7 @@
     const q = tokens(desc); if (!q.length) return null;
     const m = catMap(), want = tipo === 'receita' ? 'receita' : 'despesa';
     const okTipo = id => { const c = m[id]; if (!c || !c.ativa) return false; const tt = topCat(c, m).tipo; return want === 'receita' ? (tt === 'receita' || tt === 'neutro') : tt !== 'receita'; };
+    const ru = regraDe(desc); if (ru && okTipo(ru)) return { categoria_id: ru, conta_id: null, vezes: 0, fonte: 'regra' };
     const cat = {}, conta = {};
     S.dic.forEach(d => {
       if ((d.tipo === 'receita') !== (want === 'receita') || !d.categoria_id) return;
@@ -4164,6 +4299,13 @@
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
+      case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
+      case 'imp-cancelar': S.imp = null; render(); break;
+      case 'imp-salvar': salvarImp(a); break;
+      case 'imp-desfazer': desfazerImp(a.dataset.l); break;
+      case 'imp-regra': { const r = S.imp && S.imp.rows[+a.dataset.i]; if (r) novaRegra(chaveRegra(r.desc), r.cat || ''); break; }
+      case 'regra-nova': novaRegra(); break;
+      case 'regra-tirar': { const l = (S.regras || []).slice(); l.splice(+a.dataset.k, 1); salvarRegras(l, 'Regra tirada'); break; }
       case 'orc-sugerir': orcSugerir(); break;
       case 'cons-editar': editarConsorcio(); break;
       case 'rm-mes': S.rmMes = addMeses(S.rmMes || mesDe(hoje()), +a.dataset.n); S.rmOpen = null; render(); break;
