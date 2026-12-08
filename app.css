@@ -1030,3 +1030,7 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .im-m .or-t b.num { flex: none; overflow: visible; }
 .im-hero::before, .im-hero::after, .or-hero::before, .or-hero::after { display: none !important; }
 .im-file { display: flex; align-items: center; justify-content: center; }
+
+/* v2.22: Exportar */
+.ex-c { display: flex; gap: 12px; align-items: flex-start; padding: 16px; margin-bottom: 10px; }
+.ex-c b { display: block; font-size: 15.5px; margin-bottom: 3px; } .ex-c small { color: var(--muted); font-size: 13px; line-height: 1.45; }

@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.21.0';
+  const VERSION = '2.22.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -158,6 +158,7 @@
           return q(sb.from('lancamentos').select('*').or(`descricao.ilike.%${t}%,observacao.ilike.%${t}%`).order('data', { ascending: false }).limit(200));
         },
         porEtiqueta: tag => q(sb.from('lancamentos').select('*').contains('etiquetas', [tag]).order('data', { ascending: false }).limit(500)),
+        async todos() { const out = []; for (let i = 0; i < 200000; i += 1000) { const r = await q(sb.from('lancamentos').select('*').order('data').order('id').range(i, i + 999)); out.push(...r); if (r.length < 1000) break; } return out; },
         async totaisCategorias(ids) {
           if (!ids.length) return { rec: 0, desp: 0 };
           const r = await q(sb.from('lancamentos').select('tipo,valor').in('categoria_id', ids).eq('pago', true).range(0, 19999));
@@ -321,6 +322,7 @@
         uso: async desde => { const m = {}; db.lanc.filter(l => l.data >= desde && l.categoria_id).forEach(l => { m[l.categoria_id] = (m[l.categoria_id] || 0) + 1; }); return m; },
         busca: async t => { const s = t.toLowerCase(); return clone(db.lanc.filter(l => (l.descricao || '').toLowerCase().includes(s) || (l.observacao || '').toLowerCase().includes(s))).sort(sortLanc).slice(0, 200); },
         porEtiqueta: async tag => clone(db.lanc.filter(l => (l.etiquetas || []).includes(tag))).sort(sortLanc),
+        todos: async () => clone(db.lanc).sort((a, b) => a.data.localeCompare(b.data)),
         totaisCategorias: async ids => db.lanc.filter(l => l.pago && ids.includes(l.categoria_id)).reduce((t, l) => { if (l.tipo === 'receita') t.rec += +l.valor; else if (l.tipo === 'despesa') t.desp += +l.valor; return t; }, { rec: 0, desp: 0 }),
         dicionario: async () => clone(db.lanc.filter(l => l.descricao)).sort(sortLanc).slice(0, 3000).map(({ descricao, categoria_id, conta_id, tipo }) => ({ descricao, categoria_id, conta_id, tipo })),
         save: async o => {
@@ -543,7 +545,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar'].includes(v)) S.view = v;
     render();
   }
 
@@ -610,10 +612,10 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -634,6 +636,95 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // EXPORTAR TUDO: planilha .xlsx (feita aqui no celular, sem biblioteca) e cópia completa .json
+  // =====================================================================
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zipStore(files) {
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    files.forEach(f => {
+      const nm = enc.encode(f.name), dt = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(dt);
+      const h = new DataView(new ArrayBuffer(30)); [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, 0, 2], [12, 0x21, 2], [14, crc, 4], [18, dt.length, 4], [22, dt.length, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, v, n]) => n === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+      const c = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, 0, 2], [14, 0x21, 2], [16, crc, 4], [20, dt.length, 4], [24, dt.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, n]) => n === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+      parts.push(new Uint8Array(h.buffer), nm, dt); cen.push(new Uint8Array(c.buffer), nm); off += 30 + nm.length + dt.length;
+    });
+    const tam = cen.reduce((t, x) => t + x.length, 0), e = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, tam, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, n]) => n === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
+    return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  const xEsc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const colL = i => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+  // cada célula: texto, número, { d: 'aaaa-mm-dd' } (data) ou { m: valor } (dinheiro)
+  function xlsx(abas) {
+    const serial = d => (Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
+    const cel = (v, r, c, cab) => { const ref = colL(c) + (r + 1); if (v == null || v === '') return '';
+      if (cab) return `<c r="${ref}" t="inlineStr" s="1"><is><t>${xEsc(v)}</t></is></c>`;
+      if (typeof v === 'object' && v.d) return `<c r="${ref}" s="2"><v>${serial(v.d)}</v></c>`;
+      if (typeof v === 'object' && 'm' in v) return `<c r="${ref}" s="3"><v>${Math.round(v.m * 100) / 100}</v></c>`;
+      if (typeof v === 'number') return `<c r="${ref}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xEsc(v)}</t></is></c>`; };
+    const sheet = a => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${a.larg.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${[a.cab, ...a.linhas].map((ln, r) => `<row r="${r + 1}">${ln.map((v, c) => cel(v, r, c, r === 0)).join('')}</row>`).join('')}</sheetData>${a.linhas.length ? `<autoFilter ref="A1:${colL(a.cab.length - 1)}${a.linhas.length + 1}"/>` : ''}</worksheet>`;
+    const files = [
+      { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${abas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+      { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${abas.map((a, i) => `<sheet name="${xEsc(a.nome.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${abas.map((a, i) => a.linhas.length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xEsc(a.nome.slice(0, 31))}'!$A$1:$${colL(a.cab.length - 1)}$${a.linhas.length + 1}</definedName></definedNames>` : '').find(Boolean) || ''}</workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${abas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${abas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { name: 'xl/styles.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00;[Red]-#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/></cellXfs></styleSheet>` },
+      ...abas.map((a, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheet(a) }))
+    ];
+    return zipStore(files);
+  }
+  async function baixar(blob, nome) {
+    const file = new File([blob], nome, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) { try { await navigator.share({ files: [file], title: nome }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+    const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
+  }
+  const META_KEYS = ['cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'logos'];
+  async function juntarTudo() {
+    const lanc = await api.lanc.todos(), meta = {};
+    for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
+    let cartoes = []; try { cartoes = await api.cartoes.list(); } catch (e) {}
+    return { app: 'Finanças', versao: VERSION, gerado_em: new Date().toISOString(), contas: S.contas, categorias: S.cats, fixas: S.fixas, cartoes, lancamentos: lanc, saldos: S.saldos, meta };
+  }
+  async function exportar(tipo, btn) {
+    const txt = btn.innerHTML; btn.disabled = true; btn.innerHTML = 'Juntando os dados…';
+    try {
+      const D = await juntarTudo(), dia = hoje(), m = catMap(), cm = contaMap(), ids = obraIds();
+      let ok;
+      if (tipo === 'json') ok = await baixar(new Blob([JSON.stringify(D, null, 1)], { type: 'application/json' }), `financas-copia-${dia}.json`);
+      else {
+        const sinal = l => l.tipo === 'despesa' ? -l.valor : l.tipo === 'receita' ? +l.valor : +l.valor;
+        const lado = l => l.tipo === 'transferencia' ? 'Transferência' : isObra(l, ids) ? 'Obra' : contaBenef(cm[l.conta_id]) ? 'iFood/benefício' : 'Pessoal';
+        const L = D.lancamentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(l => { const c = m[l.categoria_id], t = c ? topCat(c, m) : null;
+          return [{ d: l.data }, l.descricao || '', { despesa: 'Saída', receita: 'Entrada', transferencia: 'Transferência' }[l.tipo] || l.tipo, { m: sinal(l) }, t ? t.nome : (l.tipo === 'transferencia' ? '' : 'A classificar'), c && c.pai_id ? c.nome : '', (cm[l.conta_id] || {}).nome || '', (cm[l.conta_destino_id] || {}).nome || '', l.pago ? 'Pago' : 'A pagar', lado(l), (l.etiquetas || []).filter(t => !/^imp-/.test(t)).join(', '), l.observacao || '']; });
+        // gasto pessoal pago por mês e categoria (mesma conta do Resumo do mês)
+        const meses = [...new Set(D.lancamentos.map(l => l.data.slice(0, 7)))].filter(mm => mm <= mesDe(dia)).sort().slice(-12), P = {};
+        meses.forEach(mm => { const R = resumoMes(D.lancamentos.filter(l => l.data.slice(0, 7) === mm && l.pago)); Object.entries(R.todo.cat.sai).forEach(([k, x]) => { (P[k] = P[k] || {})[mm] = x.v; }); });
+        const PC = Object.entries(P).map(([k, x]) => [(m[k] || {}).nome || 'A classificar', ...meses.map(mm => x[mm] ? { m: x[mm] } : ''), { m: meses.reduce((t, mm) => t + (x[mm] || 0), 0) / meses.length }]).sort((a, b) => b[b.length - 1].m - a[a.length - 1].m);
+        const abas = [
+          { nome: 'Lançamentos', cab: ['Data', 'Descrição', 'Tipo', 'Valor', 'Categoria', 'Subcategoria', 'Conta', 'Para a conta', 'Situação', 'Lado', 'Etiquetas', 'Observação'], larg: [11, 34, 13, 13, 22, 20, 16, 16, 10, 14, 22, 30], linhas: L },
+          { nome: 'Gastos por mês', cab: ['Categoria', ...meses.map(mm => nomeMes(mm).replace(/ de /, '/')), 'Média'], larg: [24, ...meses.map(() => 12), 12], linhas: PC },
+          { nome: 'Contas', cab: ['Conta', 'Tipo', 'Banco', 'Saldo hoje', 'Entra no total', 'Ativa'], larg: [22, 16, 16, 13, 13, 8], linhas: D.contas.map(c => [c.nome, TIPOS_CONTA[c.tipo] || c.tipo || '', c.instituicao || '', { m: D.saldos[c.id] || 0 }, c.incluir_no_total ? 'Sim' : 'Não', c.ativa ? 'Sim' : 'Não']) },
+          { nome: 'Contas fixas', cab: ['Descrição', 'Tipo', 'Valor', 'Dia', 'Categoria', 'Conta', 'Ativa'], larg: [30, 10, 12, 6, 22, 16, 8], linhas: D.fixas.map(f => [f.descricao || '', f.tipo === 'receita' ? 'Entrada' : 'Saída', { m: +f.valor }, f.dia_vencimento, (m[f.categoria_id] || {}).nome || '', (cm[f.conta_id] || {}).nome || '', f.ativa ? 'Sim' : 'Não']) },
+          { nome: 'Categorias', cab: ['Categoria', 'Dentro de', 'Tipo', 'Ícone'], larg: [26, 22, 10, 7], linhas: D.categorias.map(c => [c.nome, c.pai_id ? (m[c.pai_id] || {}).nome || '' : '', { despesa: 'Saída', receita: 'Entrada', neutro: 'Neutro' }[c.tipo] || '', c.icone || '']) }
+        ];
+        ok = await baixar(xlsx(abas), `financas-${dia}.xlsx`);
+      }
+      if (ok) { store.set('fin_export', dia); toast(tipo === 'json' ? 'Cópia completa pronta' : 'Planilha pronta'); }
+    } catch (e) { toast('Erro: ' + e.message); }
+    btn.disabled = false; btn.innerHTML = txt; if (S.view === 'exportar') render();
+  }
+  function viewExportar() {
+    const ult = store.get('fin_export', null), dias = ult ? Math.round((new Date(hoje()) - new Date(ult)) / 864e5) : null;
+    return `${topbar('Exportar tudo', 'Seus dados com você', '', 'mais')}
+      <div class="card ex-c"><span class="pr-ic">📊</span><div><b>Planilha do Excel</b><small>Abre no Excel, Google Planilhas e Numbers. Abas: Lançamentos, Gastos por mês, Contas, Contas fixas e Categorias.</small></div></div>
+      <button class="btn" data-action="exportar" data-t="xlsx">Baixar a planilha (.xlsx)</button>
+      <div class="card ex-c" style="margin-top:18px"><span class="pr-ic">💾</span><div><b>Cópia de segurança completa</b><small>Tudo do app num arquivo só (lançamentos, contas, cartões, orçamento, regras, FGTS, consórcio). Guarde no Drive ou no e-mail.</small></div></div>
+      <button class="btn ghost" data-action="exportar" data-t="json">Baixar a cópia completa (.json)</button>
+      <div class="faint" style="font-size:12px;margin:16px 4px 0;line-height:1.5">${ult ? `Última cópia neste celular: ${fmtCurto(ult)}${dias > 30 ? ' (faz mais de um mês: vale fazer outra)' : ''}.` : 'Você ainda não fez nenhuma cópia neste celular.'} Sugestão: uma vez por mês, no dia do Fechar mês. O arquivo é montado aqui no celular e não passa por nenhum outro lugar.</div>`;
   }
 
   // =====================================================================
@@ -2726,6 +2817,7 @@
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
         ${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} aqui em Mais` : ''}`, 'data-go="montar"')}
         ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
+        ${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}
         ${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}
         ${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}
         ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
@@ -4299,6 +4391,7 @@
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
+      case 'exportar': exportar(a.dataset.t, a); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'imp-cancelar': S.imp = null; render(); break;
       case 'imp-salvar': salvarImp(a); break;
