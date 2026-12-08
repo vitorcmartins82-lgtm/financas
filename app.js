@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.23.0';
+  const VERSION = '2.24.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -441,6 +441,7 @@
     try { S.orc = (await api.meta.get('orcamento')) || null; } catch (e) { S.orc = S.orc || null; }
     try { S.regras = (await api.meta.get('regras')) || []; } catch (e) { S.regras = S.regras || []; }
     try { S.estOk = (await api.meta.get('estranhos_ok')) || []; } catch (e) { S.estOk = S.estOk || []; }
+    try { S.metas = (await api.meta.get('metas')) || []; } catch (e) { S.metas = S.metas || []; }
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
@@ -547,7 +548,7 @@
     S.ready = true;
     $('#nav').classList.remove('hidden');
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar'].includes(v)) S.view = v;
+    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
     render();
   }
 
@@ -614,10 +615,10 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -638,6 +639,104 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // METAS (meta "metas") e PATRIMÔNIO (contas + FGTS + consórcio − dívidas). Guardar numa meta não mexe nos lançamentos.
+  // =====================================================================
+  const mesesAte = prazo => { if (!prazo) return 0; const h = mesDe(hoje()); return Math.max(1, (+prazo.slice(0, 4) - +h.slice(0, 4)) * 12 + (+prazo.slice(5, 7) - +h.slice(5, 7))); };
+  function metaLinha(x) {
+    const g = +x.guardado || 0, a = +x.alvo || 0, pc = a ? Math.min(1, g / a) : 0, falta = Math.max(0, a - g), n = mesesAte(x.prazo);
+    return `<button class="or-l" data-action="meta-abrir" data-id="${x.id}"><span class="pr-ic">${esc(x.icone || '🎯')}</span><span class="or-m"><span class="or-t"><b>${esc(x.nome)}</b><em class="num">${Math.round(pc * 100)}%</em></span>
+      <span class="or-bar"><i class="ok" style="width:${pc * 100}%"></i></span>
+      <small class="${pc >= 1 ? 'ok' : ''}">${pc >= 1 ? 'Meta batida! 🎉' : `${fmt(g)} de ${fmt(a)}${x.prazo ? ` · guarde ${fmt(falta / n)}/mês até ${nomeMes(x.prazo).replace(' de ', '/')}` : ` · faltam ${fmt(falta)}`}`}</small></span></button>`;
+  }
+  async function salvarMetas(lista, msg) { const antes = (S.metas || []).map(x => ({ ...x })); try { await api.meta.set('metas', lista); S.metas = lista; render(); toast(msg, 'Desfazer', async () => { await api.meta.set('metas', antes); S.metas = antes; render(); }); } catch (e) { toast('Erro: ' + e.message); } }
+  function viewMetas() {
+    const ms = S.metas || [];
+    if (!S.orcMedia && !S.orcMediaLoad) { S.orcMediaLoad = true; mediaCategorias().then(() => { if (S.view === 'metas') render(); }); }
+    const gasto = Object.values(S.orcMedia || {}).reduce((t, v) => t + v, 0);
+    const top = topbar('Metas', 'Guardar dinheiro com um objetivo', `<button class="icon-btn" data-action="meta-nova" aria-label="Nova meta">${ICON.plus}</button>`, 'mais');
+    const reserva = !ms.some(x => /reserva|emerg/i.test(x.nome)) ? `<div class="card or-intro"><div class="e">🛟</div><b>Comece pela reserva de emergência</b><br><span class="muted">É o dinheiro para imprevisto (doença, conserto, ficar sem renda). O normal é guardar 6 meses dos seus gastos${gasto ? `: uns <b>${fmt(Math.round(gasto * 6 / 100) * 100)}</b> (você gasta em média ${fmt(gasto)} por mês)` : ''}.</span>
+      <button class="btn" data-action="meta-nova" data-p="reserva" style="margin-top:14px">Criar a reserva de emergência</button></div>` : '';
+    return `${top}${reserva}
+      ${ms.length ? `<div class="card or-lista">${ms.map(metaLinha).join('')}</div>` : ''}
+      <button class="chip" data-action="meta-nova" style="margin:14px auto 0;display:block">＋ Nova meta</button>
+      <button class="pl-link" data-go="patrimonio" style="margin-top:14px">💎 Ver o patrimônio (tudo o que você tem) ›</button>
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Quando você guardar dinheiro (na poupança, num cofrinho do banco ou em investimento), toque na meta e em "Guardei". Isso só marca o progresso: não cria lançamento nem mexe no saldo das contas.</div>`;
+  }
+  function metaNova(preset) {
+    const gasto = Object.values(S.orcMedia || {}).reduce((t, v) => t + v, 0);
+    const P = { reserva: ['Reserva de emergência', '🛟', gasto ? Math.round(gasto * 6 / 100) * 100 : ''], viagem: ['Viagem', '✈️', ''], moto: ['Moto ou carro', '🏍️', ''], casa: ['Casa', '🏠', ''] };
+    metaEditar({ id: null, nome: preset && P[preset] ? P[preset][0] : '', icone: preset && P[preset] ? P[preset][1] : '🎯', alvo: preset && P[preset] ? P[preset][2] : '', guardado: 0, prazo: '' }, !preset);
+  }
+  function metaEditar(x, mostrarModelos) {
+    const ICS = ['🛟', '✈️', '🏍️', '🚗', '🏠', '🎓', '💍', '🎁', '⚽', '🎯'];
+    openSheet(`<h2><span>${x.id ? 'Editar meta' : 'Nova meta'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      ${mostrarModelos ? `<div class="chips" style="margin-bottom:10px">${[['reserva', '🛟 Reserva'], ['viagem', '✈️ Viagem'], ['moto', '🏍️ Moto/carro'], ['casa', '🏠 Casa']].map(([k, n]) => `<button class="chip" data-act="modelo" data-p="${k}">${n}</button>`).join('')}</div>` : ''}
+      <div class="field-label">Nome</div><input class="input" id="mt-n" value="${esc(x.nome || '')}" placeholder="ex.: Viagem de férias">
+      <div class="chips mt-ics" style="margin:8px 0">${ICS.map(i => `<button class="chip ${i === x.icone ? 'on' : ''}" data-act="ic" data-i="${i}">${i}</button>`).join('')}</div>
+      <div class="field-label">Quanto quer juntar</div><input class="input num" id="mt-a" inputmode="decimal" placeholder="0,00" value="${x.alvo ? moneyInput(x.alvo) : ''}">
+      <div class="field-label" style="margin-top:8px">Já tem guardado</div><input class="input num" id="mt-g" inputmode="decimal" placeholder="0,00" value="${+x.guardado ? moneyInput(x.guardado) : ''}">
+      <div class="field-label" style="margin-top:8px">Até quando (opcional)</div><input class="input" id="mt-p" type="month" value="${x.prazo || ''}">
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
+      ${x.id ? `<button class="btn ghost" data-act="apagar" style="margin-top:8px">Apagar meta</button>` : ''}`, body => {
+      let ic = x.icone || '🎯';
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (a === 'modelo') { closeSheet(); return metaNova(b.dataset.p); }
+        if (a === 'ic') { ic = b.dataset.i; $$('.mt-ics .chip', body).forEach(c => c.classList.toggle('on', c === b)); return; }
+        if (a === 'apagar') { closeSheet(); return salvarMetas((S.metas || []).filter(m => m.id !== x.id), `Meta "${x.nome}" apagada`); }
+        if (a === 'salvar') { const nome = $('#mt-n', body).value.trim(), alvo = parseMoney($('#mt-a', body).value || ''), g = parseMoney($('#mt-g', body).value || '') || 0;
+          if (!nome || !(alvo > 0)) { toast('Escreva o nome e quanto quer juntar'); return; }
+          const novo = { ...x, id: x.id || uuid(), nome, icone: ic, alvo: Math.round(alvo * 100) / 100, guardado: Math.round(g * 100) / 100, prazo: $('#mt-p', body).value || '', hist: x.hist || (g ? [{ data: hoje(), v: g }] : []) };
+          const l = (S.metas || []).filter(m => m.id !== novo.id).concat([novo]); if (x.id) l.sort((p, q) => (S.metas.findIndex(m => m.id === p.id) + 1 || 99) - (S.metas.findIndex(m => m.id === q.id) + 1 || 99));
+          closeSheet(); return salvarMetas(l, x.id ? 'Meta atualizada' : `Meta "${nome}" criada`); }
+      };
+    });
+  }
+  function metaAbrir(id) {
+    const x = (S.metas || []).find(m => m.id === id); if (!x) return;
+    const hist = (x.hist || []).slice(-6).reverse();
+    openSheet(`<h2><span>${esc(x.icone || '🎯')} ${esc(x.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="card or-lista" style="margin-bottom:12px">${metaLinha(x).replace('<button class="or-l"', '<div class="or-l"').replace(/<\/button>$/, '</div>')}</div>
+      <div class="field-label">Quanto você guardou agora?</div><input class="input num" id="mt-v" inputmode="decimal" placeholder="0,00" style="font-size:20px">
+      <div class="btn-row" style="margin-top:12px"><button class="btn ghost" data-act="tirar">Tirei</button><button class="btn" data-act="guardar">Guardei</button></div>
+      ${hist.length ? `<div class="faint" style="font-size:12.5px;margin-top:14px;line-height:1.7">${hist.map(hh => `${fmtCurto(hh.data)}: ${hh.v >= 0 ? '+' : '−'} ${fmt(Math.abs(hh.v))}`).join('<br>')}</div>` : ''}
+      <button class="chip" data-act="editar" style="margin:14px auto 0;display:block">✏️ Mudar a meta</button>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (a === 'editar') { closeSheet(); return metaEditar(x); }
+        if (a === 'guardar' || a === 'tirar') { const v = parseMoney($('#mt-v', body).value || ''); if (!(v > 0)) { toast('Digite o valor'); return; }
+          const d = a === 'guardar' ? v : -v, novo = { ...x, guardado: Math.max(0, Math.round(((+x.guardado || 0) + d) * 100) / 100), hist: (x.hist || []).concat([{ data: hoje(), v: d }]).slice(-60) };
+          closeSheet(); return salvarMetas((S.metas || []).map(m => m.id === x.id ? novo : m), `${x.nome}: ${a === 'guardar' ? '+' : '−'} ${fmt(v)}${novo.guardado >= +x.alvo && a === 'guardar' ? ' · meta batida! 🎉' : ''}`); }
+      };
+    });
+  }
+  function viewPatrimonio() {
+    if (S.consLanc == null && typeof carregarConsorcio === 'function') carregarConsorcio().then(() => { if (S.view === 'patrimonio') render(); });
+    const ids = obraIds(), cm = contaMap();
+    const contas = S.contas.filter(c => c.ativa && !contaObra(c.id) && !/^cart[aã]o/i.test(c.nome) && !contaBenef(c));
+    const benef = S.contas.filter(c => c.ativa && contaBenef(c));
+    const ci = consInfo(), fg = typeof fgtsTotal === 'function' ? fgtsTotal() : 0;
+    const tem = [...contas.map(c => ({ ic: logoConta(c, 30), n: c.nome, v: S.saldos[c.id] || 0, s: TIPOS_CONTA[c.tipo] || '' })),
+      ...benef.map(c => ({ ic: logoConta(c, 30), n: c.nome, v: S.saldos[c.id] || 0, s: 'só para comida' })),
+      ...(fg > 0.004 ? [{ ic: '🏦', n: 'FGTS', v: fg, s: 'guardado, só saca em casos específicos' }] : []),
+      ...(ci && ci.pagoTot > 0.004 ? [{ ic: '🤝', n: 'Consórcio (já pago)', v: ci.pagoTot, s: `${ci.pagas} de ${ci.total} parcelas · carta ${fmt(ci.carta)}` }] : [])].filter(x => Math.abs(x.v) > 0.004);
+    let cartoes = []; try { cartoes = listaCartoes().filter(c => !cartaoObra(c)).map(c => ({ c, r: resumoCartao(c) })).filter(x => x.r.usado > 0.004); } catch (e) {}
+    const dv = typeof dividaObra === 'function' ? dividaObra() : 0;
+    const deve = [...cartoes.map(x => ({ ic: '💳', n: `Cartão ${x.c.nome}`, v: x.r.usado, s: 'faturas em aberto' })), ...(dv > 0.009 ? [{ ic: '🏗️', n: 'Devolver à obra', v: dv, s: 'empréstimo do caixa da obra' }] : [])];
+    const tT = tem.reduce((t, x) => t + x.v, 0), tD = deve.reduce((t, x) => t + x.v, 0), liq = tT - tD;
+    const lin = x => `<div class="or-l"><span class="pr-ic">${x.ic}</span><span class="or-m"><span class="or-t"><b>${esc(x.n)}</b><em class="num">${fmt(x.v)}</em></span><small>${esc(x.s)}</small></span></div>`;
+    const pT = tT > 0 ? Math.max(0, Math.min(1, tD / tT)) : 1;
+    return `${topbar('Patrimônio', 'Tudo o que você tem, menos o que deve', '', 'mais')}
+      <section class="hero or-hero"><div class="label">💎 Seu patrimônio hoje</div><div class="big num ${liq < 0 ? 'neg' : ''}">${liq < 0 ? '−' : ''}${fmt(Math.abs(liq))}</div>
+        <span class="or-bar big"><i class="ok" style="width:${(1 - pT) * 100}%"></i><i class="bad" style="width:${pT * 100}%"></i></span>
+        <div class="forecast" style="display:block"><span>Tem ${fmt(tT)} · deve ${fmt(tD)}</span></div></section>
+      <div class="section-title">O que você tem</div><div class="card or-lista">${tem.map(lin).join('') || '<div class="faint" style="padding:12px 14px">Nada ainda.</div>'}</div>
+      <div class="section-title">O que você deve</div><div class="card or-lista">${deve.map(lin).join('') || '<div class="faint" style="padding:12px 14px">Nenhuma dívida. 👏</div>'}</div>
+      ${(S.metas || []).length ? `<div class="section-title">Metas</div><div class="card or-lista">${S.metas.map(metaLinha).join('')}</div>` : ''}
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Não entra aqui o dinheiro da obra (Inter e Cartão Obra): ele não é seu. O consórcio conta pelo que você já pagou. Cartões contam pelas faturas que ainda vão vencer.</div>`;
   }
 
   // =====================================================================
@@ -732,7 +831,7 @@
     if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) { try { await navigator.share({ files: [file], title: nome }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
     const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
   }
-  const META_KEYS = ['cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'logos'];
+  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'logos'];
   async function juntarTudo() {
     const lanc = await api.lanc.todos(), meta = {};
     for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
@@ -2098,7 +2197,8 @@
     { k: 'vasco', ic: '⚽', n: 'Cantinho do Vasco', d: 'Placar do mês, artilheiro dos gastos e a figurinha do dia', go: 'album' },
     { k: 'previsao', ic: '📅', n: 'Previsão do fim do mês', d: 'Quanto deve sobrar no último dia do mês', go: 'previsao' },
     { k: 'ultimos', ic: '🕑', n: 'Últimos lançamentos', d: 'Os 4 lançamentos mais recentes', go: 'lancamentos' },
-    { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' }
+    { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' },
+    { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
   const PAINEL_PADRAO = { ordem: BLOCOS.map(b => b.k), off: ['fgts'], jeito: 'resumo' };
@@ -2292,6 +2392,7 @@
 
     R.previsao = () => P.modo === 'obra' ? '' : `<button class="pl-link" data-go="previsao">📅 Previsão para ${fmtCurto(mesRange(mesDe(h)).fim)} <b class="num ${P.previsao < 0 ? 'neg' : ''}">${fmt(P.previsao)}</b> ›</button>`;
 
+    R.metas = () => { const ms = S.metas || []; return `<div class="pl-card pb-full">${ms.map(metaLinha).join('') || '<span class="faint">Nenhuma meta ainda.</span>'}<button class="pl-link" data-go="metas">🏆 Ver e guardar nas metas ›</button><button class="pl-link" data-go="patrimonio">💎 Ver o patrimônio ›</button></div>`; };
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
     R.ultimos = () => {
@@ -2337,7 +2438,8 @@
         vasco: () => { const r = P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'; return { s: `${r === 'v' ? 'Vitória' : r === 'd' ? 'Derrota' : 'Empate'} no placar do mês`, tom: r === 'v' ? 'ok' : r === 'd' ? 'bad' : '', cls: 'vas' }; },
         previsao: () => P.modo === 'obra' ? null : { s: P.previsao < 0 ? 'Fecha o mês no vermelho' : 'Fecha o mês no azul 👍', tom: P.previsao < 0 ? 'bad' : 'ok' },
         ultimos: () => { const ls = P.ultimos.slice(0, 5); return ls.length ? { s: esc(ls[0].descricao || catLabel(ls[0].categoria_id, m)), vis: `<span class="pr-bols">${ls.map(l => { const v = catVisual(l.categoria_id, m); return bol(v.cor, v.icone); }).join('')}</span>` } : null; },
-        fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { s: 'Guardado à parte' }
+        fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { s: 'Guardado à parte' },
+        metas: () => { if (P.modo === 'obra') return null; const ms = S.metas || []; if (!ms.length) return { s: 'Toque para criar a reserva de emergência' }; const x = ms[0], pc = Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)); return { s: `${esc(x.nome)}: ${Math.round(pc * 100)}%${ms.length > 1 ? ` · +${ms.length - 1} meta${ms.length > 2 ? 's' : ''}` : ''}`, tom: pc >= 1 ? 'ok' : '', bar: pc, barTom: 'ok' }; }
       };
       const NOME = { fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: 'Caixa da obra', ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
@@ -2867,6 +2969,8 @@
         ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
         ${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} aqui em Mais` : ''}`, 'data-go="montar"')}
         ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
+        ${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}
+        ${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}
         ${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}
         ${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}
         ${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}
@@ -4443,6 +4547,8 @@
       case 'orc-editar': orcEditar(id); break;
       case 'exportar': exportar(a.dataset.t, a); break;
       case 'est-ver': verEstranhos(); break;
+      case 'meta-nova': metaNova(a.dataset.p); break;
+      case 'meta-abrir': metaAbrir(id); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'imp-cancelar': S.imp = null; render(); break;
       case 'imp-salvar': salvarImp(a); break;
