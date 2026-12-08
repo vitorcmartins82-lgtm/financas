@@ -3,22 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Finanças</title>
-  <meta name="theme-color" content="#000000">
+  <title>Merréis</title>
+  <meta name="theme-color" content="#0c1611">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Finanças">
+  <meta name="apple-mobile-web-app-title" content="Merréis">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg?v=2.25.0" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2.25.0">
+  <link rel="icon" href="icons/icon.svg?v=2.26.0" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2.26.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="app.css?v=2.25.0">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css?v=2.26.0">
   <script>
     try { const t = localStorage.getItem('fin_theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try { const m = JSON.parse(localStorage.getItem('fin_marca') || '"merreis"') === 'vasco' ? 'vasco' : 'merreis'; document.documentElement.dataset.marca = m;
+      if (m === 'vasco') { document.title = 'Finanças'; document.querySelector('meta[name=theme-color]').content = '#000000'; } } catch (e) { document.documentElement.dataset.marca = 'merreis'; }
   </script>
 </head>
 <body>
@@ -36,7 +38,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="config.js?v=2.25.0"></script>
-  <script src="app.js?v=2.25.0"></script>
+  <script src="config.js?v=2.26.0"></script>
+  <script src="app.js?v=2.26.0"></script>
 </body>
 </html>

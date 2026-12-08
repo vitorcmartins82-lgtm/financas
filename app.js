@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.25.0';
+  const VERSION = '2.26.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -53,6 +53,11 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
+  // marca/visual do app: 'merreis' (padrão, goiaba) ou 'vasco' (camisa preta). Trocar recarrega a página.
+  const MARCA = store.get('fin_marca', 'merreis') === 'vasco' ? 'vasco' : 'merreis', MER = MARCA === 'merreis';
+  const LEMA = MER ? 'Seu dinheiro em ordem' : 'Bora, Gigante!';
+  const mascote = (tipo = '') => `<span class="masc" aria-hidden="true" style="background-image:url('icons/mascote${tipo ? '-' + tipo : ''}.svg')"></span>`;
+  const recado = (txt, tipo = '', go = '') => `<div class="recado ${tipo}" ${go ? `role="button" data-go="${go}"` : ''}>${mascote(tipo)}<span>${txt}</span></div>`;
 
   const ICON = {
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
@@ -1073,6 +1078,7 @@
       ${outras.length ? `<div class="section-title">Outras categorias</div><div class="card or-lista">${outras.map(c => vazio(c, 0)).join('')}</div>` : ''}`;
     const tl = o.reduce((t, x) => t + x.lim, 0), tg = o.reduce((t, x) => t + x.gasto, 0), tf = o.reduce((t, x) => t + x.falta, 0), pc = tg / tl;
     return `${top}
+      ${MER ? (o.some(x => x.pct >= 1) ? recado(`<b>${esc(o[0].nome)} passou ${fmt(o[0].gasto - o[0].lim)}</b> do limite. Dá para compensar em outra categoria?`, 'seria') : o.some(x => x.pct >= 0.8) ? recado(`<b>${esc(o[0].nome)}</b> já está perto do limite. Olho nele!`, 'seria') : recado('Tudo dentro do orçamento até agora. Continue assim!')) : ''}
       <section class="hero or-hero">
         <div class="label">🎯 Gastou do orçamento de ${mesN}</div>
         <div class="big num">${Math.round(pc * 100)}%</div>
@@ -1554,7 +1560,7 @@
       `DTSTART;VALUE=DATE:${icsDia(x.data)}`,
       `DTEND;VALUE=DATE:${icsDia(addDays(x.data, 1))}`,
       `SUMMARY:${icsTxt(x.lance ? x.titulo : `${x.tipo === 'receita' ? '💰 Receber' : '💸 Pagar'}: ${x.titulo} · ${fmt(x.valor)}`)}`,
-      `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app Finanças. Bora, Gigante!`)}`,
+      `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app ${MER ? 'Merréis' : 'Finanças'}. ${LEMA}!`)}`,
       'TRANSP:TRANSPARENT',
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(x.titulo)}`, 'TRIGGER:-PT15H', 'END:VALARM',
       'END:VEVENT'].map(icsDobra).join('\r\n'));
@@ -1630,9 +1636,15 @@
     agenda: 'Tabela do campeonato: cada vencimento é um jogo marcado.',
     album: 'Respeita a camisa.'
   };
+  if (MER) Object.assign(FRASES, {
+    painel: 'Cada real guardado é uma goiaba no pé.', lancamentos: 'Lançou, tá anotado. Nada passa batido.', fixas: 'Conta fixa em dia, cabeça tranquila.',
+    mais: 'Tudo em ordem, tintim por tintim.', contas: 'Cada conta no seu lugar.', categorias: 'Saber para onde vai é meio caminho.', porcat: 'Onde o dinheiro está escapando?',
+    catdet: 'Olho em cada gasto.', cartoes: 'Fatura conferida não assusta.', previsao: 'Mês planejado, mês sem susto.', fechar: 'Fechou o mês? Confere o saldo real de cada conta.',
+    avisos: 'De olho nos gastos que fogem do combinado.', rateio: 'Cada um paga a sua parte.', agenda: 'Cada vencimento no seu dia.', album: 'Suas figurinhas.'
+  });
 
   function rodapeVasco() {
-    if (S.view === 'album') return '';
+    if (S.view === 'album' || MER) return '';
     const vistas = Object.keys(FRASES), x = figDoDia(vistas.indexOf(S.view) + 1);
     return `<div class="vasco-rodape" role="button" data-go="album">
       ${x ? figCard(x.f, x.n, 'mini') : figCard(null, 1, 'mini vazia')}
@@ -2241,7 +2253,7 @@
     S.painelCfg = c; store.set('fin_painel', c); render();
     try { await api.meta.set('painel', c); } catch (e) { /* fica salvo neste aparelho */ }
   }
-  const blocosOn = () => { const c = cfgPainel(); return c.ordem.filter(k => !c.off.includes(k)); };
+  const blocosOn = () => { const c = cfgPainel(); return c.ordem.filter(k => !c.off.includes(k) && !(MER && k === 'vasco')); };
   const blocosOff = () => { const c = cfgPainel(); return c.ordem.filter(k => c.off.includes(k)); };
 
   // gastos do mês por categoria principal, no mesmo critério do fluxo (só o que já saiu)
@@ -2290,6 +2302,16 @@
   ];
   const atalhos = () => `<div class="at-row">${ATALHOS.map(([n, a, d]) => `<button class="at" ${a}><span class="at-i">${AT_SVG(d)}</span><small>${n}</small></button>`).join('')}</div>`;
 
+  // a goiaba dá o recado do dia (sem números: o detalhe fica nas telas)
+  function recadoPainel(P) {
+    if (P.modo === 'obra') return '';
+    const h = hoje(), { fim } = mesRange(mesDe(h)), falta = Math.round((new Date(fim + 'T12:00:00') - new Date(h + 'T12:00:00')) / 864e5);
+    let o = []; try { o = orcStatus().filter(x => x.pct >= 1); } catch (e) {}
+    if (o.length) return recado(`<b>${esc(o[0].nome)} passou do limite.</b> Que tal segurar até o fim do mês?`, 'seria', 'orcamento');
+    if (falta <= 0) return recado('Último dia do mês! Amanhã é dia de <b>fechar o mês</b> e conferir os saldos.', 'festa', 'fechar');
+    if (P.previsao < 0) return recado(`Faltam ${falta} dias e a previsão é <b>fechar no vermelho</b>. Bora segurar os gastos?`, 'seria', 'previsao');
+    return recado(`Faltam ${falta} dia${falta > 1 ? 's' : ''} e a previsão é <b>fechar no azul</b>. Tá indo bem!`, '', 'previsao');
+  }
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
@@ -2431,9 +2453,9 @@
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
     };
 
-    const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + avisoOrcamento());
+    const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
     const mes = nomeMes(mesDe(h));
-    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
+    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${LEMA}</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
       <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
@@ -2493,7 +2515,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      return `${topo}${atalhos()}${atras}${hero}<div class="pr-lista">${tiles.join('')}</div>
+      return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
 
@@ -2579,7 +2601,7 @@
       : temDv ? `<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>No Inter ${fmt(cxo)} ${dv > 0 ? `+ ${fmt(dv)} que está com você (a devolver)` : `− ${fmt(-dv)} que a obra te deve`}</span></div>` : '';
 
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
-    return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, `${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!`, `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
+    return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, `${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${LEMA}`, `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
       ${caixaSeg()}
       <section class="hero ${P.modo === 'obra' ? 'obra' : ''}">
         <div class="label">${heroLabel}</div>
@@ -3036,13 +3058,14 @@
       </div>
       ${blocosOff().filter(k => !['fgts', 'vasco'].includes(k)).length ? `<div class="section-title">Fora do Painel</div><div class="list">${blocosOff().filter(k => !['fgts', 'vasco'].includes(k)).map(k => { const b = BLOCO[k]; return row(b.ic, b.n, b.d, b.go ? `data-go="${b.go}"` : `data-action="${b.act}"${b.c ? ` data-c="${b.c}"` : ''}`); }).join('')}</div>` : ''}
       <div class="section-title">Aparência</div>
-      <div class="list">${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}</div>
+      <div class="list">${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}</div>
+      <div class="list" style="margin-top:8px">${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}</div>
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
       <div class="section-title">Conta</div>
       <div class="list">${row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', '')}</div>
-      <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">Finanças v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
+      <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${MER ? 'Merréis' : 'Finanças'} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
   }
 
   function viewContas() {
@@ -4610,6 +4633,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
+      case 'trocar-marca': store.set('fin_marca', MER ? 'vasco' : 'merreis'); location.reload(); break;
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
