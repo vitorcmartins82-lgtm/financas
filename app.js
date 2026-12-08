@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.24.1';
+  const VERSION = '2.25.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -75,7 +75,7 @@
   const CATEGORIAS_PADRAO = [
     ['Receitas', 'receita', '#22c55e', '💰', ['Salário', '13º e férias', 'Reembolsos', 'Rendimentos', 'Outras receitas']],
     ['Moradia', 'despesa', '#f97316', '🏠', ['Aluguel ou prestação', 'Condomínio', 'Energia', 'Água', 'Gás', 'Manutenção', 'Itens para casa']],
-    ['Alimentação', 'despesa', '#ef4444', '🍽️', ['Supermercado', 'Restaurantes, bares e lanchonetes', 'Delivery de alimentos', 'Padaria e café']],
+    ['Alimentação', 'despesa', '#ef4444', '🍽️', ['Supermercado', 'Restaurantes, bares e lanchonetes', 'Delivery de alimentos', 'Padaria e lanche', 'Bebidas', 'Café']],
     ['Telecomunicação', 'despesa', '#06b6d4', '📱', ['Celular', 'Internet', 'TV']],
     ['Transporte', 'despesa', '#3b82f6', '🚗', ['Postos de gasolina', 'Estacionamentos', 'App de transporte', 'Pedágio', 'Manutenção do carro', 'IPVA e licenciamento', 'Locação de veículos']],
     ['Saúde e bem-estar', 'despesa', '#10b981', '💊', ['Farmácia', 'Ótica', 'Consultas e exames', 'Plano de saúde', 'Academia']],
@@ -91,6 +91,18 @@
     ['Caixa da obra', 'neutro', '#eab308', '🏗️', []],
     ['Não é gasto', 'neutro', '#64748b', '🔁', ['Transferência mesma titularidade', 'Pagamento de fatura', 'Aplicação e resgate']]
   ];
+  // ícone próprio de cada subcategoria (o resto usa o da categoria-mãe)
+  const ICONE_SUB = { 'Supermercado': '🛒', 'Restaurantes, bares e lanchonetes': '🍽️', 'Delivery de alimentos': '🛵', 'Padaria e lanche': '🥐', 'Bebidas': '🍺', 'Café': '☕', 'Aluguel ou prestação': '🔑', 'Condomínio': '🏢', 'Energia': '💡', 'Água': '🚿', 'Gás': '🔥', 'Postos de gasolina': '⛽', 'App de transporte': '🚕', 'Estacionamentos': '🅿️', 'Farmácia': '💊', 'Academia': '🏋️', 'Streaming': '📺', 'Celular': '📱', 'Internet': '🌐' };
+  // conjuntos sugeridos de subcategorias (Mais → Categorias → Sugestões), para qualquer pessoa montar as suas
+  const SUBS_SUGERIDAS = {
+    'Alimentação': ['Supermercado', 'Restaurantes, bares e lanchonetes', 'Delivery de alimentos', 'Padaria e lanche', 'Bebidas', 'Café', 'Açougue e hortifrúti'],
+    'Moradia': ['Aluguel ou prestação', 'Condomínio', 'Energia', 'Água', 'Gás', 'Internet', 'Manutenção', 'Itens para casa', 'Diarista'],
+    'Transporte': ['Postos de gasolina', 'App de transporte', 'Estacionamentos', 'Pedágio', 'Manutenção do carro', 'Seguro do veículo', 'IPVA e licenciamento', 'Ônibus e metrô'],
+    'Saúde e bem-estar': ['Farmácia', 'Consultas e exames', 'Plano de saúde', 'Academia', 'Fisioterapia', 'Dentista', 'Ótica'],
+    'Lazer e entretenimento': ['Viagens', 'Passeios e eventos', 'Hobbies', 'Futebol e ingressos', 'Bares e festas'],
+    'Pessoas e família': ['Ajuda a familiares', 'Mesada', 'Presentes em dinheiro', 'Serviços pagos a pessoas', 'Pets', 'Filhos e escola'],
+    'Compras': ['Eletrônicos', 'Vestuário', 'Casa e decoração', 'Marketplace', 'Presentes', 'Beleza e cuidados']
+  };
 
   // =====================================================================
   // Backend: Supabase
@@ -210,7 +222,7 @@
       CATEGORIAS_PADRAO.forEach(([nome, tipo, cor, icone, subs]) => {
         const id = uuid(); ord++;
         db.cats.push({ id, pai_id: null, nome, tipo, cor, icone, ordem: ord, ativa: true, criado_em: now() });
-        subs.forEach((s, i) => db.cats.push({ id: uuid(), pai_id: id, nome: s, tipo, cor, icone, ordem: i + 1, ativa: true, criado_em: now() }));
+        subs.forEach((s, i) => db.cats.push({ id: uuid(), pai_id: id, nome: s, tipo, cor, icone: ICONE_SUB[s] || icone, ordem: i + 1, ativa: true, criado_em: now() }));
       });
       const h = hoje(); const ini = addDays(h, -40);
       const conta = (nome, icone, cor, saldo, tipo = 'corrente') => { const c = { id: uuid(), nome, tipo, instituicao: nome, cor, icone, saldo_inicial: saldo, data_saldo_inicial: ini, incluir_no_total: true, ativa: true, ordem: db.contas.length, criado_em: now() }; db.contas.push(c); return c.id; };
@@ -228,7 +240,7 @@
       L(-4, 'despesa', 96.40, 'Drogaria Araujo', inter, 'Farmácia');
       L(-6, 'despesa', 142.00, 'Restaurante', inter, 'Restaurantes, bares e lanchonetes', { etiquetas: ['fim de semana'] });
       L(-8, 'despesa', 34.50, 'Uber', inter, 'App de transporte');
-      L(-9, 'despesa', 23.00, 'Padaria', din, 'Padaria e café');
+      L(-9, 'despesa', 23.00, 'Padaria', din, 'Padaria e lanche');
       L(-12, 'despesa', 320.00, 'Shopee', inter, 'Marketplace');
       L(-14, 'despesa', 77.15, 'Seguro de vida', itau, 'Vida');
       L(-15, 'despesa', 61.20, 'Compra sem categoria', inter, 'A classificar');
@@ -1014,9 +1026,12 @@
     const L = orcLim(), m = catMap(); if (!Object.keys(L).length) return [];
     let cs = []; try { cs = catsDoMes({ modo: 'pessoal' }); } catch (e) {}
     const by = Object.fromEntries(cs.filter(x => x.id).map(x => [x.id, x]));
+    const sub = {};
+    Object.keys(L).filter(id => m[id] && m[id].pai_id).forEach(id => sub[id] = { v: 0, falta: 0 });
+    if (Object.keys(sub).length) { const ids = obraIds(), cm = contaMap(); (S.atual || []).forEach(l => { const x = sub[l.categoria_id]; if (!x) return; const k = classeMes(l, m, ids, cm); if (k.fora || k.lado !== 'sai') return; l.pago ? x.v += +l.valor : x.falta += +l.valor; }); }
     return Object.entries(L).filter(([id, v]) => +v > 0 && m[id]).map(([id, lim]) => {
-      const c = m[id], x = by[id] || { v: 0, falta: 0 };
-      return { id, nome: c.nome, icone: c.icone || '🏷️', cor: c.cor || '#64748b', lim: +lim, gasto: x.v, falta: x.falta, pct: x.v / lim, pctTot: (x.v + x.falta) / lim };
+      const c = m[id], x = sub[id] || by[id] || { v: 0, falta: 0 };
+      return { id, nome: c.pai_id ? c.nome.replace(/, bares e lanchonetes$/, '') : c.nome, sub: !!c.pai_id, icone: c.icone || '🏷️', cor: c.cor || '#64748b', lim: +lim, gasto: x.v, falta: x.falta, pct: x.v / lim, pctTot: (x.v + x.falta) / lim };
     }).sort((a, b) => b.pct - a.pct);
   }
   function avisoOrcamento() {
@@ -1078,11 +1093,12 @@
     await salvarOrc(L, `Pus limite em ${n} categoria${n > 1 ? 's' : ''} pela média`);
   }
   function orcEditar(id) {
-    const c = catMap()[id]; if (!c) return; const L = orcLim(), md = (S.orcMedia || {})[id];
+    const c = catMap()[id]; if (!c) return; const L = orcLim(), md = (S.orcMedia || {})[id], subsC = c.pai_id ? [] : S.cats.filter(x => x.pai_id === id && x.ativa);
     openSheet(`<h2><span>${c.icone || '🏷️'} ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você quer gastar, no máximo, por mês nesta categoria?</div>
       <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L[id] > 0 ? moneyInput(L[id]) : ''}" style="font-size:22px">
       ${md ? `<button class="chip" data-act="media" style="margin:10px 0 0">Usar a média: ${fmt(arred(md))}</button>` : ''}
+      ${subsC.length ? `<div class="field-label" style="margin-top:14px">Limite de cada parte (opcional)</div>${subsC.map(x => `<div class="or-sub"><span>${esc(x.icone || '')} ${esc(x.nome.replace(/, bares e lanchonetes$/, ''))}</span><input class="input num" data-sub="${x.id}" inputmode="decimal" placeholder="sem limite" value="${+L[x.id] > 0 ? moneyInput(L[x.id]) : ''}"></div>`).join('')}` : ''}
       <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
       ${+L[id] > 0 ? `<button class="btn ghost" data-act="tirar" style="margin-top:8px">Tirar o limite</button>` : ''}`, body => {
       setTimeout(() => { const i = $('#orc-v', body); if (i) i.focus(); }, 150);
@@ -1091,7 +1107,10 @@
         if (a === 'media') { $('#orc-v', body).value = moneyInput(arred(md)); return; }
         const novo = { ...orcLim() };
         if (a === 'tirar') { delete novo[id]; closeSheet(); return salvarOrc(novo, `Limite de ${c.nome} tirado`); }
-        if (a === 'salvar') { const v = parseMoney($('#orc-v', body).value || ''); if (!(v > 0)) { toast('Digite um valor'); return; } novo[id] = Math.round(v * 100) / 100; closeSheet(); return salvarOrc(novo, `Limite de ${c.nome}: ${fmt(v)}`); }
+        if (a === 'salvar') { const v = parseMoney($('#orc-v', body).value || ''); let ns = 0;
+          $$('[data-sub]', body).forEach(i => { const sv = parseMoney(i.value || ''); if (sv > 0) { novo[i.dataset.sub] = Math.round(sv * 100) / 100; ns++; } else delete novo[i.dataset.sub]; });
+          if (v > 0) novo[id] = Math.round(v * 100) / 100; else if (!ns) { toast('Digite um valor'); return; } else delete novo[id];
+          closeSheet(); return salvarOrc(novo, v > 0 ? `Limite de ${c.nome}: ${fmt(v)}${ns ? ` · ${ns} parte${ns > 1 ? 's' : ''}` : ''}` : `${ns} limite${ns > 1 ? 's' : ''} em ${c.nome}`); }
       };
     });
   }
@@ -3153,6 +3172,25 @@
     });
   }
 
+  function subSugestoes(id) {
+    const t = catMap()[id]; if (!t) return;
+    const tem = S.cats.filter(c => c.pai_id === id), faltam = (SUBS_SUGERIDAS[t.nome] || []).filter(n => !tem.some(x => semAcento(x.nome) === semAcento(n)));
+    let marc = new Set(faltam);
+    const html = () => `<h2><span>✨ Subdivisões de ${esc(t.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Marque as que fazem sentido para você. Depois dá para renomear, desligar ou criar outras em "+ sub".</div>
+      <div class="chips" style="flex-wrap:wrap;overflow:visible">${faltam.map(n => `<button class="chip ${marc.has(n) ? 'on' : ''}" data-n="${esc(n)}">${esc(ICONE_SUB[n] || t.icone)} ${esc(n)}</button>`).join('')}</div>
+      <button class="btn" data-act="criar" style="margin-top:14px" ${marc.size ? '' : 'disabled'}>Criar ${marc.size}</button>`;
+    openSheet(html(), body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.n) { const n = b.dataset.n; marc.has(n) ? marc.delete(n) : marc.add(n); body.innerHTML = html(); return; }
+        if (b.dataset.act === 'criar') { b.disabled = true; let o = tem.length;
+          try { for (const n of faltam.filter(x => marc.has(x))) await api.cats.save({ nome: n, icone: ICONE_SUB[n] || t.icone, ativa: true, tipo: t.tipo, cor: t.cor, pai_id: t.id, ordem: ++o }); }
+          catch (e) { toast('Erro: ' + e.message); }
+          closeSheet(); await refresh(); toast(`${marc.size} subdivisão${marc.size > 1 ? 'ões' : ''} criada${marc.size > 1 ? 's' : ''} em ${t.nome}`); }
+      };
+    });
+  }
   function viewCategorias() {
     const tops = S.cats.filter(c => !c.pai_id);
     return `${topbar('Categorias', 'Toque para ver os gastos · ✏️ para editar', `<button class="icon-btn" data-action="nova-cat" aria-label="Nova categoria">${ICON.plus}</button>`, 'mais')}
@@ -3165,7 +3203,7 @@
             <button class="chip" data-action="editar-cat" data-id="${t.id}" aria-label="Editar categoria">✏️ Editar</button>
           </div>
           <div class="chips" style="flex-wrap:wrap;overflow:visible">${subs.map(s => `<button class="chip" data-action="ver-cat" data-id="${s.id}" style="${s.ativa ? '' : 'opacity:.45;text-decoration:line-through'}">${esc(s.nome)}</button>`).join('')}
-            <button class="chip" data-action="nova-sub" data-id="${t.id}" style="color:var(--accent-2)">+ sub</button></div>
+            <button class="chip" data-action="nova-sub" data-id="${t.id}" style="color:var(--accent-2)">+ sub</button>${(SUBS_SUGERIDAS[t.nome] || []).some(n => !subs.some(x => semAcento(x.nome) === semAcento(n))) ? `<button class="chip" data-action="sub-sug" data-id="${t.id}">✨ Sugestões</button>` : ''}</div>
         </div>`;
       }).join('')}`;
   }
@@ -3240,7 +3278,7 @@
   const REGRAS = [
     [/ifood|rappi|ze delivery/, 'Delivery de alimentos'], [/uber|99 ?pop|cabify/, 'App de transporte'],
     [/posto|shell|ipiranga|petrobras|gasolina|combust/, 'Postos de gasolina'], [/drogaria|farmacia|droga|araujo|pacheco|raia/, 'Farmácia'],
-    [/supermercado|mercado(?! ?livre| ?pago)|carrefour|atacad|verdemar/, 'Supermercado'], [/padaria|cafe|panific/, 'Padaria e café'],
+    [/supermercado|mercado(?! ?livre| ?pago)|carrefour|atacad|verdemar/, 'Supermercado'], [/padaria|panific|lanchonete|salgad/, 'Padaria e lanche'], [/cafe|cafeteria|starbucks|kopenhagen/, 'Café'], [/adega|bebida|cervej|distribuidora|emporio de bebidas/, 'Bebidas'],
     [/netflix|spotify|disney|prime video|hbo|globoplay|youtube/, 'Streaming'], [/apple|icloud/, 'Apple e iCloud'],
     [/shopee|mercado ?livre|amazon|aliexpress|shein|magalu/, 'Marketplace'], [/restaurante| bar |lanchonete|pizzaria|hamburg|churrasc/, 'Restaurantes, bares e lanchonetes'],
     [/estacion|parking/, 'Estacionamentos'], [/pedagio|sem parar|veloe|conectcar/, 'Pedágio'], [/academia|smart ?fit|bluefit/, 'Academia'],
@@ -3343,7 +3381,9 @@
       } else {
         let lista = catsOrdenadas(F.tipo).slice(0, 7);
         if (F.categoria_id && !lista.some(c => c.id === F.categoria_id) && m[F.categoria_id]) lista = [m[F.categoria_id], ...lista.slice(0, 6)];
-        catsHtml = `<div class="field-label"><span>Categoria</span></div><div class="catgrid">${lista.map(catBtn).join('')}<button class="cat" data-act="cats-all"><span class="e" style="background:var(--card-2)">⋯</span><span class="l">Todas</span></button></div>`;
+        const sel = m[F.categoria_id], topSel = sel ? topCat(sel, m) : null, irmas = topSel ? S.cats.filter(c => c.pai_id === topSel.id && c.ativa).sort((a, b) => ((S.uso[b.id] || 0) - (S.uso[a.id] || 0)) || (a.ordem - b.ordem)) : [];
+        const subRow = irmas.length > 1 ? `<div class="sub-row"><span class="sub-k">${esc(topSel.icone || '')} ${esc(topSel.nome)}: qual?</span><div class="chips">${irmas.map(x => `<button class="chip ${F.categoria_id === x.id ? 'on' : ''}" data-cat="${x.id}">${esc(x.icone ? x.icone + ' ' : '')}${esc(x.nome.replace(/, bares e lanchonetes$/, '').replace(/ de alimentos$/, ' (iFood)'))}</button>`).join('')}</div></div>` : '';
+        catsHtml = `<div class="field-label"><span>Categoria</span></div><div class="catgrid">${lista.map(catBtn).join('')}<button class="cat" data-act="cats-all"><span class="e" style="background:var(--card-2)">⋯</span><span class="l">Todas</span></button></div>${subRow}`;
       }
     }
     const contaChips = (sel, attr) => `<div class="chips" style="padding-top:0">${contas.map(c => `<button class="chip ${sel === c.id ? 'on' : ''}" ${attr}="${c.id}">${esc(c.icone)} ${esc(c.nome)}</button>`).join('')}</div>`;
@@ -3481,9 +3521,7 @@
     if (t.dataset.key) { pressKey(t.dataset.key); return; }
     if (t.dataset.cat) {
       F.categoria_id = t.dataset.cat; F.catManual = true; F.sugInfo = ''; const sg = $('#f-sug', body); if (sg) sg.innerHTML = '';
-      if (F.showAll) { syncForm(body); F.showAll = false; renderLancSheet(body); return; }
-      $$('[data-cat]', body).forEach(b => b.classList.toggle('on', b.dataset.cat === F.categoria_id));
-      return;
+      syncForm(body); F.showAll = false; renderLancSheet(body); return;
     }
     if (t.dataset.cartao) { syncForm(body); const c = listaCartoes().find(x => x.etiqueta === t.dataset.cartao); if (c) { if (F.cartao !== c.etiqueta) { F.cartaoNovo = !F.id || !F.cartaoOrig || F.cartaoNovo; if (F.cartaoNovo && F.data > hoje()) F.data = hoje(); } F.cartao = c.etiqueta; F.conta_id = c.conta_id; if (F.cartaoNovo) F.pago = false; F.contaManual = true; } renderLancSheet(body); return; }
     if (t.dataset.conta && F.cartao) { syncForm(body); F.cartao = null; F.cartaoNovo = false; F.contaManual = true; F.conta_id = t.dataset.conta; F.pago = F.data <= hoje(); renderLancSheet(body); return; }
@@ -4559,6 +4597,7 @@
       case 'editar-conta': abrirConta(S.contas.find(c => c.id === id)); break;
       case 'nova-cat': abrirCategoria(null, null); break;
       case 'nova-sub': abrirCategoria(null, id); break;
+      case 'sub-sug': subSugestoes(id); break;
       case 'editar-cat': abrirCategoria(S.cats.find(c => c.id === id)); break;
       case 'criar-contas-sugeridas': criarContasSugeridas(); break;
       case 'criar-fixas-sugeridas': criarFixasSugeridas(); break;
