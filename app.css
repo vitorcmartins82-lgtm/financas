@@ -1039,3 +1039,11 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .es-l { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .es-l:last-child { border-bottom: 0; }
 .es-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .es-m b { font-size: 15px; } .es-m small { color: var(--muted); font-size: 12.5px; }
 .es-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .es-b .chip { font-size: 12.5px; padding: 6px 11px; }
+
+/* v2.24.1: fluxo do mês igual ao extrato */
+.lc-mov { display: flex; flex-direction: column; gap: 7px; }
+.lc-m { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; }
+.lc-m i { font-style: normal; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+.lc-m i em { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.lc-m.lc-tot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-size: 17px; }
+.lc-m.lc-tot i { color: var(--text); font-weight: 600; } .lc-m.lc-tot b { font-size: 22px; }

@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.24.0';
+  const VERSION = '2.24.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -560,7 +560,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null;
+      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null; S.movDep = {};
       if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -2058,13 +2058,22 @@
   }
 
   // saldo que veio do mês passado + entrou − saiu = saldo de hoje, por grupo de contas (igual ao extrato do banco)
-  function movContas() {
-    const ids = obraIds(), h = hoje(), ini = mesRange(mesDe(h)).ini;
+  // movimento de um mês por grupo de contas: veio do mês anterior + entrou − saiu = fim do mês (ou hoje, no mês corrente)
+  // dep = lançamentos pagos DEPOIS do mês (para voltar do saldo de hoje até o fim daquele mês)
+  function movContas(mes = mesDe(hoje()), lm = S.atual, dep = []) {
+    const ids = obraIds(), { ini, fim } = mesRange(mes);
     const grupo = c => !c || !c.ativa ? null : contaObra(c.id) ? 'obra' : noTotal(c) ? 'sem' : null;
     const cm = contaMap();
     const R = {}; ['sem', 'obra', 'com'].forEach(k => R[k] = { hoje: 0, ent: 0, sai: 0, entObra: 0, saiObra: 0 });
     S.contas.forEach(c => { const g = grupo(c); if (!g) return; const v = S.saldos[c.id] || 0; R[g].hoje += v; R.com.hoje += v; });
-    const lista = [...new Map([...(S.atual || [])].map(l => [l.id, l])).values()].filter(l => l.pago && l.data >= ini);
+    const conta0 = (c, l) => c && (!c.data_saldo_inicial || l.data >= c.data_saldo_inicial);
+    [...new Map((dep || []).map(l => [l.id, l])).values()].filter(l => l.pago && l.data > fim).forEach(l => {
+      const v = +l.valor, co = cm[l.conta_id], cd = cm[l.conta_destino_id], go = conta0(co, l) ? grupo(co) : null, gd = l.tipo === 'transferencia' && conta0(cd, l) ? grupo(cd) : null;
+      const d = l.tipo === 'receita' ? -v : v; // desfaz: receita depois do mês tira, despesa devolve
+      if (l.tipo !== 'transferencia') { if (go) { R[go].hoje += d; R.com.hoje += d; } }
+      else { if (go) { R[go].hoje += v; R.com.hoje += v; } if (gd) { R[gd].hoje -= v; R.com.hoje -= v; } }
+    });
+    const lista = [...new Map([...(lm || [])].map(l => [l.id, l])).values()].filter(l => l.pago && l.data >= ini && l.data <= fim);
     const ehObra = l => isObra(l, ids) || (l.etiquetas || []).includes('emprestimo-obra') || (l.etiquetas || []).includes('obra');
     lista.forEach(l => {
       const v = +l.valor, co = cm[l.conta_id], cd = cm[l.conta_destino_id];
@@ -2721,10 +2730,30 @@
         <div class="muted" style="font-size:13px">${nItens} lançamento${nItens !== 1 ? 's' : ''}${falta > 0.004 ? ` · ${fmt(feito)} ${rec ? 'recebido' : 'pago'} + ${fmt(falta)} ${rec ? 'a receber' : 'a pagar'}` : ''}${!rec && mostraMedia && sai ? ` · ${fmt(sai / PER.dias)}/dia` : ''}</div>
       </div>`;
     }
+    // Mês inteiro, sem busca/filtro: igual ao extrato do banco (veio do mês anterior + entrou − saiu = saldo)
+    let fluxoMov = '';
+    if ((S.per || 'mes') === 'mes' && !S.busca && !S.filtroCat && !S.filtroConta && (!S.filtro || S.filtro === 'todos' || S.filtro === 'tudo') && S.lancMes) {
+      const mm = S.mes || mesDe(h0), atual = mm === mesDe(h0), fut = mm > mesDe(h0);
+      const dep = atual || fut ? [] : (S.movDep = S.movDep || {})[mm];
+      if (!fut && (atual || dep)) {
+        const R = movContas(mm, S.lancMes, dep || []), k = S.caixa === 'obra' ? 'obra' : S.caixa === 'tudo' ? 'com' : 'sem', x = R[k];
+        const ant = nomeMes(addMeses(mm, -1)).split(' ')[0], rot = { sem: 'Seu dinheiro (Itaú e Mercado Pago)', obra: 'Caixa da obra (Inter e Cartão Obra)', com: 'Todas as contas, com a obra' }[k];
+        fluxoMov = `<button class="pl-card lc-fluxo lc-mov" data-action="rm-ir">
+          <span class="pl-k">${rot} · ${esc(PER.label)}</span>
+          <span class="lc-m"><i>Veio de ${ant}</i><b class="num">${fmt(x.veio)}</b></span>
+          <span class="lc-m"><i><em style="background:var(--green)"></em>Entrou</i><b class="num pos">+ ${fmt(x.ent)}</b></span>
+          <span class="lc-m"><i><em style="background:var(--cruz)"></em>Saiu</i><b class="num neg">− ${fmt(x.sai)}</b></span>
+          <span class="lc-m lc-tot"><i>${atual ? 'Em conta hoje' : 'Ficou no fim do mês'}</i><b class="num ${x.hoje < -0.004 ? 'neg' : ''}">${fmt(x.hoje)}</b></span>
+          ${atual && (aPagar > 0.004 || aReceber > 0.004) ? `<small>Ainda ${aReceber > 0.004 ? `vai entrar ${fmt(aReceber)}` : ''}${aPagar > 0.004 && aReceber > 0.004 ? ' e ' : ''}${aPagar > 0.004 ? `vai sair ${fmt(aPagar)}` : ''} até o fim do mês.</small>` : ''}
+          <small>${k === 'sem' && (x.entObra > 0.004 || x.saiObra > 0.004) ? `Passou pelo Itaú dinheiro da obra (entrou ${fmt(x.entObra)}, saiu ${fmt(x.saiObra)}). ` : ''}Toque para ver por categoria ›</small></button>`;
+      } else if (!fut && !dep && !S.movDepLoad) {
+        S.movDepLoad = true; api.lanc.range(addDays(mesRange(mm).fim, 1), h0).then(r => { S.movDep[mm] = r; S.movDepLoad = false; renderLancList(); }).catch(() => { S.movDep[mm] = []; S.movDepLoad = false; });
+      }
+    }
     const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      ${focoTipo ? focoCard : `<button class="pl-card lc-fluxo" data-action="rm-ir">
+      ${focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
         <span class="pl-k">${pes ? 'Seu fluxo' : 'Fluxo'} · ${esc(PER.label)}</span>
         <b class="num pl-big" style="font-size:32px;margin:2px 0 6px">${ent - entP - (sai - saiP) < 0 ? '−' : ''}${fmt(Math.abs(ent - entP - (sai - saiP)))}</b>
         <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>
