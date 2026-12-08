@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.22.0';
+  const VERSION = '2.23.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -440,6 +440,8 @@
     try { S.fgts = (await api.meta.get('fgts')) || null; } catch (e) { S.fgts = S.fgts || null; }
     try { S.orc = (await api.meta.get('orcamento')) || null; } catch (e) { S.orc = S.orc || null; }
     try { S.regras = (await api.meta.get('regras')) || []; } catch (e) { S.regras = S.regras || []; }
+    try { S.estOk = (await api.meta.get('estranhos_ok')) || []; } catch (e) { S.estOk = S.estOk || []; }
+    S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
     carregarFigUrls();
@@ -636,6 +638,54 @@
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
+  }
+
+  // =====================================================================
+  // COBRANÇA ESTRANHA: repetida no mesmo dia, assinatura/conta fixa que subiu, ou gasto bem acima do normal
+  // =====================================================================
+  const chaveEst = d => semAcento(d).replace(/\d+/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !/^(pix|compra|pag|pagto|pagamento|deb|debito|cartao|elo|visa|master|parcela|parc|enviado|para|com|ltda|www|com|br)$/.test(w)).slice(0, 2).join(' ');
+  function estranhos() {
+    if (!S.estHist) { if (!S.estLoad) { S.estLoad = true; api.lanc.range(addDays(hoje(), -150), hoje()).then(r => { S.estHist = r; S.estLoad = false; if (S.view === 'painel') render(); }).catch(() => { S.estHist = []; S.estLoad = false; }); } return []; }
+    const h = hoje(), desde = addDays(h, -10), m = catMap(), ids = obraIds(), ok = new Set(S.estOk || []);
+    const base = S.estHist.filter(l => l.tipo === 'despesa' && !isAjuste(l) && !isObra(l, ids) && !(l.etiquetas || []).includes('fatura-paga') && !/^DUPLICADO:/i.test(l.observacao || ''));
+    const recentes = base.filter(l => l.data >= desde && l.data <= h), out = [], visto = new Set();
+    const dias = (a, b2) => Math.abs((new Date(a + 'T12:00:00') - new Date(b2 + 'T12:00:00')) / 864e5);
+    // 1) repetida: mesma descrição e valor, mesma conta, até 1 dia de diferença
+    recentes.forEach(l => { const k = chaveEst(l.descricao || ''); if (!k) return;
+      const dup = recentes.find(o => o.id !== l.id && o.conta_id === l.conta_id && Math.abs(+o.valor - +l.valor) < 0.005 && chaveEst(o.descricao || '') === k && dias(o.data, l.data) <= 1 && !(o.fixa_id && l.fixa_id && o.fixa_id === l.fixa_id && o.data !== l.data));
+      const key = 'dup:' + [l.id, dup && dup.id].sort().join('|');
+      if (dup && !visto.has(key) && !ok.has(key)) { visto.add(key); out.push({ key, tipo: 'dup', l, o: dup, txt: `${l.descricao || catLabel(l.categoria_id, m)}: cobrado 2 vezes`, det: `${fmt(+l.valor)} em ${fmtCurto(l.data)} e em ${fmtCurto(dup.data)}` }); } });
+    // 2) subiu: mesma conta fixa (ou mesma descrição que se repete todo mês) mais cara que antes
+    recentes.forEach(l => { const k = chaveEst(l.descricao || ''); const antes = base.filter(o => o.id !== l.id && o.data < l.data && o.data >= addDays(l.data, -100) && (l.fixa_id ? o.fixa_id === l.fixa_id : (k && chaveEst(o.descricao || '') === k && o.conta_id === l.conta_id)));
+      if (!antes.length) return;
+      const vs = antes.map(o => +o.valor).sort((a, b2) => a - b2), med = vs[Math.floor(vs.length / 2)], v = +l.valor;
+      const rec = l.fixa_id || ehAssinatura({ descricao: l.descricao, categoria_id: l.categoria_id }, m);
+      const key = 'alto:' + l.id; if (ok.has(key) || out.some(x => x.l.id === l.id)) return;
+      if (rec && antes.length >= 1 && v > med * 1.05 && v - med >= 2) out.push({ key, tipo: 'sub', l, txt: `${l.descricao || catLabel(l.categoria_id, m)}: subiu de preço`, det: `${fmt(v)} agora, antes ${fmt(med)} (+${fmt(v - med)})` });
+      else if (!rec && antes.length >= 3 && v > med * 1.8 && v - med >= 30) out.push({ key, tipo: 'alto', l, txt: `${l.descricao || catLabel(l.categoria_id, m)}: bem acima do normal`, det: `${fmt(v)} em ${fmtCurto(l.data)}; normalmente ${fmt(med)}` });
+    });
+    return out;
+  }
+  function avisoEstranho() {
+    let e = []; try { e = estranhos(); } catch (x) { console.warn('estranhos', x); }
+    if (!e.length) return '';
+    return `<button class="pl-aviso" data-action="est-ver">🔎 ${esc(e[0].txt)}${e.length > 1 ? ` · +${e.length - 1}` : ''} ›</button>`;
+  }
+  function verEstranhos() {
+    const e = estranhos(); if (!e.length) return;
+    const ic = { dup: '👯', sub: '📈', alto: '💥' };
+    openSheet(`<h2><span>🔎 Cobranças para conferir</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">O app achou estas cobranças diferentes do normal nos últimos 10 dias. Confira no banco: se estiver errado, apague ou corrija; se estiver certo, toque em "Está certo" e o aviso some.</div>
+      ${e.map(x => `<div class="es-l"><span class="pr-ic">${ic[x.tipo]}</span><div class="es-m"><b>${esc(x.txt)}</b><small>${esc(x.det)} · ${esc((contaMap()[x.l.conta_id] || {}).nome || '')}</small>
+        <div class="es-b"><button class="chip" data-act="ver" data-id="${x.l.id}">Ver o lançamento</button>${x.o ? `<button class="chip" data-act="ver" data-id="${x.o.id}">Ver o outro</button>` : ''}<button class="chip" data-act="ok" data-k="${esc(x.key)}">Está certo</button></div></div></div>`).join('')}`, body => {
+      body.onclick = async ev => { const b2 = ev.target.closest('button'); if (!b2) return; const a = b2.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (a === 'ver') { closeSheet(); return editarPorId(b2.dataset.id); }
+        if (a === 'ok') { const antes = (S.estOk || []).slice(), l = antes.concat([b2.dataset.k]).slice(-300);
+          try { await api.meta.set('estranhos_ok', l); S.estOk = l; } catch (x) { toast('Erro: ' + x.message); return; }
+          closeSheet(); render(); toast('Aviso tirado', 'Desfazer', async () => { await api.meta.set('estranhos_ok', antes); S.estOk = antes; render(); }); }
+      };
+    });
   }
 
   // =====================================================================
@@ -2252,7 +2302,7 @@
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
     };
 
-    const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoOrcamento());
+    const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + avisoOrcamento());
     const mes = nomeMes(mesDe(h));
     const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · Bora, Gigante!</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
       <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
@@ -4392,6 +4442,7 @@
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
       case 'exportar': exportar(a.dataset.t, a); break;
+      case 'est-ver': verEstranhos(); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'imp-cancelar': S.imp = null; render(); break;
       case 'imp-salvar': salvarImp(a); break;

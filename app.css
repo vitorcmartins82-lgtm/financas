@@ -1034,3 +1034,8 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 /* v2.22: Exportar */
 .ex-c { display: flex; gap: 12px; align-items: flex-start; padding: 16px; margin-bottom: 10px; }
 .ex-c b { display: block; font-size: 15.5px; margin-bottom: 3px; } .ex-c small { color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+/* v2.23: cobrança estranha */
+.es-l { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .es-l:last-child { border-bottom: 0; }
+.es-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .es-m b { font-size: 15px; } .es-m small { color: var(--muted); font-size: 12.5px; }
+.es-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .es-b .chip { font-size: 12.5px; padding: 6px 11px; }
