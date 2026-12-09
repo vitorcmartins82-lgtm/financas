@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.28.0';
+  const VERSION = '2.29.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1802,10 +1802,11 @@
     } else {
       const v = catVisual(l.categoria_id, m); icone = v.icone; cor = v.cor;
       titulo = l.descricao || catLabel(l.categoria_id, m);
-      meta = `${esc(catLabel(l.categoria_id, m))} · ${esc(cm[l.conta_id]?.nome || '?')}`;
+      const tc = (l.etiquetas || []).find(t => /^cartao-/.test(t)), cn = tc && nomeCartao(tc);
+      meta = `${esc(catLabel(l.categoria_id, m))} · ${cn ? '💳 ' + esc(cn) : esc(cm[l.conta_id]?.nome || '?')}`;
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
-    const tags = (l.etiquetas || []).filter(t => !/^imp-/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
+    const tags = (l.etiquetas || []).filter(t => !/^(imp-|cartao-|fatura-paga$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
@@ -2134,7 +2135,7 @@
         <span class="mov-l mov-r"><i>Hoje</i><b class="num ${x.hoje < 0 ? 'neg' : ''}">${fmt(x.hoje)}</b></span></button>`; };
     return `<div class="section-title">Movimento de ${mesNome} até hoje</div>
       <div class="mov">${col('sem', '👤 Sem caixa', '')}${col('obra', '🏗️ Caixa da obra', 'obra')}${col('com', 'Com caixa', '')}</div>
-      <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Igual ao extrato do banco: o que sobrou de ${antNome} + o que entrou − o que saiu = o saldo de hoje. Sem caixa = Itaú e Mercado Pago. Caixa da obra = Inter e Cartão Obra. O iFood fica de fora. O dinheiro passado do Itaú para o Inter conta como saída no Sem caixa e entrada no Caixa da obra. "da obra" mostra o dinheiro da obra que passou pelo Itaú (reembolsos, caixa, repasses). Para ver só os seus gastos por categoria, toque em 📊 Ver o mês por categoria.</div>`;
+      <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Igual ao extrato do banco: o que sobrou de ${antNome} + o que entrou − o que saiu = o saldo de hoje. Sem caixa = suas contas, sem as da obra. Caixa da obra = as contas marcadas como da obra. Benefícios (como iFood) ficam de fora. Dinheiro passado da sua conta para a da obra conta como saída no Sem caixa e entrada no Caixa da obra. Para ver só os seus gastos por categoria, toque em 📊 Ver o mês por categoria.</div>`;
   }
 
   // caixa da obra mês a mês (modo Caixa da obra)
@@ -2863,7 +2864,7 @@
       const dep = atual || fut ? [] : (S.movDep = S.movDep || {})[mm];
       if (!fut && (atual || dep)) {
         const R = movContas(mm, S.lancMes, dep || []), k = S.caixa === 'obra' ? 'obra' : S.caixa === 'tudo' ? 'com' : 'sem', x = R[k];
-        const ant = nomeMes(addMeses(mm, -1)).split(' ')[0], rot = { sem: 'Seu dinheiro (Itaú e Mercado Pago)', obra: 'Caixa da obra (Inter e Cartão Obra)', com: 'Todas as contas, com a obra' }[k];
+        const ant = nomeMes(addMeses(mm, -1)).split(' ')[0], nomesC = f => { const ns = S.contas.filter(c => c.ativa && f(c)).map(c => c.nome); return ns.length > 3 ? ns.slice(0, 3).join(', ') + '…' : ns.join(' e ').replace(/ e (?=.* e )/g, ', '); }, rot = { sem: `Seu dinheiro (${nomesC(c => noTotal(c) && !contaObra(c.id) && !/^cart[aã]o/i.test(c.nome))})`, obra: `Caixa da obra (${nomesC(c => contaObra(c.id))})`, com: 'Todas as contas, com a obra' }[k];
         fluxoMov = `<button class="pl-card lc-fluxo lc-mov" data-action="rm-ir">
           <span class="pl-k">${rot} · ${esc(PER.label)}</span>
           <span class="lc-m"><i>Veio de ${ant}</i><b class="num">${fmt(x.veio)}</b></span>
@@ -2885,10 +2886,15 @@
         <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>
         <span class="lc-l"><i style="background:var(--cruz)"></i>Saiu ${fmt(sai - saiP)}${saiP > 0.004 ? ` <em>· falta ${fmt(saiP)}</em>` : ''}</span>
         <small>${pes ? 'Só o que já aconteceu, sem obra, iFood e transferências. ' : 'Só o que já aconteceu. '}Toque para ver por categoria ›</small></button>`}
-      ${grupos.length ? grupos.map(g => {
-        const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
-        return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`;
-      }).join('') : `<div class="empty"><div class="e">🔍</div>Nenhum lançamento aqui.</div>`}`;
+      ${grupos.length ? (() => {
+        const bloco = g => { const tot = g.itens.reduce((s, l) => s + (l.tipo === 'receita' ? +l.valor : l.tipo === 'despesa' ? -l.valor : 0), 0);
+          return `<div class="day-head"><span>${fmtDia(g.data)}</span><span class="num">${tot ? fmt(tot) : ''}</span></div><div class="list">${(asc ? agruparFaturas(g.itens) : g.itens).map(l => itemOuFatura(l, { m, cm, payBtn: asc })).join('')}</div>`; };
+        // o que ainda vai vencer fica separado, embaixo, para não misturar com o que já aconteceu
+        const fut = asc || S.busca ? [] : grupos.filter(g => g.data > h0), ja = grupos.filter(g => !fut.includes(g));
+        const nF = fut.reduce((t, g) => t + g.itens.length, 0);
+        return (ja.length ? ja.map(bloco).join('') : `<div class="empty"><div class="e">🗓️</div>Nada aconteceu ainda neste período.</div>`)
+          + (fut.length ? `<button class="lc-fut" data-action="lc-fut">⏳ Ainda vai acontecer · ${nF} lançamento${nF > 1 ? 's' : ''}<em>${S.lcFut ? 'esconder ▴' : 'ver ▾'}</em></button>${S.lcFut ? [...fut].reverse().map(bloco).join('') : ''}` : '');
+      })() : `<div class="empty"><div class="e">🔍</div>Nenhum lançamento aqui.</div>`}`;
   }
 
   async function runSearch(t) {
@@ -3116,35 +3122,20 @@
   // =====================================================================
   // MAIS / CONTAS / CATEGORIAS
   // =====================================================================
+  const recurso = k => true; // v2.29: trocado por opções liga/desliga na próxima parte
   function viewMais() {
     const tema = document.documentElement.dataset.theme;
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
+    const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list" style="margin-top:6px">
-        ${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}
-        ${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} aqui em Mais` : ''}`, 'data-go="montar"')}
-        ${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}
-        ${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}
-        ${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}
-        ${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}
-        ${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}
-        ${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}
-        ${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}
-        ${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}
-        ${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}
-        ${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}
-        ${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}
-        ${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}
-        ${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}
-        ${row('📱', 'Rateio Vivo', 'Quem já pagou a parte do plano e cobrança pelo WhatsApp', 'data-go="rateio"')}
-        ${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}
-        ${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}
-        ${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}
-      </div>
-      ${blocosOff().filter(k => !['fgts', 'vasco'].includes(k)).length ? `<div class="section-title">Fora do Painel</div><div class="list">${blocosOff().filter(k => !['fgts', 'vasco'].includes(k)).map(k => { const b = BLOCO[k]; return row(b.ic, b.n, b.d, b.go ? `data-go="${b.go}"` : `data-action="${b.act}"${b.c ? ` data-c="${b.c}"` : ''}`); }).join('')}</div>` : ''}
-      <div class="section-title">Aparência</div>
-      <div class="list">${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}</div>
-      <div class="list" style="margin-top:8px">${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}</div>
+      ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
+        `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
+        recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
+        recurso('obra') ? `${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Rateio Vivo', 'Quem já pagou a parte do plano e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
+      ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
+        `${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
+      ${grupo('⚙️ Configurações', 'Do seu jeito', [
+        `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, recurso('vasco') || !MER ? `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}` : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
@@ -4647,6 +4638,7 @@
       case 'pc-tipo': S.pcTipo = a.dataset.t; render(); break;
       case 'pc-modo': S.pcModo = a.dataset.m; render(); break;
       case 'det-tab': S.det.tab = a.dataset.t; render(); break;
+      case 'lc-fut': S.lcFut = !S.lcFut; renderLancList(); break;
       case 'jg-aba': S.jgAba = a.dataset.a; render(); break;
       case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; toast(t.ok ? `${t.ic} ${t.n}: conquistado!` : `${t.ic} ${t.n}: ${t.dica}`); break; }
       case 'det-todos': S.det.all = true; render(); break;

@@ -1183,3 +1183,27 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .pr-r .pr-bol { background: #fff !important; border: 2px solid #141414; box-shadow: none; margin-left: 0; width: 26px; height: 26px; font-size: 13px; }
 :root[data-marca="merreis"] .pr-r .pr-bol:nth-child(n+4) { display: none; }
 :root[data-marca="merreis"] .pr-r .pr-cards i { box-shadow: 0 0 0 2px #141414; }
+/* v2.29: o que ainda vai acontecer fica separado em Lançamentos */
+.lc-fut { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 18px 0 6px; padding: 13px 16px; border-radius: 16px; background: var(--card-2); color: var(--text); font: inherit; font-weight: 700; font-size: 14.5px; border: 2px dashed var(--line); cursor: pointer; text-align: left; }
+.lc-fut em { font-style: normal; color: var(--muted); font-weight: 600; font-size: 13px; }
+:root[data-marca="merreis"] .lc-fut { border-color: var(--stk); }
+/* v2.29: Mais em grupos + figurinha em Lançamentos e Mais */
+.mais-g .section-title { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.mais-g .section-title small { font-size: 12.5px; font-weight: 500; color: var(--muted); text-transform: none; letter-spacing: 0; }
+:root[data-marca="merreis"] .mais-g .section-title { font-family: 'Bowlby One', Fredoka, sans-serif; font-weight: 400; font-size: 17px; color: var(--text); margin-top: 22px; }
+:root[data-marca="merreis"] .list .item .avatar, :root[data-marca="merreis"] .item .avatar { border: 2px solid var(--stk); box-shadow: 2px 2px 0 var(--sh); }
+:root[data-marca="merreis"][data-theme="light"] .list { background: #fff; }
+:root[data-marca="merreis"] .list .item { border-bottom: 2px solid color-mix(in srgb, var(--stk) 14%, transparent); }
+:root[data-marca="merreis"] .list .item:last-child { border-bottom: 0; }
+:root[data-marca="merreis"] .day-head { font-family: Fredoka, sans-serif; font-weight: 600; color: var(--text); margin-top: 18px; }
+:root[data-marca="merreis"] .day-head .num { color: var(--muted); }
+:root[data-marca="merreis"] .chip { border: 2px solid var(--stk); box-shadow: 2px 2px 0 var(--sh); }
+:root[data-marca="merreis"] .chip.on { border-color: var(--stk); }
+:root[data-marca="merreis"] .search, :root[data-marca="merreis"] .input { border: 2px solid var(--stk); }
+:root[data-marca="merreis"] .lc-mov { background: #ffd23f; color: #141414; transform: rotate(-.6deg); }
+:root[data-marca="merreis"] .lc-mov .pl-k, :root[data-marca="merreis"] .lc-mov .lc-m i { color: rgba(20,20,20,.75); }
+:root[data-marca="merreis"] .lc-mov .lc-m.lc-tot i, :root[data-marca="merreis"] .lc-mov b { color: #141414; }
+:root[data-marca="merreis"] .lc-mov .num.pos { color: #0f5132; } :root[data-marca="merreis"] .lc-mov .lc-tot { border-top-color: rgba(0,0,0,.25); }
+:root[data-marca="merreis"] .badge { border: 1.5px solid var(--stk); }
+:root[data-marca="merreis"] .lc-mov .num.neg, :root[data-marca="merreis"] .lc-mov b.neg { color: #9f1239; }
+:root[data-marca="merreis"] .mais-g .section-title small { font-family: Inter, system-ui, sans-serif; font-weight: 500; font-size: 12.5px; }
