@@ -1258,3 +1258,17 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .lc-apagar small { font-size: 12px; color: var(--muted); font-style: normal; } .lc-ap-m { margin-top: 2px; font-size: 13px !important; } :root[data-marca="merreis"] .lc-apagar small { color: rgba(20,20,20,.7); } :root[data-marca="merreis"] .lc-apagar .lc-ap-m b.neg { color: #9f1239; }
 
 .lc-ap-mes { display: block; font-family: 'Bowlby One', Fredoka, sans-serif; font-size: 28px; font-weight: 400; line-height: 1.05; letter-spacing: -.5px; } .lc-ap-sec { display: block; margin: 8px 0 2px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); } :root[data-marca="merreis"] .lc-ap-sec { color: rgba(20,20,20,.7); }
+
+/* v2.34 previsto x gasto */
+.or-bar { position: relative; }
+.or-bar .or-rt { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--text); opacity: .75; border-radius: 2px; }
+.or-leg i.rt { width: 3px; height: 11px; vertical-align: -2px; background: var(--text); opacity: .75; }
+.or-comida { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.or-cb { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 12px; border-radius: 16px; background: var(--card); border: 2.5px solid var(--stk, var(--line)); box-shadow: 3px 3px 0 var(--sh, transparent); color: var(--text); font: inherit; min-width: 0; }
+.or-ct { display: flex; align-items: center; gap: 6px; } .or-ct b { font-size: 14.5px; } .or-ci { font-size: 20px; }
+.or-pm { display: flex; flex-direction: column; gap: 1px; } .or-pm span { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; min-width: 0; } .or-pm small { font-size: 11px; color: var(--muted); } .or-pm b { font-size: 14px; white-space: nowrap; }
+.or-rtx { font-size: 11.5px; line-height: 1.35; color: var(--muted); } .or-rtx.ok { color: var(--green); } .or-rtx.warn { color: #b45309; } .or-rtx.bad { color: var(--cruz, #e11d48); }
+.or-subs { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; } .or-subs span { display: flex; justify-content: space-between; gap: 4px; } .or-subs b { color: var(--text); font-weight: 700; }
+.or-nota { font-size: 11.5px; margin: 8px 4px 0; }
+b.warn { color: #b45309; }
+@media (max-width: 360px) { .or-comida { grid-template-columns: 1fr; } }

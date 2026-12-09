@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.33.0';
+  const VERSION = '2.34.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1084,40 +1084,110 @@
     const antes = { ...orcLim() }, novo = { lim, atualizado: hoje() };
     try { await api.meta.set('orcamento', novo); S.orc = novo; render(); toast(msg, 'Desfazer', async () => { const v = { lim: antes, atualizado: hoje() }; await api.meta.set('orcamento', v); S.orc = v; render(); toast('Desfeito'); }); } catch (e) { toast('Erro: ' + e.message); }
   }
+  // v2.34: PREVISTO x MEDIDO com o ritmo do mês, e a comida em dois blocos (em casa x fora, iFood incluído)
+  function ritmoMes() { const h = hoje(), fim = mesRange(mesDe(h)).fim, dm = +fim.slice(8), d = +h.slice(8); return { d, dm, f: d / dm }; }
+  const COMIDA = {
+    casa: { n: 'Mercado em casa', ic: '🛒', d: 'supermercado, padaria, açougue e bebidas', subs: ['Supermercado', 'Padaria e lanche', 'Açougue e hortifrúti', 'Bebidas'] },
+    fora: { n: 'Comer fora', ic: '🛵', d: 'delivery, restaurante e café', subs: ['Restaurantes, bares e lanchonetes', 'Delivery de alimentos', 'Café'] }
+  };
+  function comidaLado(c) { if (!c) return null; for (const k in COMIDA) if (COMIDA[k].subs.includes(c.nome)) return k; if (/delivery|ifood|restaura|lanchonete/i.test(c.nome)) return 'fora'; if (/mercado|padaria|a[çc]ougue|hortifr|sacol/i.test(c.nome)) return 'casa'; return null; }
+  // conta TODO gasto de comida do mês, de qualquer conta (iFood também), menos a obra. Compra no cartão conta como gasto já feito.
+  function comidaStatus(lista = S.atual, mm = mesDe(hoje())) {
+    const m = catMap(), ids = obraIds(), L = orcLim(), { ini, fim } = mesRange(mm), R = { semDiv: 0 };
+    Object.keys(COMIDA).forEach(k => R[k] = { k, ...COMIDA[k], v: 0, falta: 0, subs: {}, lim: +L['g:' + k] || 0 });
+    [...new Map((lista || []).map(l => [l.id, l])).values()].forEach(l => {
+      if (l.tipo !== 'despesa' || l.data < ini || l.data > fim || isObra(l, ids)) return;
+      const c = m[l.categoria_id]; if (!c) return; const k = comidaLado(c), feito = l.pago || !!tagCartao(l);
+      if (!k) { if (!c.pai_id && /^alimenta/i.test(c.nome) && feito) R.semDiv += +l.valor; return; }
+      const x = R[k]; if (feito) { x.v += +l.valor; x.subs[c.id] = (x.subs[c.id] || 0) + +l.valor; } else x.falta += +l.valor;
+    });
+    const r = ritmoMes();
+    Object.keys(COMIDA).forEach(k => { const x = R[k]; x.pct = x.lim ? x.v / x.lim : 0; x.pctTot = x.lim ? (x.v + x.falta) / x.lim : 0; x.esp = x.lim * r.f; x.proj = r.d >= 3 ? x.v / r.d * r.dm : 0; });
+    return R;
+  }
+  // texto do ritmo: compara o gasto com o que "deveria" ter ido até hoje
+  function ritmoTxt(v, lim) {
+    const r = ritmoMes(), esp = lim * r.f;
+    if (!lim) return { t: '', cls: '' };
+    if (v > lim) return { t: `Passou ${fmt(v - lim)} do previsto`, cls: 'bad' };
+    if (v > esp * 1.08 + 5) return { t: `Acima do ritmo · o normal até hoje era ${fmt(esp)}`, cls: 'warn' };
+    return { t: `No ritmo 👍 · o normal até hoje é ${fmt(esp)}`, cls: 'ok' };
+  }
+  const barRitmo = (pct, pctTot, cls, big = '') => { const f = ritmoMes().f * 100, a = Math.min(100, pct * 100);
+    return `<span class="or-bar ${big}"><i class="${cls}" style="width:${a}%"></i><i class="fut" style="width:${Math.max(0, Math.min(100, pctTot * 100) - a)}%"></i><b class="or-rt" style="left:${f}%"></b></span>`; };
+  function comidaBlocos(R = comidaStatus(), curto = false) {
+    const m = catMap();
+    const um = x => { const rt = ritmoTxt(x.v, x.lim), cls = !x.lim ? 'ok' : x.pct >= 1 ? 'bad' : rt.cls === 'warn' ? 'warn' : 'ok';
+      const subs = Object.entries(x.subs).sort((a, b) => b[1] - a[1]).map(([id, v]) => `<span>${esc((m[id] || {}).icone || '')} ${esc(((m[id] || {}).nome || '').replace(/, bares e lanchonetes$/, '').replace(/ de alimentos$/, ''))} <b class="num">${fmt(v)}</b></span>`).join('');
+      return `<button class="or-cb" data-action="orc-grupo" data-k="${x.k}">
+        <span class="or-ct"><span class="or-ci">${x.ic}</span><b>${x.n}</b></span>
+        <span class="or-pm"><span><small>Previsto</small><b class="num">${x.lim ? fmt(x.lim) : '—'}</b></span><span><small>Gasto</small><b class="num ${cls === 'bad' ? 'neg' : ''}">${fmt(x.v)}</b></span></span>
+        ${x.lim ? barRitmo(x.pct, x.pctTot, cls) : ''}
+        <small class="or-rtx ${rt.cls}">${x.lim ? rt.t : 'Toque para pôr quanto quer gastar no mês'}${x.lim && x.proj && x.v < x.lim ? ` · vai fechar em ${fmt(x.proj)}` : ''}</small>
+        ${!curto && subs ? `<span class="or-subs">${subs}</span>` : ''}
+      </button>`; };
+    return `<div class="or-comida">${um(R.casa)}${um(R.fora)}</div>${!curto && R.semDiv > 0.004 ? `<div class="faint or-nota">Mais ${fmt(R.semDiv)} em “Alimentação” sem dizer se foi em casa ou fora.</div>` : ''}`;
+  }
+  async function mediaComida() {
+    if (S.comMedia) return S.comMedia; const m0 = mesDe(hoje()), soma = { casa: 0, fora: 0 };
+    for (const mm of [1, 2, 3].map(i => addMeses(m0, -i))) { const { ini, fim } = mesRange(mm); let l = []; try { l = await api.lanc.range(ini, fim); } catch (e) {} const R = comidaStatus(l, mm); soma.casa += R.casa.v + R.casa.falta; soma.fora += R.fora.v + R.fora.falta; }
+    S.comMedia = { casa: soma.casa / 3, fora: soma.fora / 3 }; return S.comMedia;
+  }
+  async function orcGrupo(k) {
+    const g = COMIDA[k]; if (!g) return; const L = orcLim(), md = await mediaComida().catch(() => null), mv = md && md[k] > 5 ? arred(md[k]) : 0;
+    openSheet(`<h2><span>${g.ic} ${g.n}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você prevê gastar por mês com ${g.n.toLowerCase()}? Junta ${esc(g.d)}, de qualquer conta, iFood também.</div>
+      <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L['g:' + k] > 0 ? moneyInput(L['g:' + k]) : ''}" style="font-size:22px">
+      ${mv ? `<button class="chip" data-act="media" style="margin:10px 0 0">Usar a média dos últimos 3 meses: ${fmt(mv)}</button>` : ''}
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
+      ${+L['g:' + k] > 0 ? `<button class="btn ghost" data-act="tirar" style="margin-top:8px">Tirar o previsto</button>` : ''}`, body => {
+      setTimeout(() => { const i = $('#orc-v', body); if (i) i.focus(); }, 150);
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (a === 'media') { $('#orc-v', body).value = moneyInput(mv); return; }
+        const novo = { ...orcLim() };
+        if (a === 'tirar') { delete novo['g:' + k]; closeSheet(); return salvarOrc(novo, `Previsto de ${g.n} tirado`); }
+        if (a === 'salvar') { const v = parseMoney($('#orc-v', body).value || ''); if (!(v > 0)) { toast('Digite um valor'); return; } novo['g:' + k] = Math.round(v * 100) / 100; closeSheet(); return salvarOrc(novo, `${g.n}: previsto ${fmt(v)} por mês`); }
+      };
+    });
+  }
   function viewOrcamento() {
     const o = orcStatus(), m = catMap(), L = orcLim(), mesN = nomeMes(mesDe(hoje())).split(' ')[0];
     if (!S.orcMedia && !S.orcMediaLoad) { S.orcMediaLoad = true; mediaCategorias().then(() => { if (S.view === 'orcamento') render(); }); }
     const md = S.orcMedia || {};
-    const top = topbar('Orçamento', `Quanto quer gastar em cada categoria em ${mesN}`, '', 'mais');
+    const top = topbar('Orçamento', `Previsto x gasto em ${mesN}`, '', 'mais');
+    const rm = ritmoMes(), comida = `<div class="section-title">🍽️ Comida: em casa x fora</div>${comidaBlocos()}`;
     let semLim = []; try { semLim = catsDoMes({ modo: 'pessoal' }).filter(x => x.id && !(+L[x.id] > 0) && !/classificar/i.test(x.nome)); } catch (e) {}
     const outras = S.cats.filter(c => !c.pai_id && c.ativa !== false && c.tipo === 'despesa' && !(+L[c.id] > 0) && !semLim.some(x => x.id === c.id) && !/obra/i.test(c.nome));
     const linha = x => { const sobra = x.lim - x.gasto, cls = x.pct >= 1 ? 'bad' : x.pct >= 0.8 ? 'warn' : 'ok';
       return `<button class="or-l" data-action="orc-editar" data-id="${x.id}"><span class="pr-ic" style="background:${x.cor}22">${x.icone}</span>
         <span class="or-m"><span class="or-t"><b>${esc(x.nome)}</b><em class="num">${fmt(x.gasto)} <small>de ${fmt(x.lim)}</small></em></span>
-        <span class="or-bar"><i class="${cls}" style="width:${Math.min(100, x.pct * 100)}%"></i><i class="fut" style="width:${Math.max(0, Math.min(100, x.pctTot * 100) - Math.min(100, x.pct * 100))}%"></i></span>
-        <small class="${cls}">${sobra >= 0 ? `Ainda pode gastar ${fmt(sobra)}` : `Passou ${fmt(-sobra)}`}${x.falta > 0.004 ? ` · ${fmt(x.falta)} ainda vai sair` : ''}</small></span></button>`; };
+        ${barRitmo(x.pct, x.pctTot, cls === 'ok' && ritmoTxt(x.gasto, x.lim).cls === 'warn' ? 'warn' : cls)}
+        <small class="${cls}">${sobra >= 0 ? `Ainda pode gastar ${fmt(sobra)}` : `Passou ${fmt(-sobra)}`}${x.falta > 0.004 ? ` · ${fmt(x.falta)} ainda vai sair` : ''}${sobra >= 0 && ritmoTxt(x.gasto, x.lim).cls === 'warn' ? ' · <b class="warn">acima do ritmo</b>' : ''}</small></span></button>`; };
     const vazio = (c, v) => `<button class="or-l vaz" data-action="orc-editar" data-id="${c.id}"><span class="pr-ic" style="background:${(c.cor || '#64748b')}22">${c.icone || '🏷️'}</span><span class="or-m"><span class="or-t"><b>${esc(c.nome)}</b>${v ? `<em class="num">${fmt(v)}</em>` : ''}</span><small>${md[c.id] ? `Média ${fmt(md[c.id])}/mês · ` : ''}toque para pôr um limite</small></span></button>`;
     if (!o.length) return `${top}
       <div class="card or-intro"><div class="e">🎯</div><b>Escolha quanto quer gastar por mês em cada categoria.</b><br><span class="muted">O app mostra uma barrinha enchendo e avisa no Painel quando chegar perto do limite (80%) ou passar.</span>
         <button class="btn" data-action="orc-sugerir" style="margin-top:14px">✨ Sugerir pela média dos últimos 3 meses</button>
         <span class="faint" style="display:block;margin-top:8px;font-size:12px">Ou toque numa categoria aqui embaixo para pôr o limite na mão.</span></div>
+      ${comida}
       ${semLim.length ? `<div class="section-title">Onde você já gastou em ${mesN}</div><div class="card or-lista">${semLim.map(c => vazio(c, c.v + c.falta)).join('')}</div>` : ''}
       ${outras.length ? `<div class="section-title">Outras categorias</div><div class="card or-lista">${outras.map(c => vazio(c, 0)).join('')}</div>` : ''}`;
     const tl = o.reduce((t, x) => t + x.lim, 0), tg = o.reduce((t, x) => t + x.gasto, 0), tf = o.reduce((t, x) => t + x.falta, 0), pc = tg / tl;
     return `${top}
-      ${MER ? (o.some(x => x.pct >= 1) ? recado(`<b>${esc(o[0].nome)} passou ${fmt(o[0].gasto - o[0].lim)}</b> do limite. Dá para compensar em outra categoria?`, 'seria') : o.some(x => x.pct >= 0.8) ? recado(`<b>${esc(o[0].nome)}</b> já está perto do limite. Olho nele!`, 'seria') : recado('Tudo dentro do orçamento até agora. Continue assim!')) : ''}
+      ${MER ? ((() => { const C = comidaStatus(), cp = [C.casa, C.fora].find(x => x.lim && x.v > x.lim); return cp && !o.some(x => x.pct >= 1) ? recado(`<b>${esc(cp.n)} passou ${fmt(cp.v - cp.lim)}</b> do previsto. Segura o Bichim até o fim do mês?`, 'seria') : ''; })() || (o.some(x => x.pct >= 1) ? recado(`<b>${esc(o[0].nome)} passou ${fmt(o[0].gasto - o[0].lim)}</b> do limite. Dá para compensar em outra categoria?`, 'seria') : o.some(x => x.pct >= 0.8) ? recado(`<b>${esc(o[0].nome)}</b> já está perto do limite. Olho nele!`, 'seria') : recado('Tudo dentro do orçamento até agora. Continue assim!'))) : ''}
       <section class="hero or-hero">
-        <div class="label">🎯 Gastou do orçamento de ${mesN}</div>
+        <div class="label">🎯 Gasto x previsto em ${mesN}</div>
         <div class="big num">${Math.round(pc * 100)}%</div>
-        <span class="or-bar big"><i class="${pc >= 1 ? 'bad' : pc >= 0.8 ? 'warn' : 'ok'}" style="width:${Math.min(100, pc * 100)}%"></i><i class="fut" style="width:${Math.max(0, Math.min(100, (tg + tf) / tl * 100) - Math.min(100, pc * 100))}%"></i></span>
-        <div class="forecast" style="display:block"><span>${fmt(tg)} de ${fmt(tl)}${tf > 0.004 ? ` · mais ${fmt(tf)} a pagar` : ''}</span></div>
+        ${barRitmo(pc, (tg + tf) / tl, pc >= 1 ? 'bad' : pc >= 0.8 ? 'warn' : 'ok', 'big')}
+        <div class="forecast" style="display:block"><span>${fmt(tg)} de ${fmt(tl)}${tf > 0.004 ? ` · mais ${fmt(tf)} a pagar` : ''} · dia ${rm.d} de ${rm.dm}</span></div>
       </section>
-      <div class="section-title">Com limite</div>
+      ${comida}
+      <div class="section-title">Por categoria</div>
       <div class="card or-lista">${o.map(linha).join('')}</div>
-      <div class="faint or-leg"><span><i class="ok"></i>já gastou</span><span><i class="fut"></i>ainda vai sair (a pagar)</span></div>
+      <div class="faint or-leg"><span><i class="ok"></i>já gastou</span><span><i class="fut"></i>ainda vai sair</span><span><i class="rt"></i>onde deveria estar hoje</span></div>
       ${semLim.length ? `<div class="section-title">Sem limite, mas com gasto em ${mesN}</div><div class="card or-lista">${semLim.map(c => vazio(c, c.v + c.falta)).join('')}</div>` : ''}
       <button class="chip" data-action="orc-sugerir" style="margin:14px auto 0;display:block">✨ Sugerir limite pela média de 3 meses</button>
-      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Conta só o pessoal (sem obra, sem iFood e sem transferências), igual ao Resumo do mês. Vale para o mês corrente e recomeça todo dia 1º. Para mudar ou tirar um limite, toque na categoria.</div>`;
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Por categoria conta só o pessoal (sem obra, sem iFood e sem transferências), igual ao Resumo do mês. A Comida em casa x fora junta tudo, iFood também. O risquinho na barra mostra até onde o gasto deveria ir no dia de hoje. Vale para o mês corrente e recomeça todo dia 1º. Para mudar ou tirar um limite, toque na categoria.</div>`;
   }
   async function orcSugerir() {
     toast('Calculando a média…'); const md = await mediaCategorias(), m = catMap(), L = { ...orcLim() };
@@ -2266,6 +2336,7 @@
     { k: 'previsao', ic: '📅', n: 'Previsão do fim do mês', d: 'Quanto deve sobrar no último dia do mês', go: 'previsao' },
     { k: 'ultimos', ic: '🕑', n: 'Últimos lançamentos', d: 'Os 4 lançamentos mais recentes', go: 'lancamentos' },
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' },
+    { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto previu e quanto já gastou, com o ritmo do mês e a comida em casa x fora', go: 'orcamento' },
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
@@ -2587,6 +2658,7 @@
 
     R.previsao = () => P.modo === 'obra' ? '' : `<button class="pl-link" data-go="previsao">📅 Previsão para ${fmtCurto(mesRange(mesDe(h)).fim)} <b class="num ${P.previsao < 0 ? 'neg' : ''}">${fmt(P.previsao)}</b> ›</button>`;
 
+    R.previsto = () => P.modo === 'obra' ? '' : `<div class="pl-card pb-full">${comidaBlocos(comidaStatus(), true)}<button class="pl-link" data-go="orcamento">🎯 Ver previsto x gasto de todas as categorias ›</button></div>`;
     R.metas = () => { const ms = S.metas || []; return `<div class="pl-card pb-full">${ms.map(metaLinha).join('') || '<span class="faint">Nenhuma meta ainda.</span>'}<button class="pl-link" data-go="metas">🏆 Ver e guardar nas metas ›</button><button class="pl-link" data-go="patrimonio">💎 Ver o patrimônio ›</button></div>`; };
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
@@ -2634,9 +2706,13 @@
         previsao: () => P.modo === 'obra' ? null : { s: P.previsao < 0 ? 'Fecha o mês no vermelho' : 'Fecha o mês no azul 👍', tom: P.previsao < 0 ? 'bad' : 'ok' },
         ultimos: () => { const ls = P.ultimos.slice(0, 5); return ls.length ? { s: esc(ls[0].descricao || catLabel(ls[0].categoria_id, m)), vis: `<span class="pr-bols">${ls.map(l => { const v = catVisual(l.categoria_id, m); return bol(v.cor, v.icone); }).join('')}</span>` } : null; },
         fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { s: 'Guardado à parte' },
+        previsto: () => { if (P.modo === 'obra') return null; const C = comidaStatus(), o = orcStatus(), itens = [C.casa, C.fora].filter(x => x.lim).map(x => ({ nome: x.n, v: x.v, lim: x.lim })).concat(o.map(x => ({ nome: x.nome, v: x.gasto, lim: x.lim })));
+          if (!itens.length) return { s: 'Toque para dizer quanto quer gastar' };
+          const pior = itens.map(x => ({ ...x, r: ritmoTxt(x.v, x.lim) })).sort((a, b) => (b.v / b.lim) - (a.v / a.lim))[0], ruim = itens.filter(x => ritmoTxt(x.v, x.lim).cls !== 'ok').length;
+          return { s: ruim ? `${esc(pior.nome)} ${pior.r.cls === 'bad' ? 'passou do previsto' : 'acima do ritmo'}${ruim > 1 ? ` · +${ruim - 1}` : ''}` : 'Tudo no ritmo 👍', tom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok', bar: Math.min(1, pior.v / pior.lim), barTom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok' }; },
         metas: () => { if (P.modo === 'obra') return null; const ms = S.metas || []; if (!ms.length) return { s: 'Toque para criar a reserva de emergência' }; const x = ms[0], pc = Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)); return { s: `${esc(x.nome)}: ${Math.round(pc * 100)}%${ms.length > 1 ? ` · +${ms.length - 1} meta${ms.length > 2 ? 's' : ''}` : ''}`, tom: pc >= 1 ? 'ok' : '', bar: pc, barTom: 'ok' }; }
       };
-      const NOME = { fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: 'Caixa da obra', ultimos: 'Últimos gastos' };
+      const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: 'Caixa da obra', ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const abertoS = S.pbAberto === 'saldo';
@@ -3282,7 +3358,7 @@
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
         recurso('obra') ? `${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
-        `${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
+        `${row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
         `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', `${{ bichim: 'Bichim', merreis: 'Merréis (goiaba sorrindo)', vasco: 'Vasco (camisa preta)' }[MARCA]} · toque para ${{ bichim: 'o Merréis', merreis: recurso('vasco') ? 'o do Vasco' : 'o Bichim', vasco: 'o Bichim' }[MARCA]}`, 'data-action="trocar-marca"', '')}`, `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
@@ -4873,6 +4949,7 @@
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
+      case 'orc-grupo': orcGrupo(a.dataset.k); break;
       case 'exportar': exportar(a.dataset.t, a); break;
       case 'est-ver': verEstranhos(); break;
       case 'meta-nova': metaNova(a.dataset.p); break;

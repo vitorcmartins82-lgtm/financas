@@ -1,5 +1,5 @@
 // Service worker: deixa o app abrir rápido e instalável. Nunca guarda dados do Supabase.
-const CACHE = 'fin-v73';
+const CACHE = 'fin-v74';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/cruz.svg', 'icons/icon-192.png', 'icons/goiaba.svg', 'icons/goiaba-m.svg', 'icons/mascote.svg', 'icons/mascote-seria.svg', 'icons/mascote-festa.svg', 'icons/bichim.svg', 'icons/bichim-zz.svg', 'icons/bichim-atk.svg', 'icons/bichim-hold.svg', 'icons/goiaba-inteira.svg', 'icons/goiaba-mordida.svg', 'icons/goiaba-oca.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
