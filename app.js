@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.34.0';
+  const VERSION = '2.35.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -391,7 +391,23 @@
   // acerto de saldo (etiqueta "acerto"): mexe nos saldos, mas nunca conta como gasto ou renda, nem na Obra
   const isAjuste = l => (l.etiquetas || []).includes('acerto');
   // Caixa da obra = categoria "Caixa da obra" e suas subcategorias. O resto é pessoal.
-  const obraIds = () => { const top = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra'); return top ? new Set([top.id, ...S.cats.filter(c => c.pai_id === top.id).map(c => c.id)]) : new Set(); };
+  // v2.35: CONTROLE SEPARADO (meta "controle" = { nome, curto, ic, contas: [ids], cat }). Sem meta = jeito antigo (Caixa da obra + contas do config), mesmos números.
+  const ctrlCat = () => { const m = S.controle; return (m && m.cat && S.cats.find(c => c.id === m.cat)) || S.cats.find(c => !c.pai_id && c.nome === ((m && m.nome) || 'Caixa da obra')) || null; };
+  function ctrl() {
+    const m = S.controle || {}, nome = m.nome || 'Caixa da obra';
+    return { nome, curto: m.curto || (/^caixa d[ao] /i.test(nome) ? nome.replace(/^caixa d[ao] /i, '').replace(/^./, x => x.toUpperCase()) : nome), ic: m.ic || '🏗️', cat: ctrlCat(), contas: Array.isArray(m.contas) ? m.contas : null };
+  }
+  const CX = () => ctrl().nome, CXc = () => ctrl().curto, CXi = () => ctrl().ic;
+  const CTRL_SUG = [
+    [/obra|reforma|constru/i, ['Material de construção', 'Mão de obra', 'Ferramentas e equipamentos', 'Frete e transporte', 'Alimentação da equipe', 'Contas e taxas', 'Outros']],
+    [/esposa|marido|mulher|namorad|c[oô]njuge/i, ['Roupas e acessórios', 'Beleza e salão', 'Saúde', 'Lazer', 'Outros']],
+    [/filh|crian|beb[eê]/i, ['Escola e cursos', 'Roupas', 'Saúde', 'Lazer e brinquedos', 'Mesada', 'Outros']],
+    [/empresa|neg[oó]cio|loja|mei/i, ['Mercadoria', 'Impostos', 'Funcionários', 'Aluguel e contas', 'Marketing', 'Outros']],
+    [/./, ['Compras', 'Contas', 'Saúde', 'Lazer', 'Outros']]
+  ];
+  const ICONE_PARTE = { 'Material de construção': '🧱', 'Mão de obra': '👷', 'Ferramentas e equipamentos': '🔧', 'Frete e transporte': '🚚', 'Alimentação da equipe': '🍱', 'Contas e taxas': '🧾', 'Outros': '📦', 'Roupas e acessórios': '👗', 'Beleza e salão': '💅', 'Saúde': '💊', 'Lazer': '🎉', 'Escola e cursos': '🎒', 'Roupas': '👕', 'Lazer e brinquedos': '🧸', 'Mesada': '💵', 'Mercadoria': '📦', 'Impostos': '🧾', 'Funcionários': '👥', 'Aluguel e contas': '🏢', 'Marketing': '📣', 'Compras': '🛍️', 'Contas': '🧾' };
+  const ctrlSug = nome => CTRL_SUG.find(([re]) => re.test(nome))[1];
+  const obraIds = () => { const top = ctrlCat(); return top ? new Set([top.id, ...S.cats.filter(c => c.pai_id === top.id).map(c => c.id)]) : new Set(); };
   const isObra = (l, ids = obraIds()) => ids.has(l.categoria_id);
   // A partir do corte, gasto da obra pago com conta/cartão pessoal (e o reembolso dele) mexe no SEU dinheiro:
   // aparece no Pessoal (marcado como obra, fora do consumo) e não altera o caixa da obra.
@@ -401,7 +417,7 @@
   const cartaoObra = c => !!c && (c.etiqueta === 'cartao-obra' || contaObra(c.conta_id));
   // v2.30: recursos extras (obra, rateio, FGTS, álbum, Vasco). Cliente novo começa sem nenhum; quem já usa continua com eles.
   const RECURSOS = [
-    { k: 'obra', ic: '🏗️', n: 'Caixa da obra', d: 'Separa um dinheiro de obra ou de empresa do seu (Pessoal | Obra | Tudo)' },
+    { k: 'obra', ic: '🗂️', n: 'Controle separado', d: 'Um dinheiro à parte, com o nome que quiser: caixa da obra, esposa, filhos, empresa…' },
     { k: 'rateio', ic: '🤝', n: 'Dividir conta (rateio)', d: 'Quem já pagou a parte de uma conta dividida, com cobrança pelo WhatsApp' },
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo do FGTS guardado à parte' },
     { k: 'album', ic: '🃏', n: 'Álbum de figurinhas', d: 'Suas fotos como figurinhas, guardadas só na sua área' },
@@ -417,7 +433,7 @@
     if (k === 'vasco') return usaObraHa() || (S.figs || []).length > 0 || store.get('fin_marca', '') === 'vasco';
     return false;
   }
-  const contaObra = id => { if (!recurso('obra')) return false; const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
+  const contaObra = id => { if (!recurso('obra')) return false; const cl = ctrl().contas; if (cl) return cl.includes(id); const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
   const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
   const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) && !obraPessoal(l, ids) : !isObra(l, ids) || obraPessoal(l, ids));
   // entra nas somas de entrada/saída do modo atual? (consumo neutro fica fora, exceto obra paga com seu dinheiro)
@@ -434,7 +450,7 @@
   // caixa da obra = saldo real das contas da obra (Inter + Cartão Obra) + devolução ainda a fazer (só a etiqueta emprestimo-obra).
   // Itens "Caixa da obra" em contas pessoais (gastos pagos com seu dinheiro e reembolsos) não entram aqui.
   const saldoObra = () => Math.round((saldoContasObra() + dividaObra()) * 100) / 100;
-  const caixaSeg = () => !recurso('obra') ? '' : `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+  const caixaSeg = () => !recurso('obra') ? '' : `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', esc(CXc())], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
     const h = hoje();
@@ -482,6 +498,7 @@
     try { S.estOk = (await api.meta.get('estranhos_ok')) || []; } catch (e) { S.estOk = S.estOk || []; }
     try { S.metas = (await api.meta.get('metas')) || []; } catch (e) { S.metas = S.metas || []; }
     try { S.recursos = (await api.meta.get('recursos')) || null; } catch (e) { S.recursos = S.recursos || null; }
+    try { S.controle = (await api.meta.get('controle')) || null; } catch (e) { S.controle = S.controle || null; }
     if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
@@ -591,7 +608,7 @@
     if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
-    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
+    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle'].includes(v)) S.view = v;
     render();
   }
 
@@ -658,10 +675,10 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas');
     if (S.view === 'lancamentos') mountLancamentos();
@@ -960,7 +977,7 @@
     const ds = lin.map(x => x.data).sort(), ini = addDays(ds[0], -4), fim = addDays(ds[ds.length - 1], 4);
     const ex = (await api.lanc.range(ini, fim)).filter(l => !tagCartao(l) && Math.abs(deltaConta(l, conta)) > 0.004).map(l => ({ l, d: deltaConta(l, conta), usado: false }));
     const dias = (a, b) => Math.abs((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
-    const obraCat = (S.cats.find(c => /caixa da obra/i.test(c.nome)) || {}).id || null;
+    const obraCat = (ctrlCat() || {}).id || null;
     const rows = lin.slice().sort((a, b) => a.data.localeCompare(b.data)).map((x, i) => {
       const cand = ex.filter(e => !e.usado && Math.abs(e.d - x.valor) < 0.005 && dias(e.l.data, x.data) <= 3).sort((a, b) => (b.l.pago - a.l.pago) || dias(a.l.data, x.data) - dias(b.l.data, x.data))[0];
       const tipoL = x.valor < 0 ? 'despesa' : 'receita';
@@ -1151,11 +1168,113 @@
       };
     });
   }
+  function ctEd() { if (!S.ctrlEd) { const C = ctrl(); S.ctrlEd = { nome: S.controle ? C.nome : (usaObraHa() ? 'Caixa da obra' : ''), curto: S.controle ? (S.controle.curto || '') : '', ic: C.ic, contas: S.contas.filter(c => c.ativa && (recurso('obra') && contaObra(c.id))).map(c => c.id) }; } return S.ctrlEd; }
+  function ctLer() { const E = ctEd(), n = $('#ct-nome'), c = $('#ct-curto'); if (n) E.nome = n.value.trim(); if (c) E.curto = c.value.trim(); }
+  function viewControle() {
+    const E = ctEd(), C = ctrl(), cat = S.controle || usaObraHa() ? ctrlCat() : null, subs = cat ? S.cats.filter(c => c.pai_id === cat.id && c.ativa !== false) : [];
+    const sug = [['Caixa da obra', '🏗️'], ['Esposa', '👩'], ['Filhos', '🧒'], ['Empresa', '💼'], ['Casa', '🏠']];
+    const ics = ['🏗️', '👩', '👨', '🧒', '💼', '🏠', '🐶', '🚗', '✈️', '🎓'];
+    const contas = S.contas.filter(c => c.ativa);
+    return `${topbar('Controle separado', 'Um dinheiro à parte, com o nome que você quiser', '', 'recursos')}
+      ${recado('Serve para acompanhar um dinheiro que não é o seu do dia a dia: o caixa de uma obra, os gastos da esposa, dos filhos, de uma empresa. Ele ganha a pílula própria no Painel: Pessoal | Nome | Tudo.')}
+      <div class="section-title">1. Nome</div>
+      <div class="card ct-card">
+        <input class="input" id="ct-nome" placeholder="Ex.: Caixa da obra, Esposa, Filhos" value="${esc(E.nome)}" maxlength="30">
+        <div class="chips" style="margin-top:8px">${sug.map(([n, i]) => `<button class="chip ${E.nome === n ? 'on' : ''}" data-action="ct-sug" data-v="${n}" data-ic="${i}">${i} ${n}</button>`).join('')}</div>
+        <div class="field-label" style="margin-top:12px">Nome curto na pílula (opcional)</div>
+        <input class="input" id="ct-curto" placeholder="${esc(E.nome ? (/^caixa d[ao] /i.test(E.nome) ? E.nome.replace(/^caixa d[ao] /i, '').replace(/^./, x => x.toUpperCase()) : E.nome) : 'Ex.: Obra')}" value="${esc(E.curto)}" maxlength="14">
+        <div class="field-label" style="margin-top:12px">Ícone</div>
+        <div class="chips">${ics.map(i => `<button class="chip ${E.ic === i ? 'on' : ''}" data-action="ct-ic" data-v="${i}" style="font-size:18px">${i}</button>`).join('')}</div>
+      </div>
+      <div class="section-title">2. Contas e cartões que são dele</div>
+      <div class="card ct-card"><div class="faint" style="font-size:12.5px;margin-bottom:6px">O saldo dele é o saldo real dessas contas. Elas saem do “Pessoal”.</div>
+        ${contas.map(c => { const on = E.contas.includes(c.id); return `<button class="ct-conta" data-action="ct-conta" data-id="${c.id}">${logoConta(c, 26)}<span>${esc(c.nome)}</span><span class="switch ${on ? 'on' : ''}"></span></button>`; }).join('') || '<span class="faint">Cadastre uma conta primeiro.</span>'}
+      </div>
+      <div class="section-title">3. Partes (categorias dele)</div>
+      <div class="card ct-card">${cat ? `<div style="font-size:13.5px;margin-bottom:6px">Os gastos com a categoria <b>${esc(cat.icone || '')} ${esc(cat.nome)}</b> contam aqui. As partes dividem esses gastos.</div>
+        ${subs.length ? `<div class="ct-partes">${subs.map(c => `<span>${esc(c.icone || '•')} ${esc(c.nome)}</span>`).join('')}</div>` : '<div class="faint" style="font-size:12.5px">Ainda sem partes.</div>'}
+        <button class="chip" data-action="ct-partes" style="margin-top:10px">✨ ${subs.length ? 'Completar com as partes sugeridas' : 'Criar as partes sugeridas'}</button>
+        <div class="faint" style="font-size:11.5px;margin-top:6px">Sugestão para “${esc(E.nome || C.nome)}”: ${ctrlSug(E.nome || C.nome).join(', ')}. Dá para mudar em Mais → Categorias.</div>`
+        : `<div class="faint" style="font-size:12.5px">Ao salvar, crio a categoria “${esc(E.nome || 'com o nome escolhido')}” para os gastos dele. Depois dá para criar as partes.</div>`}
+      </div>
+      <button class="btn" data-action="ct-salvar" style="margin-top:16px">Salvar</button>
+      <div class="faint" style="font-size:11.5px;margin:10px 4px 0;line-height:1.5">Nada é apagado nem muda de valor: só o nome e quais contas ficam à parte. Para desligar, vá em Recursos extras.</div>`;
+  }
+  async function salvarControle(btn) {
+    ctLer(); const E = ctEd(); if (!E.nome) { toast('Dê um nome ao controle'); return; }
+    btn.disabled = true;
+    try {
+      let cat = S.controle || usaObraHa() ? ctrlCat() : null;
+      if (!cat) cat = S.cats.find(c => !c.pai_id && c.nome.toLowerCase() === E.nome.toLowerCase()) || null;
+      if (!cat) { await api.cats.save({ nome: E.nome, icone: E.ic, ativa: true, tipo: 'neutro', cor: '#eab308', pai_id: null, ordem: 90 }); S.cats = await api.cats.list(); cat = S.cats.find(c => !c.pai_id && c.nome === E.nome); }
+      const novo = { nome: E.nome, curto: E.curto || '', ic: E.ic, contas: [...E.contas], cat: cat ? cat.id : null };
+      await api.meta.set('controle', novo); S.controle = novo; S.ctrlEd = null;
+      await refresh(); toast(`${E.ic} ${E.nome} salvo`); go('controle');
+    } catch (e) { toast('Erro: ' + e.message); btn.disabled = false; }
+  }
+  async function criarPartes(btn) {
+    ctLer(); const cat = ctrlCat(); if (!cat) { toast('Salve primeiro'); return; }
+    const tem = new Set(S.cats.filter(c => c.pai_id === cat.id).map(c => c.nome.toLowerCase()));
+    const faltam = ctrlSug(ctEd().nome || CX()).filter(n => !tem.has(n.toLowerCase())); if (!faltam.length) { toast('Já tem todas as partes sugeridas'); return; }
+    btn.disabled = true; let o = 0;
+    try { for (const n of faltam) await api.cats.save({ nome: n, icone: ICONE_PARTE[n] || ICONE_SUB[n] || cat.icone || '•', ativa: true, tipo: cat.tipo, cor: cat.cor, pai_id: cat.id, ordem: ++o }); S.cats = await api.cats.list(); toast(`${faltam.length} parte${faltam.length > 1 ? 's' : ''} criada${faltam.length > 1 ? 's' : ''}`); render(); }
+    catch (e) { toast('Erro: ' + e.message); btn.disabled = false; }
+  }
+  // orçamento do controle: gasto do mês por parte (subcategoria), com previsto (lim "x:id") e ritmo
+  function ctrlGastos(lista = S.atual, mm = mesDe(hoje())) {
+    const cat = ctrlCat(); if (!cat) return null; const ids = obraIds(), { ini, fim } = mesRange(mm), by = {};
+    [...new Map((lista || []).map(l => [l.id, l])).values()].forEach(l => {
+      if (l.tipo !== 'despesa' || isAjuste(l) || !isObra(l, ids) || l.data < ini || l.data > fim) return;
+      const k = l.categoria_id === cat.id ? '_' : l.categoria_id, x = by[k] || (by[k] = { v: 0, falta: 0, n: 0 });
+      (l.pago || tagCartao(l)) ? x.v += +l.valor : x.falta += +l.valor; x.n++;
+    });
+    return { cat, by, subs: S.cats.filter(c => c.pai_id === cat.id && c.ativa !== false) };
+  }
+  function orcCtrlHtml() {
+    const G = ctrlGastos(), mesN = nomeMes(mesDe(hoje())).split(' ')[0], L = orcLim();
+    if (!G) return `<div class="card empty" style="padding:20px">Configure o controle primeiro.<br><br><button class="btn" data-go="controle">Configurar</button></div>`;
+    const linhas = G.subs.map(c => ({ c, x: G.by[c.id] || { v: 0, falta: 0, n: 0 }, lim: +L['x:' + c.id] || 0 })).sort((a, b) => (b.x.v + b.x.falta) - (a.x.v + a.x.falta));
+    const sem = G.by._ || { v: 0, falta: 0, n: 0 };
+    const tg = Object.values(G.by).reduce((t, x) => t + x.v, 0), tf = Object.values(G.by).reduce((t, x) => t + x.falta, 0), tl = linhas.reduce((t, x) => t + x.lim, 0);
+    const linha = ({ c, x, lim }) => { const rt = ritmoTxt(x.v, lim), pct = lim ? x.v / lim : 0, cls = !lim ? 'ok' : pct >= 1 ? 'bad' : rt.cls === 'warn' ? 'warn' : 'ok';
+      return `<button class="or-l" data-action="orc-ctrl" data-id="${c.id}"><span class="pr-ic" style="background:${(c.cor || '#eab308')}22">${esc(c.icone || '•')}</span>
+        <span class="or-m"><span class="or-t"><b>${esc(c.nome)}</b><em class="num">${fmt(x.v)}${lim ? ` <small>de ${fmt(lim)}</small>` : ''}</em></span>
+        ${lim ? barRitmo(pct, (x.v + x.falta) / lim, cls) : ''}
+        <small class="${lim ? rt.cls : ''}">${lim ? rt.t : `${x.n ? `${x.n} lançamento${x.n > 1 ? 's' : ''} · ` : ''}toque para pôr o previsto`}${x.falta > 0.004 ? ` · ${fmt(x.falta)} ainda vai sair` : ''}</small></span></button>`; };
+    return `<section class="hero or-hero">
+        <div class="label">${CXi()} Gasto de ${esc(CX())} em ${mesN}</div>
+        <div class="big num">${fmt(tg)}</div>
+        ${tl ? barRitmo(tg / tl, (tg + tf) / tl, tg > tl ? 'bad' : 'ok', 'big') : ''}
+        <div class="forecast" style="display:block"><span>${tl ? `Previsto ${fmt(tl)} · ` : ''}${tf > 0.004 ? `mais ${fmt(tf)} a pagar · ` : ''}${G.subs.length} parte${G.subs.length !== 1 ? 's' : ''}</span></div>
+      </section>
+      ${sem.v + sem.falta > 0.004 ? `<div class="card or-sem"><b>📦 Sem dividir: <span class="num">${fmt(sem.v + sem.falta)}</span></b><small>${sem.n} lançamento${sem.n > 1 ? 's' : ''} só com “${esc(G.cat.nome)}”, sem dizer a parte. Para dividir, abra o lançamento em Lançamentos e escolha a parte.</small></div>` : ''}
+      <div class="section-title">Por parte</div>
+      ${linhas.length ? `<div class="card or-lista">${linhas.map(linha).join('')}</div>` : `<div class="card" style="font-size:13.5px">Ainda não tem partes para dividir os gastos.<br><button class="chip" data-go="controle" style="margin-top:10px">✨ Criar as partes</button></div>`}
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Conta os gastos com a categoria ${esc(G.cat.nome)} e suas partes, de qualquer conta. Não muda o saldo de nada. O risquinho na barra mostra até onde o gasto deveria ir hoje.</div>`;
+  }
+  function orcCtrlEditar(id) {
+    const c = catMap()[id]; if (!c) return; const L = orcLim(), k = 'x:' + id;
+    openSheet(`<h2><span>${esc(c.icone || '')} ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você prevê gastar por mês com ${esc(c.nome.toLowerCase())} em ${esc(CX())}?</div>
+      <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L[k] > 0 ? moneyInput(L[k]) : ''}" style="font-size:22px">
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
+      ${+L[k] > 0 ? `<button class="btn ghost" data-act="tirar" style="margin-top:8px">Tirar o previsto</button>` : ''}`, body => {
+      setTimeout(() => { const i = $('#orc-v', body); if (i) i.focus(); }, 150);
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        const novo = { ...orcLim() };
+        if (a === 'tirar') { delete novo[k]; closeSheet(); return salvarOrc(novo, `Previsto de ${c.nome} tirado`); }
+        if (a === 'salvar') { const v = parseMoney($('#orc-v', body).value || ''); if (!(v > 0)) { toast('Digite um valor'); return; } novo[k] = Math.round(v * 100) / 100; closeSheet(); return salvarOrc(novo, `${c.nome}: previsto ${fmt(v)}`); }
+      };
+    });
+  }
   function viewOrcamento() {
     const o = orcStatus(), m = catMap(), L = orcLim(), mesN = nomeMes(mesDe(hoje())).split(' ')[0];
     if (!S.orcMedia && !S.orcMediaLoad) { S.orcMediaLoad = true; mediaCategorias().then(() => { if (S.view === 'orcamento') render(); }); }
     const md = S.orcMedia || {};
     const top = topbar('Orçamento', `Previsto x gasto em ${mesN}`, '', 'mais');
+    const ladoSeg = recurso('obra') ? `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['ctrl', esc(CXc())]].map(([k, n]) => `<button class="${(S.orcLado || 'pessoal') === k ? 'on' : ''}" data-action="orc-lado" data-l="${k}">${n}</button>`).join('')}</div>` : '';
+    if (ladoSeg && S.orcLado === 'ctrl') return `${top}${ladoSeg}${orcCtrlHtml()}`;
     const rm = ritmoMes(), comida = `<div class="section-title">🍽️ Comida: em casa x fora</div>${comidaBlocos()}`;
     let semLim = []; try { semLim = catsDoMes({ modo: 'pessoal' }).filter(x => x.id && !(+L[x.id] > 0) && !/classificar/i.test(x.nome)); } catch (e) {}
     const outras = S.cats.filter(c => !c.pai_id && c.ativa !== false && c.tipo === 'despesa' && !(+L[c.id] > 0) && !semLim.some(x => x.id === c.id) && !/obra/i.test(c.nome));
@@ -1166,7 +1285,7 @@
         <small class="${cls}">${sobra >= 0 ? `Ainda pode gastar ${fmt(sobra)}` : `Passou ${fmt(-sobra)}`}${x.falta > 0.004 ? ` · ${fmt(x.falta)} ainda vai sair` : ''}${sobra >= 0 && ritmoTxt(x.gasto, x.lim).cls === 'warn' ? ' · <b class="warn">acima do ritmo</b>' : ''}</small></span></button>`; };
     const vazio = (c, v) => `<button class="or-l vaz" data-action="orc-editar" data-id="${c.id}"><span class="pr-ic" style="background:${(c.cor || '#64748b')}22">${c.icone || '🏷️'}</span><span class="or-m"><span class="or-t"><b>${esc(c.nome)}</b>${v ? `<em class="num">${fmt(v)}</em>` : ''}</span><small>${md[c.id] ? `Média ${fmt(md[c.id])}/mês · ` : ''}toque para pôr um limite</small></span></button>`;
     if (!o.length) return `${top}
-      <div class="card or-intro"><div class="e">🎯</div><b>Escolha quanto quer gastar por mês em cada categoria.</b><br><span class="muted">O app mostra uma barrinha enchendo e avisa no Painel quando chegar perto do limite (80%) ou passar.</span>
+      ${ladoSeg}<div class="card or-intro"><div class="e">🎯</div><b>Escolha quanto quer gastar por mês em cada categoria.</b><br><span class="muted">O app mostra uma barrinha enchendo e avisa no Painel quando chegar perto do limite (80%) ou passar.</span>
         <button class="btn" data-action="orc-sugerir" style="margin-top:14px">✨ Sugerir pela média dos últimos 3 meses</button>
         <span class="faint" style="display:block;margin-top:8px;font-size:12px">Ou toque numa categoria aqui embaixo para pôr o limite na mão.</span></div>
       ${comida}
@@ -1175,7 +1294,7 @@
     const tl = o.reduce((t, x) => t + x.lim, 0), tg = o.reduce((t, x) => t + x.gasto, 0), tf = o.reduce((t, x) => t + x.falta, 0), pc = tg / tl;
     return `${top}
       ${MER ? ((() => { const C = comidaStatus(), cp = [C.casa, C.fora].find(x => x.lim && x.v > x.lim); return cp && !o.some(x => x.pct >= 1) ? recado(`<b>${esc(cp.n)} passou ${fmt(cp.v - cp.lim)}</b> do previsto. Segura o Bichim até o fim do mês?`, 'seria') : ''; })() || (o.some(x => x.pct >= 1) ? recado(`<b>${esc(o[0].nome)} passou ${fmt(o[0].gasto - o[0].lim)}</b> do limite. Dá para compensar em outra categoria?`, 'seria') : o.some(x => x.pct >= 0.8) ? recado(`<b>${esc(o[0].nome)}</b> já está perto do limite. Olho nele!`, 'seria') : recado('Tudo dentro do orçamento até agora. Continue assim!'))) : ''}
-      <section class="hero or-hero">
+      ${ladoSeg}<section class="hero or-hero">
         <div class="label">🎯 Gasto x previsto em ${mesN}</div>
         <div class="big num">${Math.round(pc * 100)}%</div>
         ${barRitmo(pc, (tg + tf) / tl, pc >= 1 ? 'bad' : pc >= 0.8 ? 'warn' : 'ok', 'big')}
@@ -1457,7 +1576,7 @@
 
   function viewSeparar() {
     const mes0 = mesDe(hoje()), mes = S.spMes || mes0, f = S.spFiltro || 'tudo', cat = S.spCat || null;
-    const top = topbar('Separar custos', 'Pessoal x Obra, por categoria', '', 'mais');
+    const top = topbar('Separar custos', `Pessoal x ${CXc()}, por categoria`, '', 'mais');
     const nav = `<div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="sp-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
         <div class="m">${nomeMes(mes).replace(/^./, c => c.toUpperCase())}</div>
@@ -1478,7 +1597,7 @@
         <span>${ic} ${rot}</span><b class="num">${fmt(v)}</b><small>${n} gasto${n === 1 ? '' : 's'}${cur.pe + cur.ob > 0 ? ` · ${Math.round(v / (cur.pe + cur.ob) * 100)}% do total` : ''}</small>
         <em>vs ${nmAnt}: ${ant ? varTxt(v, ant[kk], true) || '—' : '…'}</em>
         <em>vs média: ${media(kk) != null ? (varTxt(v, media(kk), true) || '—') + ` <i class="faint">(${fmtK(media(kk))})</i>` : '…'}</em></button>`;
-    const blocoTot = `<div class="sp-tots">${tot('pessoal', '👤', 'Pessoal', cur.pe, cur.nPe, 'pe')}${tot('obra', '🏗️', 'Obra', cur.ob, cur.nOb, 'ob')}</div>`;
+    const blocoTot = `<div class="sp-tots">${tot('pessoal', '👤', 'Pessoal', cur.pe, cur.nPe, 'pe')}${tot('obra', CXi(), esc(CXc()), cur.ob, cur.nOb, 'ob')}</div>`;
 
     // 2) mês a mês (colunas tocáveis)
     const mx = Math.max(1, ...meses.map(mm => R[mm] ? R[mm].pe + R[mm].ob : 0));
@@ -1490,7 +1609,7 @@
     const blocoMeses = `<div class="card sp-meses">
         <div class="sp-h"><span>Mês a mês</span><span class="faint">toque num mês</span></div>
         <div class="sp-cols">${meses.map(col).join('')}</div>
-        <div class="sp-leg"><span><i class="pe"></i>Pessoal</span><span><i class="ob"></i>Obra</span>${mediaTot != null ? `<span class="faint">média dos meses anteriores: <b class="num">${fmt(mediaTot)}</b></span>` : ''}</div></div>`;
+        <div class="sp-leg"><span><i class="pe"></i>Pessoal</span><span><i class="ob"></i>${esc(CXc())}</span>${mediaTot != null ? `<span class="faint">média dos meses anteriores: <b class="num">${fmt(mediaTot)}</b></span>` : ''}</div></div>`;
 
     // 3) por categoria (do lado escolhido)
     const lado = f === 'obra' ? 'obra' : f === 'pessoal' ? 'pes' : 'tudo';
@@ -2230,7 +2349,7 @@
         <span class="mov-l"><i>Saiu</i><b class="num neg">− ${fmt(x.sai)}</b>${x.saiObra > 0.004 ? `<em>${fmt(x.saiObra)} da obra</em>` : ''}</span>
         <span class="mov-l mov-r"><i>Hoje</i><b class="num ${x.hoje < 0 ? 'neg' : ''}">${fmt(x.hoje)}</b></span></button>`; };
     return `<div class="section-title">Movimento de ${mesNome} até hoje</div>
-      <div class="mov">${col('sem', '👤 Sem caixa', '')}${col('obra', '🏗️ Caixa da obra', 'obra')}${col('com', 'Com caixa', '')}</div>
+      <div class="mov">${col('sem', '👤 Sem caixa', '')}${col('obra', CXi() + ' ' + esc(CX()), 'obra')}${col('com', 'Com caixa', '')}</div>
       <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Igual ao extrato do banco: o que sobrou de ${antNome} + o que entrou − o que saiu = o saldo de hoje. Sem caixa = suas contas, sem as da obra. Caixa da obra = as contas marcadas como da obra. Benefícios (como iFood) ficam de fora. Dinheiro passado da sua conta para a da obra conta como saída no Sem caixa e entrada no Caixa da obra. Para ver só os seus gastos por categoria, toque em 📊 Ver o mês por categoria.</div>`;
   }
 
@@ -2241,7 +2360,7 @@
     const meses = [0, 1, 2, 3].map(i => addMeses(mes0, -i));
     const linhas = meses.map(mm => { const R = movimentoMes(todos.filter(l => l.data.slice(0, 7) === mm)).obra; return { mm, ...R, res: R.ent - R.sai }; }).filter(x => x.ent || x.sai);
     if (!linhas.length) return '';
-    return `<div class="section-title">Caixa da obra mês a mês</div><div class="card" style="padding:6px 14px">${linhas.map(x => `
+    return `<div class="section-title">${esc(CX())} mês a mês</div><div class="card" style="padding:6px 14px">${linhas.map(x => `
       <div class="pos-l"><span>${nomeMes(x.mm).replace(/^./, c => c.toUpperCase())}<small>entrou ${fmt(x.ent)} · saiu ${fmt(x.sai)}</small></span><b class="num ${x.res < 0 ? 'neg' : 'pos'}">${x.res < 0 ? '−' : '+'} ${fmt(Math.abs(x.res))}</b></div>`).join('')}
       <div class="faint" style="font-size:11.5px;padding:6px 0 8px">Saldo do caixa hoje: <b>${fmt(saldoObra())}</b>. Acertos de saldo não entram nas somas.</div></div>`;
   }
@@ -2539,7 +2658,7 @@
     R.saldo = () => {
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const totC = contas.reduce((t, c) => t + Math.max(S.saldos[c.id] || 0, 0), 0) || 1;
-      const titulo = P.modo === 'obra' ? 'Caixa da obra' : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : 'Em conta, com a obra';
+      const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
       const barra = `<div class="pl-barra">${contas.filter(c => (S.saldos[c.id] || 0) > 0.004).map(c => { const L = LOGOS.find(x => x[0].test(c.nome)); return `<i style="flex:${((S.saldos[c.id] || 0) / totC).toFixed(4)};background:${L ? L[2] : c.cor || '#888'}"></i>`; }).join('')}</div>`;
       const lista = contas.map(c => { const v = S.saldos[c.id] || 0; return `<button class="pl-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c)}<span class="pl-cn">${esc(c.nome)}<small>${totC > 1 ? Math.round(Math.max(v, 0) / totC * 100) : 0}%</small></span><b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b></button>`; }).join('');
       const dv = !api.demo ? dividaObra() : 0;
@@ -2618,7 +2737,7 @@
     R.obra = () => {
       if (P.modo === 'obra') return '';
       const cx = saldoObra();
-      return `<button class="pl-card pb-meio pb-obra" data-action="caixa" data-c="obra"><span class="pl-k">🏗️ Caixa da obra</span><b class="num pl-v">${fmt(cx)}</b><small>toque para ver a obra</small></button>`;
+      return `<button class="pl-card pb-meio pb-obra" data-action="caixa" data-c="obra"><span class="pl-k">${CXi()} ${esc(CX())}</span><b class="num pl-v">${fmt(cx)}</b><small>toque para ver</small></button>`;
     };
 
     R.ifood = () => {
@@ -2712,11 +2831,11 @@
           return { s: ruim ? `${esc(pior.nome)} ${pior.r.cls === 'bad' ? 'passou do previsto' : 'acima do ritmo'}${ruim > 1 ? ` · +${ruim - 1}` : ''}` : 'Tudo no ritmo 👍', tom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok', bar: Math.min(1, pior.v / pior.lim), barTom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok' }; },
         metas: () => { if (P.modo === 'obra') return null; const ms = S.metas || []; if (!ms.length) return { s: 'Toque para criar a reserva de emergência' }; const x = ms[0], pc = Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)); return { s: `${esc(x.nome)}: ${Math.round(pc * 100)}%${ms.length > 1 ? ` · +${ms.length - 1} meta${ms.length > 2 ? 's' : ''}` : ''}`, tom: pc >= 1 ? 'ok' : '', bar: pc, barTom: 'ok' }; }
       };
-      const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: 'Caixa da obra', ultimos: 'Últimos gastos' };
+      const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: CX(), ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const abertoS = S.pbAberto === 'saldo';
-      const titulo = P.modo === 'obra' ? 'Caixa da obra' : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : 'Em conta, com a obra';
+      const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
       let hero = '';
       if (blocosOn().includes('saldo')) {
         const dv = P.modo === 'pessoal' && !api.demo ? dividaObra() : 0;
@@ -2813,7 +2932,7 @@
     const maxG = P.gastos[0]?.v || 1;
     const totalG = P.gastos.reduce((s, g) => s + g.v, 0);
     const ultimos = P.ultimos;
-    const heroLabel = P.modo === 'obra' ? '🏗️ Caixa da obra' : P.modo === 'pessoal' ? '👤 Seu saldo (sem caixa da obra)' : 'Saldo em contas (com caixa da obra)';
+    const heroLabel = P.modo === 'obra' ? `${CXi()} ${CX()}` : P.modo === 'pessoal' ? `👤 Seu saldo (sem ${CX().toLowerCase()})` : `Saldo em contas (com ${CX().toLowerCase()})`;
     const dv = dividaObra(), cxo = saldoContasObra(), temDv = !api.demo && Math.abs(dv) > 0.009;
     const linDv = temDv ? (dv > 0 ? `você deve à obra ${fmt(dv)}` : `a obra te deve ${fmt(-dv)}`) : '';
     const notaBenef = P.modo !== 'obra' && P.saldoBenefTot > 0.004 ? `<div class="forecast" style="margin-top:6px;opacity:.8"><span>🍔 À parte: iFood/benefício (só comida, não é dinheiro)</span><b class="num">${fmt(P.saldoBenefTot)}</b></div>` : '';
@@ -3346,6 +3465,7 @@
     try { await api.meta.set('recursos', novo); } catch (e) { S.recursos = antes; render(); toast('Erro: ' + e.message); return; }
     const r = RECURSOS.find(x => x.k === k);
     if (k === 'vasco' && !novo.vasco && !MER) { store.set('fin_marca', 'bichim'); location.reload(); return; }
+    if (k === 'obra' && novo.obra) { S.ctrlEd = null; go('controle'); return; }
     toast(`${r.n} ${novo[k] ? 'ligado' : 'desligado'}`, 'Desfazer', () => trocarRecurso(k));
   }
   function viewMais() {
@@ -3356,11 +3476,11 @@
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
-        recurso('obra') ? `${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
+        recurso('obra') ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
         `${row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
-        `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', `${{ bichim: 'Bichim', merreis: 'Merréis (goiaba sorrindo)', vasco: 'Vasco (camisa preta)' }[MARCA]} · toque para ${{ bichim: 'o Merréis', merreis: recurso('vasco') ? 'o do Vasco' : 'o Bichim', vasco: 'o Bichim' }[MARCA]}`, 'data-action="trocar-marca"', '')}`, `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
+        recurso('obra') ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', `${{ bichim: 'Bichim', merreis: 'Merréis (goiaba sorrindo)', vasco: 'Vasco (camisa preta)' }[MARCA]} · toque para ${{ bichim: 'o Merréis', merreis: recurso('vasco') ? 'o do Vasco' : 'o Bichim', vasco: 'o Bichim' }[MARCA]}`, 'data-action="trocar-marca"', '')}`, `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
@@ -3482,7 +3602,7 @@
         if (t.dataset.act === 'fechar') return closeSheet();
         if (t.dataset.act === 'acertar' && Math.abs(dif) >= 0.01) {
           t.disabled = true;
-          const catAcerto = S.cats.find(k => k.nome === 'Acerto de saldo'), topObra = S.cats.find(k => !k.pai_id && k.nome === 'Caixa da obra');
+          const catAcerto = S.cats.find(k => k.nome === 'Acerto de saldo'), topObra = ctrlCat();
           try {
             await api.lanc.save({ tipo: dif > 0 ? 'receita' : 'despesa', valor: Math.abs(dif), data: hoje(), pago: true, conta_id: c.id, conta_destino_id: null,
               categoria_id: contaObra(c.id) && topObra ? topObra.id : (catAcerto ? catAcerto.id : null),
@@ -3657,12 +3777,12 @@
   }
 
   // Conta com "obra" no nome (ex.: Cartão Obra) puxa a categoria Caixa da obra
-  const contaDaObra = id => /obra/i.test(contaMap()[id]?.nome || '');
+  const contaDaObra = id => contaObra(id) || (!S.controle && /obra/i.test(contaMap()[id]?.nome || ''));
   function aplicarContaObra() {
     if (!F || F.tipo === 'transferencia' || F.catManual) return false;
-    const top = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra');
-    if (!top) return false;
-    if (contaDaObra(F.conta_id)) { if (F.categoria_id === top.id) return false; F.categoria_id = top.id; F.catAuto = true; F.sugInfo = '🏗️ Conta da obra · Caixa da obra'; return true; }
+    const top = ctrlCat();
+    if (!top || !recurso('obra')) return false;
+    if (contaDaObra(F.conta_id)) { if (F.categoria_id === top.id || S.cats.some(c => c.id === F.categoria_id && c.pai_id === top.id)) return false; F.categoria_id = top.id; F.catAuto = true; F.sugInfo = `🏗️ Conta de ${CX()}`; return true; }
     if (F.catAuto && F.categoria_id === top.id && F.sugInfo && F.sugInfo.startsWith('🏗️')) { F.categoria_id = null; F.catAuto = false; F.sugInfo = ''; return true; }
     return false;
   }
@@ -4333,7 +4453,7 @@
     const cards = R.arr.map(g => cardHtml(g, R.tot, unico)).join('');
     // Pessoal: o Caixa da obra aparece à parte (não soma no gasto pessoal)
     const O = S.caixa === 'pessoal' ? agregarCategorias(S.lancMes || [], tipo, 'cats', { soObra: true }) : null;
-    const obraCards = O && O.arr.length ? `<div class="section-title">Caixa da obra · fora do pessoal</div><div class="gcards">${O.arr.map(g => cardHtml({ ...g, key: 'obra:' + g.key }, O.tot, false, '🏗️ obra')).join('')}</div>` : '';
+    const obraCards = O && O.arr.length ? `<div class="section-title">${esc(CX())} · fora do pessoal</div><div class="gcards">${O.arr.map(g => cardHtml({ ...g, key: 'obra:' + g.key }, O.tot, false, '🏗️ obra')).join('')}</div>` : '';
     const rotulo = tipo === 'receita' ? 'entradas esse mês' : 'gastos esse mês';
     return `${topbar('Por categoria', '', '', 'lancamentos')}
       ${caixaSeg()}
@@ -4515,7 +4635,7 @@
       if (isNaN(real)) { toast(`Confira o valor de ${c.nome}`); return; }
       reg[c.id] = { nome: c.nome, calc, real: Math.round(real * 100) / 100 };
     }
-    const catAcerto = S.cats.find(c => c.nome === 'Acerto de saldo'), topObra = S.cats.find(c => !c.pai_id && c.nome === 'Caixa da obra');
+    const catAcerto = S.cats.find(c => c.nome === 'Acerto de saldo'), topObra = ctrlCat();
     try {
       if (F.ajuste) {
         for (const c of contas) {
@@ -4950,6 +5070,13 @@
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
       case 'orc-grupo': orcGrupo(a.dataset.k); break;
+      case 'orc-lado': S.orcLado = a.dataset.l; render(); break;
+      case 'orc-ctrl': orcCtrlEditar(id); break;
+      case 'ct-sug': ctLer(); S.ctrlEd.nome = a.dataset.v; S.ctrlEd.curto = ''; if (a.dataset.ic) S.ctrlEd.ic = a.dataset.ic; render(); break;
+      case 'ct-ic': ctLer(); S.ctrlEd.ic = a.dataset.v; render(); break;
+      case 'ct-conta': ctLer(); { const c = S.ctrlEd.contas, i = c.indexOf(id); i >= 0 ? c.splice(i, 1) : c.push(id); } render(); break;
+      case 'ct-salvar': salvarControle(a); break;
+      case 'ct-partes': criarPartes(a); break;
       case 'exportar': exportar(a.dataset.t, a); break;
       case 'est-ver': verEstranhos(); break;
       case 'meta-nova': metaNova(a.dataset.p); break;
