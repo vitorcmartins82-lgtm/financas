@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.31.0';
+  const VERSION = '2.32.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2863,6 +2863,33 @@
       <div id="lanc-list"></div>`;
   }
 
+  // v2.32: no "A pagar", o fluxo de verdade: o que tem em conta hoje + o que vai entrar − o que vai sair = quanto sobra
+  function cardAPagar(lista) {
+    const h = hoje(), fimMes = mesRange(mesDe(h)).fim, cx = S.caixa;
+    const grupo = c => c && c.ativa && (cx === 'obra' ? contaObra(c.id) : cx === 'tudo' ? noTotal(c) : noTotal(c) && !contaObra(c.id));
+    const cm = contaMap(), contas = S.contas.filter(grupo), ids = new Set(contas.map(c => c.id));
+    const hojeT = contas.reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
+    let ent = 0, sai = 0, atr = 0, entM = 0, saiM = 0, nE = 0, nS = 0;
+    lista.forEach(l => {
+      let d = 0;
+      if (l.tipo === 'receita') d = ids.has(l.conta_id) ? +l.valor : 0;
+      else if (l.tipo === 'despesa') d = ids.has(l.conta_id) ? -l.valor : 0;
+      else d = (ids.has(l.conta_destino_id) ? +l.valor : 0) - (ids.has(l.conta_id) ? +l.valor : 0);
+      if (!d) return;
+      if (d > 0) { ent += d; nE++; } else { sai -= d; nS++; if (l.data < h) atr -= d; }
+      if (l.data <= fimMes) { if (d > 0) entM += d; else saiM -= d; }
+    });
+    const sobra = hojeT + ent - sai, sobraM = hojeT + entM - saiM, nomes = contas.map(c => c.nome).slice(0, 3).join(', ') + (contas.length > 3 ? '…' : '');
+    const ln = (cor, t, v, cls, extra = '') => `<span class="lc-m"><i>${cor ? `<em style="background:${cor}"></em>` : ''}${t}${extra}</i><b class="num ${cls}">${v}</b></span>`;
+    return `<div class="pl-card lc-fluxo lc-mov lc-apagar">
+      <span class="pl-k">Tem dinheiro para tudo? · ${esc(nomes || 'suas contas')}</span>
+      ${ln('', 'Em conta hoje', fmt(hojeT), hojeT < 0 ? 'neg' : '')}
+      ${ln('var(--green)', 'Vai entrar', '+ ' + fmt(ent), 'pos', ` <small>${nE} lançamento${nE !== 1 ? 's' : ''}</small>`)}
+      ${ln('var(--cruz)', 'Falta pagar', '− ' + fmt(sai), 'neg', ` <small>${nS} conta${nS !== 1 ? 's' : ''}${atr > 0.004 ? ` · ${fmt(atr)} atrasado` : ''}</small>`)}
+      <span class="lc-m lc-tot"><i>${sobra < -0.004 ? 'Vai faltar' : 'Sobra depois de tudo'}</i><b class="num ${sobra < -0.004 ? 'neg' : 'pos'}">${fmt(sobra)}</b></span>
+      <small class="lc-ap-m">Só até o fim deste mês: ${sobraM < -0.004 ? `<b class="neg">falta ${fmt(-sobraM)}</b>` : `<b>sobra ${fmt(sobraM)}</b>`}</small>
+    </div>`;
+  }
   function renderLancList() {
     const el = $('#lanc-list'); if (!el) return;
     const m = catMap(), cm = contaMap();
@@ -2939,7 +2966,7 @@
     const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      ${focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
+      ${asc && !S.busca ? cardAPagar(S.pend || []) : focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
         <span class="pl-k">${pes ? 'Seu fluxo' : 'Fluxo'} · ${esc(PER.label)}</span>
         <b class="num pl-big" style="font-size:32px;margin:2px 0 6px">${ent - entP - (sai - saiP) < 0 ? '−' : ''}${fmt(Math.abs(ent - entP - (sai - saiP)))}</b>
         <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>

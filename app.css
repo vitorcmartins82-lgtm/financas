@@ -1255,3 +1255,4 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .jg-arte-t small { font: 500 12.5px Inter, sans-serif; color: var(--muted); text-transform: none; letter-spacing: 0; }
 .jg-b.ruim { background: #ffd5da; transform: rotate(-2deg); } .jg-b.ruim:nth-child(even) { transform: rotate(2deg); }
 .jg-b.off .bimg { filter: grayscale(1); opacity: .45; }
+.lc-apagar small { font-size: 12px; color: var(--muted); font-style: normal; } .lc-ap-m { margin-top: 2px; font-size: 13px !important; } :root[data-marca="merreis"] .lc-apagar small { color: rgba(20,20,20,.7); } :root[data-marca="merreis"] .lc-apagar .lc-ap-m b.neg { color: #9f1239; }
