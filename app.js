@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.30.0';
+  const VERSION = '2.31.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -54,9 +54,13 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
   // marca/visual do app: 'merreis' (padrão, goiaba) ou 'vasco' (camisa preta). Trocar recarrega a página.
-  const MARCA = store.get('fin_marca', 'merreis') === 'vasco' ? 'vasco' : 'merreis', MER = MARCA === 'merreis';
-  const LEMA = MER ? 'Seu dinheiro em ordem' : 'Bora, Gigante!';
-  const mascote = (tipo = '') => `<span class="masc" aria-hidden="true" style="background-image:url('icons/mascote${tipo ? '-' + tipo : ''}.svg')"></span>`;
+  // v2.31: marca BICHIM ("Segura o Bichim!") é a padrão. Merréis e Vasco ficam como opção de visual.
+  if (store.get('fin_marca_v', 0) < 2) { if (store.get('fin_marca', '') === 'merreis') store.set('fin_marca', 'bichim'); store.set('fin_marca_v', 2); }
+  const MARCA = ['vasco', 'merreis'].includes(store.get('fin_marca', 'bichim')) ? store.get('fin_marca', 'bichim') : 'bichim';
+  const MER = MARCA !== 'vasco', BICHIM = MARCA === 'bichim', APP = BICHIM ? 'Bichim' : MER ? 'Merréis' : 'Finanças';
+  const LEMA = BICHIM ? 'Segura o Bichim!' : MER ? 'Seu dinheiro em ordem' : 'Bora, Gigante!';
+  const MASC_BICHIM = { '': 'bichim-zz', seria: 'bichim-atk', festa: 'bichim-hold' };
+  const mascote = (tipo = '') => `<span class="masc ${BICHIM ? 'bich' : ''}" aria-hidden="true" style="background-image:url('icons/${BICHIM ? MASC_BICHIM[tipo] || 'bichim-zz' : 'mascote' + (tipo ? '-' + tipo : '')}.svg')"></span>`;
   const recado = (txt, tipo = '', go = '') => `<div class="recado ${tipo}" ${go ? `role="button" data-go="${go}"` : ''}>${mascote(tipo)}<span>${txt}</span></div>`;
 
   const ICON = {
@@ -401,7 +405,7 @@
     { k: 'rateio', ic: '🤝', n: 'Dividir conta (rateio)', d: 'Quem já pagou a parte de uma conta dividida, com cobrança pelo WhatsApp' },
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo do FGTS guardado à parte' },
     { k: 'album', ic: '🃏', n: 'Álbum de figurinhas', d: 'Suas fotos como figurinhas, guardadas só na sua área' },
-    { k: 'vasco', ic: '⚽', n: 'Tema do Vasco', d: 'Opção de trocar o visual Merréis pelo do Vasco' }
+    { k: 'vasco', ic: '⚽', n: 'Tema do Vasco', d: 'Opção de trocar o visual pelo do Vasco' }
   ];
   const usaObraHa = () => !!S.obraTot && (S.obraTot.rec + S.obraTot.desp) > 0.004; // perfil de quem já tinha lançamentos da obra
   function recurso(k) {
@@ -1583,7 +1587,7 @@
       `DTSTART;VALUE=DATE:${icsDia(x.data)}`,
       `DTEND;VALUE=DATE:${icsDia(addDays(x.data, 1))}`,
       `SUMMARY:${icsTxt(x.lance ? x.titulo : `${x.tipo === 'receita' ? '💰 Receber' : '💸 Pagar'}: ${x.titulo} · ${fmt(x.valor)}`)}`,
-      `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app ${MER ? 'Merréis' : 'Finanças'}. ${LEMA}!`)}`,
+      `DESCRIPTION:${icsTxt(`${x.fatura ? 'Fatura do cartão' : x.fixa ? 'Conta fixa' : 'Lançamento'} no app ${APP}. ${LEMA}`)}`,
       'TRANSP:TRANSPARENT',
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt(x.titulo)}`, 'TRIGGER:-PT15H', 'END:VALARM',
       'END:VEVENT'].map(icsDobra).join('\r\n'));
@@ -2343,22 +2347,38 @@
     if (P.modo === 'obra') return '';
     const h = hoje(), { fim } = mesRange(mesDe(h)), falta = Math.round((new Date(fim + 'T12:00:00') - new Date(h + 'T12:00:00')) / 864e5);
     let o = []; try { o = orcStatus().filter(x => x.pct >= 1); } catch (e) {}
-    if (o.length) return recado(`<b>${esc(o[0].nome)} passou do limite.</b> Que tal segurar até o fim do mês?`, 'seria', 'orcamento');
-    if (falta <= 0) return recado('Último dia do mês! Amanhã é dia de <b>fechar o mês</b> e conferir os saldos.', 'festa', 'fechar');
-    if (P.previsao < 0) return recado(`Faltam ${falta} dias e a previsão é <b>fechar no vermelho</b>. Bora segurar os gastos?`, 'seria', 'previsao');
+    if (o.length) return recado(BICHIM ? `<b>Opa, o Bichim atacou ${esc(o[0].nome)}!</b> Passou do limite. Segura ele até o fim do mês?` : `<b>${esc(o[0].nome)} passou do limite.</b> Que tal segurar até o fim do mês?`, 'seria', 'orcamento');
+    if (falta <= 0) return recado(BICHIM ? 'Último dia do mês! Veja no Mapa se a goiaba chegou inteira e amanhã <b>feche o mês</b>.' : 'Último dia do mês! Amanhã é dia de <b>fechar o mês</b> e conferir os saldos.', 'festa', 'fechar');
+    if (P.previsao < 0) return recado(BICHIM ? `O Bichim tá comendo o mês: a previsão é <b>fechar no vermelho</b>. Faltam ${falta} dias para segurar ele.` : `Faltam ${falta} dias e a previsão é <b>fechar no vermelho</b>. Bora segurar os gastos?`, 'seria', BICHIM ? 'jogo' : 'previsao');
+    if (BICHIM) { let todos = []; try { todos = orcStatus(); } catch (e) {}
+      if (todos.length && todos.every(x => x.pct < 0.8)) return recado(`<b>Segurou o Bichim!</b> Tudo bem abaixo do limite e o mês fecha no azul.`, 'festa', 'jogo');
+      return recado(`O Bichim tá quietinho. Faltam ${falta} dia${falta > 1 ? 's' : ''} e a previsão é <b>fechar no azul</b>. Continua assim!`, '', 'jogo'); }
     return recado(`Faltam ${falta} dia${falta > 1 ? 's' : ''} e a previsão é <b>fechar no azul</b>. Tá indo bem!`, '', 'previsao');
   }
   // =====================================================================
-  // v2.27: JOGUINHO (Merréis). Tudo é calculado dos lançamentos: moedas e nível não mexem em nenhum valor.
+  // v2.31: MAPA e TROFÉUS do BICHIM. O Bichim são os gastinhos que comem o dinheiro escondido.
+  // Tudo é calculado dos lançamentos: não salva nada e não mexe em nenhum saldo.
   // =====================================================================
-  const NIVEIS = ['Começando', 'Aprendiz', 'Organizado', 'Poupador', 'Craque da grana', 'Mestre da goiaba', 'Lenda do Merréis'];
+  const bimg = (k, cls = '') => `<img class="bimg ${cls}" src="icons/${k}.svg" alt="" aria-hidden="true">`;
   function jogoHist() {
     if (!S.estHist && !S.estLoad) { S.estLoad = true; api.lanc.range(addDays(hoje(), -150), hoje()).then(r => { S.estHist = r; S.estLoad = false; if (['painel', 'jogo'].includes(S.view)) render(); }).catch(() => { S.estHist = []; S.estLoad = false; }); }
     const vis = new Map(); [...(S.estHist || []), ...(S.atual || [])].forEach(l => vis.set(l.id, l)); return [...vis.values()];
   }
   const diaLocal = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? String(iso).slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const RX_TARIFA = /tarifa|anuidade|juros|\biof\b|multa|encargo|mora\b|cesta de servi/i;
+  // os bichinhos escondidos do mês: assinaturas, tarifas/juros e gastinhos que se repetem
+  function bichinhos() {
+    const h = hoje(), mm = mesDe(h), m = catMap(), ids = obraIds(), out = [];
+    const doMes = (S.atual || []).filter(l => l.tipo === 'despesa' && l.data <= h && mesDe(l.data) === mm && !isObra(l, ids) && !(l.etiquetas || []).includes('fatura-paga') && !isAjuste(l));
+    S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m)).forEach(f => out.push({ k: 'ass', n: f.descricao, v: +f.valor, txt: 'assinatura todo mês', q: f.descricao }));
+    const tar = {}; doMes.filter(l => RX_TARIFA.test(`${l.descricao || ''} ${(m[l.categoria_id] || {}).nome || ''}`)).forEach(l => { const k = (l.descricao || 'Tarifa').trim(); (tar[k] = tar[k] || { k: 'tar', n: k, v: 0, txt: 'tarifa ou juros', q: k }).v += +l.valor; });
+    out.push(...Object.values(tar));
+    const rep = {}; doMes.filter(l => +l.valor <= 40 && !l.fixa_id && !RX_TARIFA.test(l.descricao || '')).forEach(l => { const c = chaveEst(l.descricao || ''); if (!c) return; (rep[c] = rep[c] || { k: 'rep', n: l.descricao, v: 0, vezes: 0, q: l.descricao }); rep[c].v += +l.valor; rep[c].vezes++; });
+    Object.values(rep).filter(x => x.vezes >= 4).forEach(x => out.push({ ...x, txt: `${x.vezes} vezes no mês` }));
+    return out.filter(x => x.v > 0.004).sort((a, b) => b.v - a.v);
+  }
   function jogo() {
-    const c0 = S.caixa; if (c0 === 'obra') S.caixa = 'sem';
+    const c0 = S.caixa; if (c0 === 'obra') S.caixa = 'pessoal';
     let P; try { P = calcPainel(); } finally { S.caixa = c0; }
     const h = hoje(), mm = mesDe(h), { fim } = mesRange(mm), ultimo = h >= fim;
     const hist = jogoHist(), manuais = hist.filter(l => !['fixa', 'importacao'].includes(l.origem));
@@ -2366,60 +2386,76 @@
     let streak = 0, d = dias.has(h) ? h : addDays(h, -1); while (dias.has(d)) { streak++; d = addDays(d, -1); }
     let o = []; try { o = orcStatus(); } catch (e) {}
     const passou = o.filter(x => x.pct >= 1), atras = (P.atrasadas || []).length;
-    const pagas = (S.atual || []).filter(l => l.pago && l.tipo === 'despesa' && l.data <= h && (l.fixa_id || (l.etiquetas || []).includes('fatura-paga'))).length;
     const cm = catMap(), delivery = Object.values(cm).filter(c => /delivery/i.test(c.nome)).map(c => c.id);
+    const delMes = (S.atual || []).filter(l => l.tipo === 'despesa' && delivery.includes(l.categoria_id) && l.data <= h).length;
     const ultDel = hist.filter(l => l.tipo === 'despesa' && delivery.includes(l.categoria_id)).map(l => l.data).filter(x => x <= h).sort().pop();
     const semDel = delivery.length && ultDel ? Math.round((new Date(h + 'T12:00:00') - new Date(ultDel + 'T12:00:00')) / 864e5) : 0;
+    const bich = bichinhos(), totBich = bich.reduce((t, x) => t + x.v, 0), tarifas = bich.filter(x => x.k === 'tar');
     const metaBatida = (S.metas || []).some(x => +x.alvo > 0 && +x.guardado >= +x.alvo);
-    const paradas = [
-      { ic: '🏠', n: 'Contas em dia', st: atras ? 'x' : 'ok', txt: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}: paga e vence a parada` : 'Nada atrasado', go: atras ? 'act:ver-pendentes' : 'lancamentos' },
-      { ic: '🎯', n: 'Dentro do orçamento', st: !o.length ? 'lock' : passou.length ? 'x' : 'ok', txt: !o.length ? 'Ponha limites no Orçamento para liberar' : passou.length ? `${esc(passou[0].nome)} passou do limite` : 'Tudo dentro do limite', go: 'orcamento' },
-      { ic: '🔥', n: '7 dias lançando', st: streak >= 7 ? 'ok' : 'x', txt: streak >= 7 ? `${streak} dias seguidos` : `${streak} de 7 dias seguidos`, go: 'act:novo' },
-      { ic: '🏆', n: 'Fechar o mês no azul', st: ultimo && P.previsao >= 0 ? 'ok' : 'lock', txt: P.previsao >= 0 ? 'A previsão é fechar no azul' : 'A previsão está no vermelho', go: 'previsao' }
-    ];
-    const vencidas = paradas.filter(p => p.st === 'ok').length;
-    const moedas = dias.size * 5 + pagas * 10 + vencidas * 50 + (metaBatida ? 100 : 0);
-    const nv = Math.min(NIVEIS.length, Math.floor(moedas / 150) + 1), pct = nv >= NIVEIS.length ? 1 : (moedas % 150) / 150;
     let backup = false; try { backup = !!store.get('fin_export', null); } catch (e) {}
+    // mordidas: cada coisa ruim do mês é uma mordida do Bichim na goiaba
+    const mordidas = [
+      ...passou.map(x => ({ n: `atacou ${x.nome}`, txt: `passou ${fmt(x.gasto - x.lim)} do limite`, go: 'orcamento' })),
+      ...(atras ? [{ n: 'atrasou conta', txt: `${atras} conta${atras > 1 ? 's' : ''} atrasada${atras > 1 ? 's' : ''}`, go: 'act:ver-pendentes' }] : []),
+      ...(tarifas.length ? [{ n: 'comeu em tarifas e juros', txt: fmt(tarifas.reduce((t, x) => t + x.v, 0)) + ' este mês', go: '' }] : []),
+      ...(P.previsao < -0.004 ? [{ n: 'está comendo o fim do mês', txt: 'a previsão é fechar no vermelho', go: 'previsao' }] : [])
+    ];
+    const goiaba = !mordidas.length ? 'goiaba-inteira' : mordidas.length < 3 ? 'goiaba-mordida' : 'goiaba-oca';
+    const paradas = [
+      { ic: '🏠', n: 'Contas em dia', st: atras ? 'x' : 'ok', txt: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}: o Bichim tá de olho` : 'Nada atrasado', go: atras ? 'act:ver-pendentes' : 'lancamentos' },
+      { ic: '🎯', n: 'Dentro do orçamento', st: !o.length ? 'lock' : passou.length ? 'x' : 'ok', txt: !o.length ? 'Ponha limites no Orçamento para liberar' : passou.length ? `O Bichim atacou ${esc(passou[0].nome)}` : 'Tudo dentro do limite', go: 'orcamento' },
+      { ic: '🔥', n: '7 dias lançando', st: streak >= 7 ? 'ok' : 'x', txt: streak >= 7 ? `${streak} dias seguidos` : `${streak} de 7 dias seguidos`, go: 'act:novo' },
+      { ic: bimg('goiaba-inteira', 'mini'), n: 'Goiaba inteira no fim do mês', st: ultimo && !mordidas.length ? 'ok' : 'lock', txt: !mordidas.length ? 'Nenhuma mordida até agora' : `${mordidas.length} mordida${mordidas.length > 1 ? 's' : ''} até agora`, go: 'previsao' }
+    ];
     const trofeus = [
-      { ic: '💙', n: 'Previsão no azul', ok: P.previsao >= 0, dica: 'Gaste menos do que entra no mês' },
+      { ic: bimg('goiaba-inteira', 'bb'), n: 'Goiaba inteira', ok: o.length > 0 && !mordidas.length, dica: 'Passe o mês sem nenhuma mordida do Bichim (com limites no Orçamento)' },
+      { ic: '🕵️', n: 'Caçador de bichim', ok: !tarifas.length && bich.length <= 2, dica: 'Nenhuma tarifa ou juros no mês e no máximo 2 bichinhos escondidos' },
+      { ic: '💙', n: 'Mês no azul', ok: P.previsao >= 0, dica: 'Gaste menos do que entra no mês' },
       { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar' },
+      { ic: '😴', n: 'Bichim dormindo', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir delivery' },
       { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos' },
-      { ic: '🎯', n: 'No orçamento', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites' },
-      { ic: '🍔', n: '7 dias sem delivery', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir comida' },
       { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: 'Complete uma meta em Mais → Metas' },
       { ic: '💾', n: 'Backup feito', ok: backup, dica: 'Mais → Exportar tudo' },
-      { ic: '🪙', n: '500 moedas', ok: moedas >= 500, dica: 'Junte 500 moedas' },
-      { ic: '👑', n: 'Nível 5', ok: nv >= 5, dica: 'Chegue ao nível 5' }
+      { ic: '🎯', n: 'Tudo no limite', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites do Orçamento' }
     ];
-    return { P, streak, moedas, nv, nome: NIVEIS[nv - 1], pct, paradas, vencidas, trofeus, semDel, ultimo };
+    // as figurinhas que ninguém quer: aparecem quando o Bichim apronta
+    const arte = [
+      { n: 'O Bichim fez a festa', ok: passou.length >= 2, dica: '2 ou mais categorias passaram do limite' },
+      { n: 'Bichim do delivery', ok: delMes >= 8 || passou.some(x => /delivery|alimenta/i.test(x.nome)), dica: '8 ou mais pedidos de delivery no mês, ou delivery acima do limite' },
+      { n: 'Bichim dos juros', ok: tarifas.length > 0, dica: 'Pagou tarifa, juros ou multa no mês' },
+      { n: 'Bichim do atraso', ok: atras > 0, dica: 'Deixou conta atrasar' },
+      { n: 'Goiaba oca', ok: mordidas.length >= 3, dica: '3 ou mais mordidas no mês' }
+    ];
+    return { P, streak, paradas, vencidas: paradas.filter(p => p.st === 'ok').length, trofeus, arte, bich, totBich, mordidas, goiaba, ultimo };
   }
-  const jogoGo = g => g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
-  const jogoHud = J => `<div class="jg-hud" role="button" data-go="jogo"><span class="jg-chip">🔥 ${J.streak}</span><span class="jg-lv"><i style="width:${Math.max(6, J.pct * 100)}%"></i><b>Nível ${J.nv} · ${J.nome}</b></span><span class="jg-chip">🪙 ${J.moedas}</span></div>`;
-  function jogoFase(J) {
-    const mesN = nomeMes(mesDe(hoje())).split(' ')[0];
-    const ic = p => p.st === 'ok' ? '✔' : p.st === 'x' ? '!' : '🔒';
-    return `<button class="jg-fase" data-go="jogo"><b>Fase de ${mesN}</b><em>${J.vencidas} de ${J.paradas.length} ›</em><span class="jg-trilha">${J.paradas.map((p, i) => `${i ? '<s></s>' : ''}<i class="${p.st}">${ic(p)}</i>`).join('')}</span></button>`;
-  }
+  const jogoGo = g => !g ? '' : g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
   function viewJogo() {
     const J = jogo(), aba = S.jgAba || 'mapa', mesN = nomeMes(mesDe(hoje())).split(' ')[0];
     const seg = `<div class="seg jg-seg"><button class="${aba === 'mapa' ? 'on' : ''}" data-action="jg-aba" data-a="mapa">🗺️ Mapa do mês</button><button class="${aba === 'trof' ? 'on' : ''}" data-action="jg-aba" data-a="trof">🏆 Troféus</button></div>`;
     const atual = J.paradas.findIndex(p => p.st !== 'ok');
     let corpo;
     if (aba === 'mapa') {
+      const nm = J.mordidas.length;
+      const goi = `<div class="jg-goi">${bimg(J.goiaba, 'g')}<div><b>${!nm ? 'Goiaba inteira!' : nm < 3 ? `O Bichim deu ${nm} mordida${nm > 1 ? 's' : ''}` : 'O Bichim tá fazendo a festa'}</b>
+        <small>${!nm ? 'Nenhuma mordida este mês. Segura assim!' : 'Cada coisa ruim do mês é uma mordida na sua goiaba.'}</small>
+        ${nm ? `<span class="jg-mord">${J.mordidas.map(x => `<button ${jogoGo(x.go)}>${bimg('bichim-atk', 'mini')}<span><b>${esc(x.n)}</b> · ${x.txt}</span></button>`).join('')}</span>` : ''}</div></div>`;
       const lista = J.paradas.map((p, i) => `<div class="jg-par ${i % 2 ? 'dir' : ''}">
           <button class="jg-st ${p.st}" ${jogoGo(p.go)}><span>${p.ic}</span>${p.st === 'ok' ? '<em>✔</em>' : p.st === 'x' ? '<em>!</em>' : ''}</button>
-          <span class="jg-pt"><b>${p.n}</b><small>${p.txt}</small>${p.st === 'ok' ? '<small class="jg-ganho">+50 🪙</small>' : ''}</span>
-          ${i === atual ? mascote() : ''}</div>`).reverse().join('<div class="jg-cam"></div>');
-      const dica = atual < 0 ? 'Você venceu todas as paradas do mês! 🎉' : J.paradas[atual].st === 'lock' && atual === J.paradas.length - 1 ? 'Agora é só segurar até o fim do mês para ganhar o troféu.' : `Próxima parada: <b>${J.paradas[atual].n}</b>. ${J.paradas[atual].txt}.`;
-      corpo = `${recado(dica, '', '')}<div class="jg-mapa">${lista}</div>
-        <div class="jg-como"><b>Como ganho moedas?</b><span>🪙 5 por dia em que você lança algo · 10 por conta fixa ou fatura paga no mês · 50 por parada vencida · 100 por meta batida. A cada 150 moedas você sobe de nível.</span><small>É só um jogo: moedas e nível não mexem em nenhum saldo.</small></div>`;
+          <span class="jg-pt"><b>${p.n}</b><small>${p.txt}</small></span>
+          ${i === atual ? bimg(p.st === 'x' ? 'bichim-atk' : 'bichim-zz', 'masc2') : ''}</div>`).reverse().join('<div class="jg-cam"></div>');
+      const bich = J.bich.length ? `<div class="jg-bich"><div class="jg-bh">${bimg('bichim-atk', 'mini')}<span><b>Bichinhos escondidos</b><small>Juntos, comem ${fmt(J.totBich)} este mês</small></span></div>
+        ${J.bich.slice(0, 8).map(x => `<button class="jg-br" data-action="buscar" data-q="${esc(x.q || x.n)}"><span>${x.k === 'ass' ? '🔁' : x.k === 'tar' ? '🏦' : '☕'} ${esc(x.n)}<small>${x.txt}</small></span><b class="num">${fmt(x.v)}</b></button>`).join('')}
+        <small class="jg-bn">Assinatura parada, tarifa do banco, cafezinho de todo dia: sozinhos parecem pouco. Corte um e segure o Bichim.</small></div>` : `<div class="jg-bich ok">${bimg('bichim-zz', 'mini')}<span><b>Nenhum bichinho escondido</b><small>Sem tarifas, juros ou gastinhos repetidos este mês.</small></span></div>`;
+      corpo = `${goi}<div class="jg-mapa">${lista}</div>${bich}`;
     } else {
-      const ganhos = J.trofeus.filter(t => t.ok).length;
-      corpo = `${recado(ganhos === J.trofeus.length ? 'Álbum completo! Você é fera. 🎉' : `Você tem <b>${ganhos} de ${J.trofeus.length}</b> figurinhas. As tracejadas ainda faltam: toque para ver como ganhar.`, ganhos ? 'festa' : '', '')}
-        <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}"><b>${t.ic}</b><span>${t.n}</span></button>`).join('')}</div>`;
+      const g = J.trofeus.filter(t => t.ok).length, r = J.arte.filter(t => t.ok).length;
+      corpo = `${recado(g === J.trofeus.length ? 'Álbum completo! O Bichim nem chegou perto. 🎉' : `Você tem <b>${g} de ${J.trofeus.length}</b> figurinhas boas. As tracejadas faltam: toque para ver como ganhar.`, g >= 5 ? 'festa' : '', '')}
+        <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}"><b>${t.ic}</b><span>${t.n}</span></button>`).join('')}</div>
+        <div class="section-title jg-arte-t">Arte do Bichim<small>As figurinhas que ninguém quer. Somem quando você segura ele.</small></div>
+        <div class="jg-trof">${J.arte.map((t, i) => `<button class="jg-b ${t.ok ? 'ruim' : 'off'}" data-action="jg-arte" data-i="${i}">${bimg('bichim-atk', 'bb')}<span>${t.n}</span></button>`).join('')}</div>
+        ${!r ? recado('Nenhuma arte do Bichim este mês. Segurou bonito!', 'festa', '') : ''}`;
     }
-    return `${topbar(aba === 'mapa' ? `Mapa de ${mesN}` : 'Troféus', 'Seu mês como um joguinho', '', '')}${jogoHud(J).replace('role="button" data-go="jogo"', '')}${seg}${corpo}`;
+    return `${topbar(aba === 'mapa' ? `Mapa de ${mesN}` : 'Troféus', LEMA, '', '')}${seg}${corpo}`;
   }
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
@@ -3150,7 +3186,7 @@
     const p = S.boasPasso || 1, B = S.boasBancos || (S.boasBancos = new Set(['Dinheiro']));
     const passos = `<div class="boas-p">${[1, 2, 3].map(i => `<i class="${i <= p ? 'on' : ''}"></i>`).join('')}</div>`;
     let corpo;
-    if (p === 1) corpo = `${recado('Oi! Eu sou a goiaba do <b>Merréis</b>. Em 3 passos o app fica pronto. Primeiro: <b>onde fica o seu dinheiro?</b>')}
+    if (p === 1) corpo = `${recado(`Oi! Eu sou ${BICHIM ? 'o <b>Bichim</b>, o bichinho que come o dinheiro escondido. Me segura!' : 'a goiaba do <b>Merréis</b>.'} Em 3 passos o app fica pronto. Primeiro: <b>onde fica o seu dinheiro?</b>`)}
       <div class="boas-bancos">${[...BANCOS, ['Dinheiro', '#22c55e']].map(([n, c]) => `<button class="chip ${B.has(n) ? 'on' : ''}" data-action="boas-banco" data-n="${esc(n)}"><i style="background:${c}"></i>${esc(n)}</button>`).join('')}</div>
       <p class="muted boas-t">Marque todos que você usa. O saldo de cada um você ajusta depois em Mais → Contas. Nunca pedimos senha do banco.</p>
       <button class="btn block" data-action="boas-contas" ${B.size ? '' : 'disabled'}>Criar ${B.size} conta${B.size !== 1 ? 's' : ''} e seguir</button>`;
@@ -3185,7 +3221,7 @@
     S.recursos = novo; if (!recurso('obra')) S.caixa = 'pessoal'; render();
     try { await api.meta.set('recursos', novo); } catch (e) { S.recursos = antes; render(); toast('Erro: ' + e.message); return; }
     const r = RECURSOS.find(x => x.k === k);
-    if (k === 'vasco' && !novo.vasco && !MER) { store.set('fin_marca', 'merreis'); location.reload(); return; }
+    if (k === 'vasco' && !novo.vasco && !MER) { store.set('fin_marca', 'bichim'); location.reload(); return; }
     toast(`${r.n} ${novo[k] ? 'ligado' : 'desligado'}`, 'Desfazer', () => trocarRecurso(k));
   }
   function viewMais() {
@@ -3200,13 +3236,13 @@
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
         `${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
-        `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, recurso('vasco') || !MER ? `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}` : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
+        `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', `${{ bichim: 'Bichim', merreis: 'Merréis (goiaba sorrindo)', vasco: 'Vasco (camisa preta)' }[MARCA]} · toque para ${{ bichim: 'o Merréis', merreis: recurso('vasco') ? 'o do Vasco' : 'o Bichim', vasco: 'o Bichim' }[MARCA]}`, 'data-action="trocar-marca"', '')}`, `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
       <div class="section-title">Conta</div>
       <div class="list">${row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', '')}</div>
-      <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${MER ? 'Merréis' : 'Finanças'} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
+      <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${APP} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
   }
 
   function viewContas() {
@@ -4712,7 +4748,8 @@
       case 'boas-fim': store.set('fin_boas', 1); S.boasPasso = 1; go('painel'); break;
       case 'rec-trocar': trocarRecurso(a.dataset.k); break;
       case 'jg-aba': S.jgAba = a.dataset.a; render(); break;
-      case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; toast(t.ok ? `${t.ic} ${t.n}: conquistado!` : `${t.ic} ${t.n}: ${t.dica}`); break; }
+      case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; { const ic = /^</.test(t.ic) ? '' : t.ic; toast(t.ok ? `${ic} ${t.n}: conquistado!` : `${ic} ${t.n}: ${t.dica}`); }; break; }
+      case 'jg-arte': { const t = jogo().arte[+a.dataset.i]; toast(t.ok ? `${t.n}: o Bichim aprontou (${t.dica.toLowerCase()})` : `${t.n}: longe de você. ${t.dica} faz ela aparecer.`); break; }
       case 'det-todos': S.det.all = true; render(); break;
       case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
       case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
@@ -4784,7 +4821,7 @@
       }
       case 'fig-rem': removerFigurinha(+a.dataset.i); break;
       case 'rm-ir': S.rmMes = S.mes || mesDe(hoje()); S.rmAba = 'feito'; S.rmOpen = null; go('mes'); break;
-      case 'trocar-marca': store.set('fin_marca', MER ? 'vasco' : 'merreis'); location.reload(); break;
+      case 'trocar-marca': store.set('fin_marca', MARCA === 'bichim' ? 'merreis' : MARCA === 'merreis' && recurso('vasco') ? 'vasco' : 'bichim'); location.reload(); break;
       case 'trocar-visual': store.set('fin_visual', store.get('fin_visual', 'limpo') === 'limpo' ? 'completo' : 'limpo'); toast(store.get('fin_visual') === 'limpo' ? 'Painel limpo ligado' : 'Painel completo ligado'); render(); break;
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
