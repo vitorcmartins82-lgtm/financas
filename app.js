@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.26.0';
+  const VERSION = '2.27.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -564,8 +564,9 @@
     try { S.dic = await api.lanc.dicionario(); } catch (e) { S.dic = []; }
     S.ready = true;
     $('#nav').classList.remove('hidden');
+    if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
-    if (['painel', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
+    if (['painel', 'jogo', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
     render();
   }
 
@@ -632,7 +633,7 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
     const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
@@ -2312,6 +2313,79 @@
     if (P.previsao < 0) return recado(`Faltam ${falta} dias e a previsão é <b>fechar no vermelho</b>. Bora segurar os gastos?`, 'seria', 'previsao');
     return recado(`Faltam ${falta} dia${falta > 1 ? 's' : ''} e a previsão é <b>fechar no azul</b>. Tá indo bem!`, '', 'previsao');
   }
+  // =====================================================================
+  // v2.27: JOGUINHO (Merréis). Tudo é calculado dos lançamentos: moedas e nível não mexem em nenhum valor.
+  // =====================================================================
+  const NIVEIS = ['Começando', 'Aprendiz', 'Organizado', 'Poupador', 'Craque da grana', 'Mestre da goiaba', 'Lenda do Merréis'];
+  function jogoHist() {
+    if (!S.estHist && !S.estLoad) { S.estLoad = true; api.lanc.range(addDays(hoje(), -150), hoje()).then(r => { S.estHist = r; S.estLoad = false; if (['painel', 'jogo'].includes(S.view)) render(); }).catch(() => { S.estHist = []; S.estLoad = false; }); }
+    const vis = new Map(); [...(S.estHist || []), ...(S.atual || [])].forEach(l => vis.set(l.id, l)); return [...vis.values()];
+  }
+  const diaLocal = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? String(iso).slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function jogo() {
+    const c0 = S.caixa; if (c0 === 'obra') S.caixa = 'sem';
+    let P; try { P = calcPainel(); } finally { S.caixa = c0; }
+    const h = hoje(), mm = mesDe(h), { fim } = mesRange(mm), ultimo = h >= fim;
+    const hist = jogoHist(), manuais = hist.filter(l => !['fixa', 'importacao'].includes(l.origem));
+    const dias = new Set(manuais.map(l => diaLocal(l.criado_em || l.created_at)).filter(Boolean));
+    let streak = 0, d = dias.has(h) ? h : addDays(h, -1); while (dias.has(d)) { streak++; d = addDays(d, -1); }
+    let o = []; try { o = orcStatus(); } catch (e) {}
+    const passou = o.filter(x => x.pct >= 1), atras = (P.atrasadas || []).length;
+    const pagas = (S.atual || []).filter(l => l.pago && l.tipo === 'despesa' && l.data <= h && (l.fixa_id || (l.etiquetas || []).includes('fatura-paga'))).length;
+    const cm = catMap(), delivery = Object.values(cm).filter(c => /delivery/i.test(c.nome)).map(c => c.id);
+    const ultDel = hist.filter(l => l.tipo === 'despesa' && delivery.includes(l.categoria_id)).map(l => l.data).filter(x => x <= h).sort().pop();
+    const semDel = delivery.length && ultDel ? Math.round((new Date(h + 'T12:00:00') - new Date(ultDel + 'T12:00:00')) / 864e5) : 0;
+    const metaBatida = (S.metas || []).some(x => +x.alvo > 0 && +x.guardado >= +x.alvo);
+    const paradas = [
+      { ic: '🏠', n: 'Contas em dia', st: atras ? 'x' : 'ok', txt: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}: paga e vence a parada` : 'Nada atrasado', go: atras ? 'act:ver-pendentes' : 'lancamentos' },
+      { ic: '🎯', n: 'Dentro do orçamento', st: !o.length ? 'lock' : passou.length ? 'x' : 'ok', txt: !o.length ? 'Ponha limites no Orçamento para liberar' : passou.length ? `${esc(passou[0].nome)} passou do limite` : 'Tudo dentro do limite', go: 'orcamento' },
+      { ic: '🔥', n: '7 dias lançando', st: streak >= 7 ? 'ok' : 'x', txt: streak >= 7 ? `${streak} dias seguidos` : `${streak} de 7 dias seguidos`, go: 'act:novo' },
+      { ic: '🏆', n: 'Fechar o mês no azul', st: ultimo && P.previsao >= 0 ? 'ok' : 'lock', txt: P.previsao >= 0 ? 'A previsão é fechar no azul' : 'A previsão está no vermelho', go: 'previsao' }
+    ];
+    const vencidas = paradas.filter(p => p.st === 'ok').length;
+    const moedas = dias.size * 5 + pagas * 10 + vencidas * 50 + (metaBatida ? 100 : 0);
+    const nv = Math.min(NIVEIS.length, Math.floor(moedas / 150) + 1), pct = nv >= NIVEIS.length ? 1 : (moedas % 150) / 150;
+    let backup = false; try { backup = !!store.get('fin_export', null); } catch (e) {}
+    const trofeus = [
+      { ic: '💙', n: 'Previsão no azul', ok: P.previsao >= 0, dica: 'Gaste menos do que entra no mês' },
+      { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar' },
+      { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos' },
+      { ic: '🎯', n: 'No orçamento', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites' },
+      { ic: '🍔', n: '7 dias sem delivery', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir comida' },
+      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: 'Complete uma meta em Mais → Metas' },
+      { ic: '💾', n: 'Backup feito', ok: backup, dica: 'Mais → Exportar tudo' },
+      { ic: '🪙', n: '500 moedas', ok: moedas >= 500, dica: 'Junte 500 moedas' },
+      { ic: '👑', n: 'Nível 5', ok: nv >= 5, dica: 'Chegue ao nível 5' }
+    ];
+    return { P, streak, moedas, nv, nome: NIVEIS[nv - 1], pct, paradas, vencidas, trofeus, semDel, ultimo };
+  }
+  const jogoGo = g => g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
+  const jogoHud = J => `<div class="jg-hud" role="button" data-go="jogo"><span class="jg-chip">🔥 ${J.streak}</span><span class="jg-lv"><i style="width:${Math.max(6, J.pct * 100)}%"></i><b>Nível ${J.nv} · ${J.nome}</b></span><span class="jg-chip">🪙 ${J.moedas}</span></div>`;
+  function jogoFase(J) {
+    const mesN = nomeMes(mesDe(hoje())).split(' ')[0];
+    const ic = p => p.st === 'ok' ? '✔' : p.st === 'x' ? '!' : '🔒';
+    return `<button class="jg-fase" data-go="jogo"><b>Fase de ${mesN}</b><em>${J.vencidas} de ${J.paradas.length} ›</em><span class="jg-trilha">${J.paradas.map((p, i) => `${i ? '<s></s>' : ''}<i class="${p.st}">${ic(p)}</i>`).join('')}</span></button>`;
+  }
+  function viewJogo() {
+    const J = jogo(), aba = S.jgAba || 'mapa', mesN = nomeMes(mesDe(hoje())).split(' ')[0];
+    const seg = `<div class="seg jg-seg"><button class="${aba === 'mapa' ? 'on' : ''}" data-action="jg-aba" data-a="mapa">🗺️ Mapa do mês</button><button class="${aba === 'trof' ? 'on' : ''}" data-action="jg-aba" data-a="trof">🏆 Troféus</button></div>`;
+    const atual = J.paradas.findIndex(p => p.st !== 'ok');
+    let corpo;
+    if (aba === 'mapa') {
+      const lista = J.paradas.map((p, i) => `<div class="jg-par ${i % 2 ? 'dir' : ''}">
+          <button class="jg-st ${p.st}" ${jogoGo(p.go)}><span>${p.ic}</span>${p.st === 'ok' ? '<em>✔</em>' : p.st === 'x' ? '<em>!</em>' : ''}</button>
+          <span class="jg-pt"><b>${p.n}</b><small>${p.txt}</small>${p.st === 'ok' ? '<small class="jg-ganho">+50 🪙</small>' : ''}</span>
+          ${i === atual ? mascote() : ''}</div>`).reverse().join('<div class="jg-cam"></div>');
+      const dica = atual < 0 ? 'Você venceu todas as paradas do mês! 🎉' : J.paradas[atual].st === 'lock' && atual === J.paradas.length - 1 ? 'Agora é só segurar até o fim do mês para ganhar o troféu.' : `Próxima parada: <b>${J.paradas[atual].n}</b>. ${J.paradas[atual].txt}.`;
+      corpo = `${recado(dica, '', '')}<div class="jg-mapa">${lista}</div>
+        <div class="jg-como"><b>Como ganho moedas?</b><span>🪙 5 por dia em que você lança algo · 10 por conta fixa ou fatura paga no mês · 50 por parada vencida · 100 por meta batida. A cada 150 moedas você sobe de nível.</span><small>É só um jogo: moedas e nível não mexem em nenhum saldo.</small></div>`;
+    } else {
+      const ganhos = J.trofeus.filter(t => t.ok).length;
+      corpo = `${recado(ganhos === J.trofeus.length ? 'Álbum completo! Você é fera. 🎉' : `Você tem <b>${ganhos} de ${J.trofeus.length}</b> figurinhas. As tracejadas ainda faltam: toque para ver como ganhar.`, ganhos ? 'festa' : '', '')}
+        <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}"><b>${t.ic}</b><span>${t.n}</span></button>`).join('')}</div>`;
+    }
+    return `${topbar(aba === 'mapa' ? `Mapa de ${mesN}` : 'Troféus', 'Seu mês como um joguinho', '', '')}${jogoHud(J).replace('role="button" data-go="jogo"', '')}${seg}${corpo}`;
+  }
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
@@ -2515,7 +2589,8 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}<div class="pr-lista">${tiles.join('')}</div>
+      let J = null; if (MER && P.modo !== 'obra') { try { J = jogo(); } catch (e) { console.warn('jogo', e); } }
+      return `${topo}${J ? jogoHud(J) : ''}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${J ? jogoFase(J) : ''}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
 
@@ -4562,6 +4637,8 @@
       case 'pc-tipo': S.pcTipo = a.dataset.t; render(); break;
       case 'pc-modo': S.pcModo = a.dataset.m; render(); break;
       case 'det-tab': S.det.tab = a.dataset.t; render(); break;
+      case 'jg-aba': S.jgAba = a.dataset.a; render(); break;
+      case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; toast(t.ok ? `${t.ic} ${t.n}: conquistado!` : `${t.ic} ${t.n}: ${t.dica}`); break; }
       case 'det-todos': S.det.all = true; render(); break;
       case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
       case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
