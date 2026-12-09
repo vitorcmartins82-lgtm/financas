@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.29.0';
+  const VERSION = '2.30.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -395,7 +395,25 @@
   const contaBenef = c => !!c && /ifood|benef|vale|refei|alimenta/i.test(c.nome || '');
   const noTotal = c => !!c && c.ativa && c.incluir_no_total && !contaBenef(c);
   const cartaoObra = c => !!c && (c.etiqueta === 'cartao-obra' || contaObra(c.conta_id));
-  const contaObra = id => { const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
+  // v2.30: recursos extras (obra, rateio, FGTS, álbum, Vasco). Cliente novo começa sem nenhum; quem já usa continua com eles.
+  const RECURSOS = [
+    { k: 'obra', ic: '🏗️', n: 'Caixa da obra', d: 'Separa um dinheiro de obra ou de empresa do seu (Pessoal | Obra | Tudo)' },
+    { k: 'rateio', ic: '🤝', n: 'Dividir conta (rateio)', d: 'Quem já pagou a parte de uma conta dividida, com cobrança pelo WhatsApp' },
+    { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo do FGTS guardado à parte' },
+    { k: 'album', ic: '🃏', n: 'Álbum de figurinhas', d: 'Suas fotos como figurinhas, guardadas só na sua área' },
+    { k: 'vasco', ic: '⚽', n: 'Tema do Vasco', d: 'Opção de trocar o visual Merréis pelo do Vasco' }
+  ];
+  const usaObraHa = () => !!S.obraTot && (S.obraTot.rec + S.obraTot.desp) > 0.004; // perfil de quem já tinha lançamentos da obra
+  function recurso(k) {
+    const r = S.recursos; if (r && typeof r[k] === 'boolean') return r[k];
+    if (k === 'obra') return usaObraHa();
+    if (k === 'rateio') return !!S.rateio || usaObraHa();
+    if (k === 'fgts') return !!(S.fgts && (S.fgts.contas || []).length);
+    if (k === 'album') return (S.figs || []).length > 0;
+    if (k === 'vasco') return usaObraHa() || (S.figs || []).length > 0 || store.get('fin_marca', '') === 'vasco';
+    return false;
+  }
+  const contaObra = id => { if (!recurso('obra')) return false; const c = S.contas.find(x => x.id === id); const ns = (window.FIN_CONFIG && window.FIN_CONFIG.CONTAS_OBRA) || ['Inter', 'Cartão Obra']; return !!c && ns.some(n => c.nome.toLowerCase().startsWith(n.toLowerCase())); };
   const obraPessoal = (l, ids = obraIds()) => isObra(l, ids) && !isAjuste(l) && l.tipo !== 'transferencia' && l.data >= CORTE_OBRA && ((l.etiquetas || []).includes('reembolso') || !contaObra(l.conta_id));
   const noCaixa = (l, ids = obraIds()) => S.caixa === 'tudo' || (S.caixa === 'obra' ? isObra(l, ids) && !obraPessoal(l, ids) : !isObra(l, ids) || obraPessoal(l, ids));
   // entra nas somas de entrada/saída do modo atual? (consumo neutro fica fora, exceto obra paga com seu dinheiro)
@@ -412,7 +430,7 @@
   // caixa da obra = saldo real das contas da obra (Inter + Cartão Obra) + devolução ainda a fazer (só a etiqueta emprestimo-obra).
   // Itens "Caixa da obra" em contas pessoais (gastos pagos com seu dinheiro e reembolsos) não entram aqui.
   const saldoObra = () => Math.round((saldoContasObra() + dividaObra()) * 100) / 100;
-  const caixaSeg = () => `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+  const caixaSeg = () => !recurso('obra') ? '' : `<div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
   async function loadAll() {
     const h = hoje();
@@ -459,6 +477,8 @@
     try { S.regras = (await api.meta.get('regras')) || []; } catch (e) { S.regras = S.regras || []; }
     try { S.estOk = (await api.meta.get('estranhos_ok')) || []; } catch (e) { S.estOk = S.estOk || []; }
     try { S.metas = (await api.meta.get('metas')) || []; } catch (e) { S.metas = S.metas || []; }
+    try { S.recursos = (await api.meta.get('recursos')) || null; } catch (e) { S.recursos = S.recursos || null; }
+    if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
@@ -566,7 +586,8 @@
     $('#nav').classList.remove('hidden');
     if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
-    if (['painel', 'jogo', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
+    if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
+    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(v)) S.view = v;
     render();
   }
 
@@ -633,11 +654,12 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
+    $('#nav').classList.toggle('hidden', S.view === 'boas');
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
@@ -2258,8 +2280,9 @@
     S.painelCfg = c; store.set('fin_painel', c); render();
     try { await api.meta.set('painel', c); } catch (e) { /* fica salvo neste aparelho */ }
   }
-  const blocosOn = () => { const c = cfgPainel(); return c.ordem.filter(k => !c.off.includes(k) && !(MER && k === 'vasco')); };
-  const blocosOff = () => { const c = cfgPainel(); return c.ordem.filter(k => c.off.includes(k)); };
+  const blocoPode = k => !(k === 'obra' && !recurso('obra')) && !(k === 'fgts' && !recurso('fgts')) && !(k === 'vasco' && (MER || !recurso('vasco')));
+  const blocosOn = () => { const c = cfgPainel(); return c.ordem.filter(k => !c.off.includes(k) && blocoPode(k)); };
+  const blocosOff = () => { const c = cfgPainel(); return c.ordem.filter(k => c.off.includes(k) && blocoPode(k)); };
 
   // gastos do mês por categoria principal, no mesmo critério do fluxo (só o que já saiu)
   function catsDoMes(P) {
@@ -2400,7 +2423,7 @@
   }
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
-    const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
+    const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (usaObraHa() && window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
     const cab = (k, titulo, extra = '') => { const b = BLOCO[k]; return `<div class="pb-cab"><span class="pl-k">${titulo || b.n}</span>${extra}</div>`; };
     const ver = (k, txt = 'ver') => { const b = BLOCO[k]; return b.go ? `<button class="pb-ver" data-go="${b.go}">${txt} ›</button>` : `<button class="pb-ver" data-action="${b.act}"${b.c ? ` data-c="${b.c}"` : ''}>${txt} ›</button>`; };
     let CATS = null; const cats = () => CATS || (CATS = catsDoMes(P));
@@ -2542,7 +2565,7 @@
     const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
     const mes = nomeMes(mesDe(h));
     const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${lemaDoDia(P)}</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
-      <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
+      ${caixaSeg()}`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
     if (cfgPainel().jeito !== 'completo') {
@@ -2664,13 +2687,13 @@
     const onboarding = !S.contas.length ? `
       <div class="card" style="margin-top:14px">
         <div style="font-weight:700;font-size:16px;margin-bottom:4px">Comece cadastrando suas contas</div>
-        <div class="muted" style="font-size:14px;margin-bottom:12px">Crio Inter, Itaú, Mercado Pago e Dinheiro com saldo zero; depois é só ajustar o saldo de cada uma.</div>
-        <div class="btn-row" style="margin-top:0"><button class="btn" data-action="criar-contas-sugeridas">Criar contas sugeridas</button><button class="btn ghost" data-action="nova-conta">Outra conta</button></div>
+        <div class="muted" style="font-size:14px;margin-bottom:12px">Escolha seus bancos e o app cria as contas com saldo zero; depois é só ajustar o saldo de cada uma.</div>
+        <div class="btn-row" style="margin-top:0"><button class="btn" data-go="boas">Escolher meus bancos</button><button class="btn ghost" data-action="nova-conta">Outra conta</button></div>
       </div>` : (!S.fixas.length ? `
       <div class="card" style="margin-top:14px">
         <div style="font-weight:700;font-size:16px;margin-bottom:4px">Cadastre suas contas fixas</div>
-        <div class="muted" style="font-size:14px;margin-bottom:12px">Já conheço Vivo (R$ 1.271,90, dia 07), Apple (R$ 129,90 dia 07 e R$ 5,90 dia 10) e Seguro (R$ 77,15). Posso criar e você confere a conta e o dia de cada uma.</div>
-        <div class="btn-row" style="margin-top:0"><button class="btn" data-action="criar-fixas-sugeridas">Criar essas fixas</button><button class="btn ghost" data-action="nova-fixa">Outra</button></div>
+        <div class="muted" style="font-size:14px;margin-bottom:12px">Aluguel ou condomínio, luz, internet, celular, assinaturas: cadastre uma vez e o app lança todo mês sozinho.</div>
+        <div class="btn-row" style="margin-top:0"><button class="btn" data-action="nova-fixa">Cadastrar conta fixa</button></div>
       </div>` : '');
 
     const proximas = agruparFaturas([...P.atrasadas, ...P.proximas]).slice(0, 6);
@@ -2686,7 +2709,7 @@
       : P.modo === 'pessoal' ? `${temDv ? `<div class="forecast divida" style="margin-top:8px"><span>${dv > 0 ? '⚠️ Aviso: devolver ao caixa da obra (Inter)' : '🔁 A obra te deve'}</span><b class="num">${fmt(Math.abs(dv))}</b></div>` : ''}<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>${api.demo ? `Contas (sem iFood) ${fmt(P.saldoContas)} − obra ${fmt(P.sObra)}` : `Em conta: contas (sem iFood) ${fmt(P.saldoContas)} − Inter (caixa da obra) ${fmt(cxo)} = ${fmt(P.saldoTotal)}`}</span></div>`
       : temDv ? `<div class="forecast" style="margin-top:6px;opacity:.8;display:block"><span>No Inter ${fmt(cxo)} ${dv > 0 ? `+ ${fmt(dv)} que está com você (a devolver)` : `− ${fmt(-dv)} que a obra te deve`}</span></div>` : '';
 
-    const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
+    const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (usaObraHa() && window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
     return `${topbar(`${saud}${nome ? ', ' + esc(nome) : ''} 👋`, `${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${LEMA}`, `<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button>`)}
       ${caixaSeg()}
       <section class="hero ${P.modo === 'obra' ? 'obra' : ''}">
@@ -3122,7 +3145,49 @@
   // =====================================================================
   // MAIS / CONTAS / CATEGORIAS
   // =====================================================================
-  const recurso = k => true; // v2.29: trocado por opções liga/desliga na próxima parte
+  const BANCOS = [['Nubank', '#820ad1'], ['Itaú', '#ec7000'], ['Bradesco', '#cc092f'], ['Banco do Brasil', '#f8d117'], ['Caixa', '#005ca9'], ['Santander', '#ec0000'], ['Inter', '#ff7a00'], ['Mercado Pago', '#00b1ea'], ['PicPay', '#21c25e'], ['C6 Bank', '#242424']];
+  function viewBoas() {
+    const p = S.boasPasso || 1, B = S.boasBancos || (S.boasBancos = new Set(['Dinheiro']));
+    const passos = `<div class="boas-p">${[1, 2, 3].map(i => `<i class="${i <= p ? 'on' : ''}"></i>`).join('')}</div>`;
+    let corpo;
+    if (p === 1) corpo = `${recado('Oi! Eu sou a goiaba do <b>Merréis</b>. Em 3 passos o app fica pronto. Primeiro: <b>onde fica o seu dinheiro?</b>')}
+      <div class="boas-bancos">${[...BANCOS, ['Dinheiro', '#22c55e']].map(([n, c]) => `<button class="chip ${B.has(n) ? 'on' : ''}" data-action="boas-banco" data-n="${esc(n)}"><i style="background:${c}"></i>${esc(n)}</button>`).join('')}</div>
+      <p class="muted boas-t">Marque todos que você usa. O saldo de cada um você ajusta depois em Mais → Contas. Nunca pedimos senha do banco.</p>
+      <button class="btn block" data-action="boas-contas" ${B.size ? '' : 'disabled'}>Criar ${B.size} conta${B.size !== 1 ? 's' : ''} e seguir</button>`;
+    else if (p === 2) corpo = `${recado('Agora os <b>cartões de crédito</b>. Cada compra entra na fatura certa e eu aviso antes de vencer.')}
+      <div class="card boas-t">Para cadastrar, só precisa do <b>nome</b>, do <b>dia que fecha</b> e do <b>dia que vence</b>. Do número, só os 4 últimos dígitos. Nunca o número inteiro nem o código de segurança.</div>
+      <div class="btn-row"><button class="btn" data-action="novo-cartao">💳 Cadastrar um cartão</button><button class="btn ghost" data-action="boas-passo" data-p="3">Não uso / depois</button></div>
+      ${listaCartoes().length ? `<button class="btn block" data-action="boas-passo" data-p="3" style="margin-top:10px">Seguir (${listaCartoes().length} ${listaCartoes().length > 1 ? 'cartões' : 'cartão'})</button>` : ''}`;
+    else corpo = `${recado('Pronto! Tá tudo no jeito. 🎉', 'festa')}
+      <div class="list">
+        <div class="item"><div class="avatar">➕</div><div class="main"><div class="title">Lançar um gasto</div><div class="meta">O botão rosa no meio da barra de baixo. Valor, categoria e pronto.</div></div></div>
+        <div class="item"><div class="avatar">🏠</div><div class="main"><div class="title">Painel</div><div class="meta">Quanto tem em conta, o que falta pagar e como o mês vai fechar.</div></div></div>
+        <div class="item"><div class="avatar">🏦</div><div class="main"><div class="title">Ajustar os saldos</div><div class="meta">Mais → Contas → toque na conta → saldo de hoje.</div></div></div>
+        <div class="item"><div class="avatar">🧰</div><div class="main"><div class="title">Quer mais?</div><div class="meta">Mais → Recursos extras liga rateio, FGTS, caixa de obra e mais.</div></div></div>
+      </div>
+      <button class="btn block" data-action="boas-fim" style="margin-top:14px">Começar a usar</button>`;
+    return `<div class="boas">${passos}<h1 class="boas-h">${['Suas contas', 'Seus cartões', 'Tudo pronto'][p - 1]}</h1>${corpo}</div>`;
+  }
+  async function boasCriarContas() {
+    const B = [...(S.boasBancos || [])], cor = Object.fromEntries(BANCOS);
+    try {
+      for (const nome of B) { const din = nome === 'Dinheiro', mp = /mercado pago|picpay/i.test(nome); await api.contas.save({ nome, tipo: din ? 'dinheiro' : mp ? 'carteira' : 'corrente', icone: din ? '💵' : '🏦', cor: din ? '#22c55e' : cor[nome] || '#64748b', instituicao: din ? null : nome, saldo_inicial: 0, data_saldo_inicial: hoje(), incluir_no_total: true, ativa: true }); }
+      await refresh(); S.boasPasso = 2; go('boas');
+    } catch (e) { toast('Erro: ' + e.message); }
+  }
+  function viewRecursos() {
+    return `${topbar('Recursos extras', 'Ligue só o que faz sentido para você', '', 'mais')}
+      ${recado('Comece simples. Cada recurso aparece no app só quando você liga, e dá para desligar a qualquer hora sem perder nada.')}
+      <div class="list">${RECURSOS.map(r => `<div class="item" role="button" data-action="rec-trocar" data-k="${r.k}"><div class="avatar" style="background:var(--card-2)">${r.ic}</div><div class="main" style="flex:1;min-width:0"><div class="title">${r.n}</div><div class="meta">${r.d}</div></div><div class="right" style="flex:none"><span class="switch ${recurso(r.k) ? 'on' : ''}"></span></div></div>`).join('')}</div>`;
+  }
+  async function trocarRecurso(k) {
+    const antes = S.recursos, novo = { ...Object.fromEntries(RECURSOS.map(r => [r.k, recurso(r.k)])), [k]: !recurso(k) };
+    S.recursos = novo; if (!recurso('obra')) S.caixa = 'pessoal'; render();
+    try { await api.meta.set('recursos', novo); } catch (e) { S.recursos = antes; render(); toast('Erro: ' + e.message); return; }
+    const r = RECURSOS.find(x => x.k === k);
+    if (k === 'vasco' && !novo.vasco && !MER) { store.set('fin_marca', 'merreis'); location.reload(); return; }
+    toast(`${r.n} ${novo[k] ? 'ligado' : 'desligado'}`, 'Desfazer', () => trocarRecurso(k));
+  }
   function viewMais() {
     const tema = document.documentElement.dataset.theme;
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
@@ -3131,11 +3196,11 @@
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
-        recurso('obra') ? `${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Rateio Vivo', 'Quem já pagou a parte do plano e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
+        recurso('obra') ? `${row('✂️', 'Separar custos', 'Pessoal x Obra: marque de que lado é cada gasto', 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
         `${row('🎯', 'Orçamento', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
-        `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, recurso('vasco') || !MER ? `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}` : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
+        `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · obra, rateio, FGTS, álbum…`, 'data-go="recursos"')}`, `${row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"')}`, `${row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')}`, recurso('vasco') || !MER ? `${row(MER ? '<span class="cruz-t" style="margin:0;width:22px;height:22px"></span>' : '⚽', 'Visual do app', MER ? 'Merréis (goiaba) · toque para o do Vasco' : 'Vasco (camisa preta) · toque para o Merréis', 'data-action="trocar-marca"', '')}` : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
@@ -3466,6 +3531,7 @@
   function renderLancSheet(body) {
     body = body || $('.sheet-body');
     if (!body || !F) return;
+    if (!F.id && F.dicaValor == null) { const n = +store.get('fin_dica_valor', 0) || 0; F.dicaValor = n < 5; if (F.dicaValor) store.set('fin_dica_valor', n + 1); }
     const m = catMap();
     const contas = S.contas.filter(c => c.ativa || c.id === F.conta_id || c.id === F.conta_destino_id);
     const catBtn = c => { const v = catVisual(c.id, m); return `<button class="cat ${F.categoria_id === c.id ? 'on' : ''}" data-cat="${c.id}"><span class="e" style="background:${hexA(v.cor, .18)}">${esc(c.icone || v.icone)}</span><span class="l">${esc(c.nome)}</span></button>`; };
@@ -3473,12 +3539,12 @@
     if (F.tipo !== 'transferencia') {
       if (F.showAll) {
         const want = F.tipo === 'receita' ? ['receita'] : ['despesa', 'neutro'];
-        catsHtml = `<div class="field-label"><span>Categoria</span><button data-act="cats-less">Mais usadas</button></div><div class="catlist">${S.cats.filter(c => !c.pai_id && c.ativa && want.includes(c.tipo)).map(t => {
+        catsHtml = `<div class="field-label"><span>Categoria</span><button data-act="cats-less">Mais usadas</button></div><div class="catlist">${S.cats.filter(c => !c.pai_id && c.ativa && want.includes(c.tipo) && (recurso('obra') || !obraIds().has(c.id))).map(t => {
           const subs = S.cats.filter(c => c.pai_id === t.id && c.ativa);
           return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${(subs.length ? subs : [t]).map(s => `<button class="chip ${F.categoria_id === s.id ? 'on' : ''}" data-cat="${s.id}">${esc(s.nome)}</button>`).join('')}${subs.length ? `<button class="chip ${F.categoria_id === t.id ? 'on' : ''}" data-cat="${t.id}" style="opacity:.8">Só ${esc(t.nome)}</button>` : ''}</div></div>`;
         }).join('')}</div>`;
       } else {
-        let lista = catsOrdenadas(F.tipo).slice(0, 7);
+        const oIds = recurso('obra') ? null : obraIds(); let lista = catsOrdenadas(F.tipo).filter(c => !oIds || !oIds.has(c.id)).slice(0, 7);
         if (F.categoria_id && !lista.some(c => c.id === F.categoria_id) && m[F.categoria_id]) lista = [m[F.categoria_id], ...lista.slice(0, 6)];
         const sel = m[F.categoria_id], topSel = sel ? topCat(sel, m) : null, irmas = topSel ? S.cats.filter(c => c.pai_id === topSel.id && c.ativa).sort((a, b) => ((S.uso[b.id] || 0) - (S.uso[a.id] || 0)) || (a.ordem - b.ordem)) : [];
         const subRow = irmas.length > 1 ? `<div class="sub-row"><span class="sub-k">${esc(topSel.icone || '')} ${esc(topSel.nome)}: qual?</span><div class="chips">${irmas.map(x => `<button class="chip ${F.categoria_id === x.id ? 'on' : ''}" data-cat="${x.id}">${esc(x.icone ? x.icone + ' ' : '')}${esc(x.nome.replace(/, bares e lanchonetes$/, '').replace(/ de alimentos$/, ' (iFood)'))}</button>`).join('')}</div></div>` : '';
@@ -3494,6 +3560,7 @@
       <div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferência']].map(([k, n]) => `<button class="${k} ${F.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
       ${F.id ? '' : `<input class="input frase" id="f-frase" placeholder="✍️ Escreva: 50 ifood pierre · 120 posto itau ontem" value="${esc(F.frase || '')}" autocomplete="off" enterkeyhint="done">`}
       <div class="amount-display"><div class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor">${fmt(F.cents / 100)}</div></div>
+      ${!F.id && F.dicaValor ? `<div class="dica-valor">💡 Os 2 últimos números são os <b>centavos</b>: R$ 4,50 = 4 5 0. Valor redondo? Use o <b>00</b>: 4 e 00 = R$ 4,00.</div>` : ''}
       ${catsHtml}
       <div class="field-label"><span>${F.tipo === 'transferencia' ? 'De' : 'Conta'}</span></div>
       ${F.tipo === 'despesa' && listaCartoes().length ? contaChips(F.cartao ? null : F.conta_id, 'data-conta').replace('</div>', listaCartoes().map(c => `<button class="chip ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">💳 ${esc(c.nome)}</button>`).join('') + '</div>') : contaChips(F.conta_id, 'data-conta')}
@@ -4639,6 +4706,11 @@
       case 'pc-modo': S.pcModo = a.dataset.m; render(); break;
       case 'det-tab': S.det.tab = a.dataset.t; render(); break;
       case 'lc-fut': S.lcFut = !S.lcFut; renderLancList(); break;
+      case 'boas-banco': { const B = S.boasBancos || (S.boasBancos = new Set()); const n = a.dataset.n; B.has(n) ? B.delete(n) : B.add(n); render(); break; }
+      case 'boas-contas': a.disabled = true; await boasCriarContas(); break;
+      case 'boas-passo': S.boasPasso = +a.dataset.p; render(); window.scrollTo(0, 0); break;
+      case 'boas-fim': store.set('fin_boas', 1); S.boasPasso = 1; go('painel'); break;
+      case 'rec-trocar': trocarRecurso(a.dataset.k); break;
       case 'jg-aba': S.jgAba = a.dataset.a; render(); break;
       case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; toast(t.ok ? `${t.ic} ${t.n}: conquistado!` : `${t.ic} ${t.n}: ${t.dica}`); break; }
       case 'det-todos': S.det.all = true; render(); break;

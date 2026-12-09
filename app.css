@@ -1207,3 +1207,19 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .badge { border: 1.5px solid var(--stk); }
 :root[data-marca="merreis"] .lc-mov .num.neg, :root[data-marca="merreis"] .lc-mov b.neg { color: #9f1239; }
 :root[data-marca="merreis"] .mais-g .section-title small { font-family: Inter, system-ui, sans-serif; font-weight: 500; font-size: 12.5px; }
+
+/* v2.30: dica do valor + boas-vindas */
+.dica-valor { font-size: 12.5px; line-height: 1.4; color: var(--muted); background: var(--card-2); border-radius: 12px; padding: 8px 11px; margin: -4px 0 10px; text-align: center; }
+.boas { padding-top: calc(env(safe-area-inset-top, 0px) + 18px); }
+.boas-p { display: flex; gap: 6px; margin-bottom: 14px; }
+.boas-p i { flex: 1; height: 7px; border-radius: 9px; background: var(--card-2); border: 1.5px solid var(--stk, var(--line)); }
+.boas-p i.on { background: var(--accent); }
+.boas-h { font: 700 32px/1.1 Fredoka, sans-serif; margin: 6px 0 4px; }
+:root[data-marca="merreis"] .boas-h { font-family: 'Bowlby One', Fredoka, sans-serif; font-weight: 400; }
+.boas-bancos { display: flex; flex-wrap: wrap; gap: 9px; margin: 6px 0 12px; }
+.boas-bancos .chip { display: inline-flex; align-items: center; gap: 7px; }
+.boas-bancos .chip i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.4); }
+.boas-t { font-size: 14px; line-height: 1.5; margin: 6px 2px 14px; }
+.btn.block { width: 100%; }
+:root[data-marca="merreis"] .switch { border: 2px solid var(--stk); box-sizing: content-box; } :root[data-marca="merreis"] .switch::after { top: 1px; left: 1px; box-shadow: 0 0 0 1.5px var(--stk); }
+.switch { display: inline-block; vertical-align: middle; }
