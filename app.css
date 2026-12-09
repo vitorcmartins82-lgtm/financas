@@ -1256,3 +1256,5 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .jg-b.ruim { background: #ffd5da; transform: rotate(-2deg); } .jg-b.ruim:nth-child(even) { transform: rotate(2deg); }
 .jg-b.off .bimg { filter: grayscale(1); opacity: .45; }
 .lc-apagar small { font-size: 12px; color: var(--muted); font-style: normal; } .lc-ap-m { margin-top: 2px; font-size: 13px !important; } :root[data-marca="merreis"] .lc-apagar small { color: rgba(20,20,20,.7); } :root[data-marca="merreis"] .lc-apagar .lc-ap-m b.neg { color: #9f1239; }
+
+.lc-ap-mes { display: block; font-family: 'Bowlby One', Fredoka, sans-serif; font-size: 28px; font-weight: 400; line-height: 1.05; letter-spacing: -.5px; } .lc-ap-sec { display: block; margin: 8px 0 2px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); } :root[data-marca="merreis"] .lc-ap-sec { color: rgba(20,20,20,.7); }

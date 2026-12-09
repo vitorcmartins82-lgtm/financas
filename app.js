@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.32.0';
+  const VERSION = '2.33.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2854,7 +2854,7 @@
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
-        <div class="m">${pend ? 'Tudo a pagar' : P.label}</div>
+        <div class="m">${pend ? 'A pagar · ' + nomeMes(apMes()) : P.label}</div>
         <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
       </div>
       ${perSeg}
@@ -2864,30 +2864,51 @@
   }
 
   // v2.32: no "A pagar", o fluxo de verdade: o que tem em conta hoje + o que vai entrar − o que vai sair = quanto sobra
-  function cardAPagar(lista) {
-    const h = hoje(), fimMes = mesRange(mesDe(h)).fim, cx = S.caixa;
+  // v2.33: "A pagar" segue UM mês (o escolhido nas setas). Mês atual: veio do mês passado + já entrou − já saiu = hoje; depois o que ainda falta no mês.
+  function apMes() { const m0 = mesDe(hoje()); if (!S.apMes || S.apMes < m0) S.apMes = m0; return S.apMes; }
+  function apFonte() { const mm = apMes(); if (mm === mesDe(hoje()) && mesRange(mm).fim <= addDays(hoje(), 31)) return S.pend || []; return (S.apCache || {})[mm] || null; }
+  async function apCarregar() { const mm = apMes(); S.apCache = S.apCache || {}; if (S.apCache[mm]) return; try { S.apCache[mm] = await api.lanc.pendentes(mesRange(mm).fim); } catch (e) { S.apCache[mm] = []; toast('Erro ao carregar: ' + e.message); } if (S.view === 'lancamentos') renderLancList(); }
+  function apDoMes(l, mm) { const { ini, fim } = mesRange(mm); return l.data <= fim && (l.data >= ini || mm === mesDe(hoje())); }
+  function cardAPagar(lista, mm) {
+    const h = hoje(), m0 = mesDe(h), atual = mm === m0, { ini, fim } = mesRange(mm), cx = S.caixa;
+    const Mes = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const nm = nomeMes(mm).split(' ')[0], nAnt = nomeMes(addMeses(mm, -1)).split(' ')[0];
     const grupo = c => c && c.ativa && (cx === 'obra' ? contaObra(c.id) : cx === 'tudo' ? noTotal(c) : noTotal(c) && !contaObra(c.id));
-    const cm = contaMap(), contas = S.contas.filter(grupo), ids = new Set(contas.map(c => c.id));
+    const contas = S.contas.filter(grupo), ids = new Set(contas.map(c => c.id));
     const hojeT = contas.reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
-    let ent = 0, sai = 0, atr = 0, entM = 0, saiM = 0, nE = 0, nS = 0;
+    let ent = 0, sai = 0, atr = 0, nE = 0, nS = 0, antes = 0;
     lista.forEach(l => {
       let d = 0;
       if (l.tipo === 'receita') d = ids.has(l.conta_id) ? +l.valor : 0;
       else if (l.tipo === 'despesa') d = ids.has(l.conta_id) ? -l.valor : 0;
       else d = (ids.has(l.conta_destino_id) ? +l.valor : 0) - (ids.has(l.conta_id) ? +l.valor : 0);
-      if (!d) return;
+      if (!d || l.data > fim) return;
+      if (!atual && l.data < ini) { antes += d; return; } // meses seguintes: o que ainda falta antes deste mês entra no "começa com"
       if (d > 0) { ent += d; nE++; } else { sai -= d; nS++; if (l.data < h) atr -= d; }
-      if (l.data <= fimMes) { if (d > 0) entM += d; else saiM -= d; }
     });
-    const sobra = hojeT + ent - sai, sobraM = hojeT + entM - saiM, nomes = contas.map(c => c.nome).slice(0, 3).join(', ') + (contas.length > 3 ? '…' : '');
     const ln = (cor, t, v, cls, extra = '') => `<span class="lc-m"><i>${cor ? `<em style="background:${cor}"></em>` : ''}${t}${extra}</i><b class="num ${cls}">${v}</b></span>`;
+    let topo = '', base = hojeT;
+    if (atual) {
+      const R = movContas(mm, S.atual)[cx === 'obra' ? 'obra' : cx === 'tudo' ? 'com' : 'sem'];
+      topo = `<span class="lc-ap-sec">✅ Já aconteceu em ${nm}</span>
+        ${ln('', `Veio de ${nAnt}`, fmt(R.veio), R.veio < 0 ? 'neg' : '')}
+        ${ln('var(--green)', 'Já entrou', '+ ' + fmt(R.ent), 'pos')}
+        ${ln('var(--cruz)', 'Já saiu', '− ' + fmt(R.sai), 'neg')}
+        <span class="lc-m lc-tot"><i>Em conta hoje</i><b class="num ${hojeT < 0 ? 'neg' : ''}">${fmt(hojeT)}</b></span>
+        <span class="lc-ap-sec">⏳ Ainda falta em ${nm}</span>`;
+    } else {
+      base = hojeT + antes;
+      topo = `${ln('', `Começa ${nm} com`, fmt(base), base < 0 ? 'neg' : '', ` <small>se tudo até ${nAnt} for pago</small>`)}`;
+    }
+    const sobra = base + ent - sai;
     return `<div class="pl-card lc-fluxo lc-mov lc-apagar">
-      <span class="pl-k">Tem dinheiro para tudo? · ${esc(nomes || 'suas contas')}</span>
-      ${ln('', 'Em conta hoje', fmt(hojeT), hojeT < 0 ? 'neg' : '')}
+      <span class="lc-ap-mes">${esc(Mes(nm))}</span>
+      <span class="pl-k">Tem dinheiro para tudo em ${nm}?</span>
+      ${topo}
       ${ln('var(--green)', 'Vai entrar', '+ ' + fmt(ent), 'pos', ` <small>${nE} lançamento${nE !== 1 ? 's' : ''}</small>`)}
       ${ln('var(--cruz)', 'Falta pagar', '− ' + fmt(sai), 'neg', ` <small>${nS} conta${nS !== 1 ? 's' : ''}${atr > 0.004 ? ` · ${fmt(atr)} atrasado` : ''}</small>`)}
-      <span class="lc-m lc-tot"><i>${sobra < -0.004 ? 'Vai faltar' : 'Sobra depois de tudo'}</i><b class="num ${sobra < -0.004 ? 'neg' : 'pos'}">${fmt(sobra)}</b></span>
-      <small class="lc-ap-m">Só até o fim deste mês: ${sobraM < -0.004 ? `<b class="neg">falta ${fmt(-sobraM)}</b>` : `<b>sobra ${fmt(sobraM)}</b>`}</small>
+      <span class="lc-m lc-tot"><i>${sobra < -0.004 ? `Vai faltar no fim de ${nm}` : `Sobra no fim de ${nm}`}</i><b class="num ${sobra < -0.004 ? 'neg' : 'pos'}">${fmt(sobra)}</b></span>
+      <small class="lc-ap-m">Só conta ${nm}${atual ? ' (e o que ficou atrasado)' : ''}. Toque na seta ▶ para ver ${nomeMes(addMeses(mm, 1)).split(' ')[0]}.</small>
     </div>`;
   }
   function renderLancList() {
@@ -2895,7 +2916,7 @@
     const m = catMap(), cm = contaMap();
     let lista, titulo = '';
     if (S.busca && S.buscaRes) { lista = filtrarLanc(S.buscaRes); titulo = `${lista.length} resultado${lista.length !== 1 ? 's' : ''} para “${esc(S.busca)}”`; }
-    else if (S.filtro === 'pendentes') lista = filtrarLanc(S.pend, true);
+    else if (S.filtro === 'pendentes') { const fo = apFonte(); if (!fo) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; apCarregar(); return; } const mm = apMes(); lista = filtrarLanc(fo.filter(l => apDoMes(l, mm)), true); }
     else if ((S.per || 'mes') !== 'mes') {
       if (!S.lancPer || !S.lancPer.lista) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; carregarPeriodo(); return; }
       lista = filtrarLanc(S.lancPer.lista);
@@ -2966,7 +2987,7 @@
     const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      ${asc && !S.busca ? cardAPagar(S.pend || []) : focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
+      ${asc && !S.busca ? cardAPagar(apFonte() || [], apMes()) : focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
         <span class="pl-k">${pes ? 'Seu fluxo' : 'Fluxo'} · ${esc(PER.label)}</span>
         <b class="num pl-big" style="font-size:32px;margin:2px 0 6px">${ent - entP - (sai - saiP) < 0 ? '−' : ''}${fmt(Math.abs(ent - entP - (sai - saiP)))}</b>
         <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>
@@ -3005,7 +3026,7 @@
   }
 
   async function mudarMes(n) {
-    if (S.filtro === 'pendentes') S.filtro = 'todos';
+    if (S.filtro === 'pendentes') { const m0 = mesDe(hoje()), nv = addMeses(apMes(), n); if (nv < m0) { toast('O que ficou atrasado já aparece em ' + nomeMes(m0).split(' ')[0]); return; } S.apMes = nv; render(); return; }
     const per = S.per || 'mes';
     if (per !== 'mes') {
       if (per === 'custom') { const P = periodoLanc(), d = P.dias * n; S.perIni = addDays(P.ini, d); S.perFim = addDays(P.fim, d); }
