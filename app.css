@@ -951,7 +951,6 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .at-row::-webkit-scrollbar { display: none; }
 .at { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; gap: 7px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; scroll-snap-align: start; padding: 0; }
 .at-i { width: 60px; height: 60px; border-radius: 20px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); }
-.at:first-child .at-i { background: var(--cruz); border-color: var(--cruz); color: #fff; }
 .at:active .at-i { transform: scale(.94); }
 .at small { font-size: 12px; line-height: 1.2; text-align: center; color: var(--muted); }
 
@@ -1097,7 +1096,7 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .btn:not(.ghost) { background: var(--accent); box-shadow: 0 8px 18px -8px rgba(239,91,125,.7); }
 :root[data-marca="merreis"] .pl-aviso { border-radius: 16px; }
 :root[data-marca="merreis"] .vasco-rodape, :root[data-marca="merreis"] .pb-vasco { display: none; }
-:root[data-marca="merreis"] .at:first-child .at-i { background: var(--accent); }
+
 :root[data-marca="merreis"] .nav button.on { color: var(--text); }
 :root[data-marca="merreis"] .nav button.on svg { filter: drop-shadow(0 0 6px rgba(239,91,125,.55)); color: var(--accent); }
 :root[data-marca="merreis"] .or-hero .or-bar i.ok, :root[data-marca="merreis"] .or-hero .or-bar i.warn, :root[data-marca="merreis"] .or-hero .or-bar i.bad { background: #fff; }
@@ -1119,7 +1118,7 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .pl-big, :root[data-marca="merreis"] .or-hero .num { font-family: 'Bowlby One', Fredoka, sans-serif; font-weight: 400; letter-spacing: -.01em; }
 :root[data-marca="merreis"] .pr-logos .lg { box-shadow: 0 0 0 2px var(--stk); }
 :root[data-marca="merreis"] .at-i { border: 2.5px solid var(--stk); box-shadow: 3px 3px 0 var(--sh); background: var(--card); }
-:root[data-marca="merreis"] .at:first-child .at-i { color: #fff; }
+
 :root[data-marca="merreis"] .recado { background: var(--card); margin: 12px 2px 14px; }
 :root[data-marca="merreis"] .recado.seria { background: #ffd5da; color: #3b0b14; box-shadow: 4px 4px 0 var(--sh); }
 /* Painel: cada setor é uma figurinha colorida */
@@ -1179,3 +1178,8 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .jg-b.c0 { background: #ffd23f; transform: rotate(-3deg); } .jg-b.c1 { background: #7ad3a8; transform: rotate(2deg); } .jg-b.c2 { background: #9bc6ff; transform: rotate(-2deg); } .jg-b.c3 { background: #ffb3c4; transform: rotate(3deg); } .jg-b.c4 { background: #fff; transform: rotate(-1deg); }
 .jg-b.off { background: transparent; border-style: dashed; box-shadow: none; color: var(--muted); border-color: var(--muted); }
 .jg-b.off b { filter: grayscale(1); opacity: .55; }
+/* v2.28: bolinhas de ícone sem sobrepor e sem ficar apagadas dentro das figurinhas */
+:root[data-marca="merreis"] .pr-r .pr-bols { gap: 3px; }
+:root[data-marca="merreis"] .pr-r .pr-bol { background: #fff !important; border: 2px solid #141414; box-shadow: none; margin-left: 0; width: 26px; height: 26px; font-size: 13px; }
+:root[data-marca="merreis"] .pr-r .pr-bol:nth-child(n+4) { display: none; }
+:root[data-marca="merreis"] .pr-r .pr-cards i { box-shadow: 0 0 0 2px #141414; }

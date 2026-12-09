@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.27.0';
+  const VERSION = '2.28.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2242,15 +2242,18 @@
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
-  const PAINEL_PADRAO = { ordem: BLOCOS.map(b => b.k), off: ['fgts'], jeito: 'resumo' };
+  // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
+  const PAINEL_ESSENCIAL = ['saldo', 'apagar', 'cartoes', 'previsao', 'ultimos'];
+  const PAINEL_PADRAO = { v: 2, ordem: [...PAINEL_ESSENCIAL, ...BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k))], off: BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k)), jeito: 'resumo' };
   function cfgPainel() {
-    const c = S.painelCfg || store.get('fin_painel', null) || PAINEL_PADRAO;
+    let c = S.painelCfg || store.get('fin_painel', null) || PAINEL_PADRAO;
+    if (!(c.v >= 2)) c = { ...PAINEL_PADRAO, jeito: c.jeito || 'resumo' }; // quem tinha o Painel cheio passa para o enxuto (dá para religar tudo)
     const ordem = (c.ordem || []).filter(k => BLOCO[k]);
     BLOCOS.forEach(b => { if (!ordem.includes(b.k)) ordem.push(b.k); }); // bloco novo entra no fim
     return { ordem, off: (c.off || []).filter(k => BLOCO[k]), jeito: c.jeito || 'resumo' };
   }
   async function salvarPainel(c) {
-    c = { jeito: cfgPainel().jeito, ...c };
+    c = { jeito: cfgPainel().jeito, ...c, v: 2 };
     S.painelCfg = c; store.set('fin_painel', c); render();
     try { await api.meta.set('painel', c); } catch (e) { /* fica salvo neste aparelho */ }
   }
@@ -2291,7 +2294,6 @@
   // atalhos no topo do Painel (estilo app do banco): ícone simples + nome, rola para o lado
   const AT_SVG = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ATALHOS = [
-    ['Lançar', 'data-action="novo"', '<path d="M12 5v14M5 12h14"/>'],
     ['Contas a pagar', 'data-action="ver-pendentes"', '<path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12"/>'],
     ['Cartões', 'data-go="cartoes"', '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>'],
     ['Extrato', 'data-go="lancamentos"', '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'],
@@ -2304,6 +2306,15 @@
   const atalhos = () => `<div class="at-row">${ATALHOS.map(([n, a, d]) => `<button class="at" ${a}><span class="at-i">${AT_SVG(d)}</span><small>${n}</small></button>`).join('')}</div>`;
 
   // a goiaba dá o recado do dia (sem números: o detalhe fica nas telas)
+  // frase do topo: só diz "em ordem" quando está mesmo (sem atraso, saldo e previsão no azul)
+  function lemaDoDia(P) {
+    if (!MER || P.modo === 'obra') return LEMA;
+    const at = (P.atrasadas || []).length;
+    if (at) return `${at} conta${at > 1 ? 's' : ''} atrasada${at > 1 ? 's' : ''}`;
+    if (P.saldoTotal < -0.004) return 'Saldo no vermelho';
+    if (P.previsao < -0.004) return 'De olho no fim do mês';
+    return LEMA;
+  }
   function recadoPainel(P) {
     if (P.modo === 'obra') return '';
     const h = hoje(), { fim } = mesRange(mesDe(h)), falta = Math.round((new Date(fim + 'T12:00:00') - new Date(h + 'T12:00:00')) / 864e5);
@@ -2529,7 +2540,7 @@
 
     const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
     const mes = nomeMes(mesDe(h));
-    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${LEMA}</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
+    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${lemaDoDia(P)}</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
       <div class="pl-modos">${[['pessoal', 'Pessoal'], ['obra', 'Obra'], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${S.caixa === k ? 'on' : ''}" data-action="caixa" data-c="${k}">${n}</button>`).join('')}</div>`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
@@ -2589,8 +2600,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      let J = null; if (MER && P.modo !== 'obra') { try { J = jogo(); } catch (e) { console.warn('jogo', e); } }
-      return `${topo}${J ? jogoHud(J) : ''}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${J ? jogoFase(J) : ''}<div class="pr-lista">${tiles.join('')}</div>
+      return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
 
