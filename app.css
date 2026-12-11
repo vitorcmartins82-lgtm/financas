@@ -1279,3 +1279,6 @@ b.warn { color: #b45309; }
 .ct-conta:last-child { border-bottom: 0; } .ct-conta > span:nth-child(2) { flex: 1; min-width: 0; }
 .ct-partes { display: flex; flex-wrap: wrap; gap: 6px; } .ct-partes span { background: var(--card-2); border-radius: 10px; padding: 4px 9px; font-size: 13px; }
 .or-sem { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; } .or-sem small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+.ccard-n .lg { vertical-align: -6px; margin-right: 2px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); } .pr-cards .lg { margin-left: -4px; box-shadow: 0 0 0 1.5px var(--card); }
+.lg-mp { box-shadow: inset 0 0 0 1px #d5dbe8; }

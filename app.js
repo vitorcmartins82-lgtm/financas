@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.35.0';
+  const VERSION = '2.36.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2496,9 +2496,9 @@
     return Object.entries(g).map(([k, x]) => { const c = m[k] || { id: null, nome: 'A classificar', icone: '❓', cor: '#94a3b8' }; return { id: c.id, nome: c.nome, icone: c.icone, cor: c.cor || '#64748b', ...x }; }).sort((a, b) => b.v - a.v || b.falta - a.falta);
   }
 
-  const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#00b1ea', '#fff'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff']];
-  // Mercado Pago: aperto de mãos branco no azul claro, como no app do banco
-  const MP_SVG = '<svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11.5l3.2-3.2 3.3.9 2.3-1.7a2 2 0 0 1 2.3 0l1.6 1.1 2.2-.7 5.1 3.6"/><path d="M5.2 8.3 3.6 13.6l3.3 3.1"/><path d="m18.8 9.7 1.6 4.4-4.1 3.5"/><path d="M8.6 12.3l3.3 2.8a1.2 1.2 0 0 0 1.7-1.7"/><path d="M10.1 15.8l1.7 1.5a1.2 1.2 0 0 0 1.7-1.7"/><path d="M7.1 14.4l1.6 1.4a1.2 1.2 0 0 0 1.7-1.7"/><path d="M12.2 17.9l.9.8a1.2 1.2 0 0 0 1.7-1.7l-1.3-1.2"/></svg>';
+  const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#fff', '#1d2b8f'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff']];
+  // Mercado Pago (v2.36): oval azul com aperto de mãos, no fundo branco, como o ícone do app
+  const MP_SVG = '<svg viewBox="0 0 48 48" width="86%" height="86%" aria-hidden="true"><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="#5ab4f2"/><path d="M3.5 22.5c6-4.5 12.5-4 18.5-1.5s13 3.3 22.3-1.2v6.6c-8.5 4.6-16 3.2-22 1S10 25 3.6 28.4z" fill="#fff"/><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="none" stroke="#1d2b8f" stroke-width="2.4"/><g fill="#fff" stroke="#1d2b8f" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M41 18.6l-7.6 1.2-6.4 2.4-5.2 3.2c-1 .7-.5 2 .7 1.8l5-1.4 2.4.6 5.8 4.6 5.5-4.4z"/><path d="M7.2 18.8l6.6 1.3 4.4 2.2-6 5.7z"/><path d="M12.2 28.1l1.8-1.9c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.7 1.9c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7-.1-2.4z"/><path d="M15.4 30.5l2.4-2.6c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2.4 2.6c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7 0-2.4z"/><path d="M19.2 32.3l2-2.2c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2 2.1c-.7.7-1.8.7-2.4 0-.7-.6-.7-1.6 0-2.3z"/><path d="M23 33.6l1.4-1.5c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.4 1.4c-.7.7-1.8.7-2.4 0-.6-.6-.6-1.6 0-2.3z"/><path d="M27.4 26.3l4.2 3.4c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-3.5-2.8M29.8 31.8l1 .8c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-1.6-1.3M28.9 34.6c.5.6.4 1.4-.2 1.9s-1.4.4-1.9-.2l-.8-.8" fill="none"/></g></svg>';
   // logo de verdade: a foto que você escolhe em Editar conta → Logo (fica na sua área privada)
   const logoFoto = c => { const p = c && S.logos && S.logos[c.id]; return p ? figUrl({ p }) : ''; };
   function logoConta(c, sz = 36) {
@@ -2506,7 +2506,7 @@
     if (u) return `<span class="lg lg-img" style="width:${sz}px;height:${sz}px;background-image:url('${esc(u)}')"></span>`;
     const L = LOGOS.find(x => x[0].test(c.nome || '')) || [null, (c.nome || '?').slice(0, 2).toLowerCase(), c.cor || '#555', '#fff'];
     const mp = L[1] === 'mp';
-    return `<span class="lg" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${mp ? MP_SVG : esc(L[1])}</span>`;
+    return `<span class="lg${mp ? ' lg-mp' : ''}" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${mp ? MP_SVG : esc(L[1])}</span>`;
   }
 
   // atalhos no topo do Painel (estilo app do banco): ícone simples + nome, rola para o lado
@@ -2812,7 +2812,7 @@
         cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); } catch (e) { return null; } if (!cs.length) return null;
           const prox = cs.map(c => ({ c, r: resumoCartao(c) })).filter(x => x.r.atual).sort((x, y) => x.r.atual.data.localeCompare(y.r.atual.data))[0];
           return { s: prox ? `Próxima: ${esc(prox.c.nome)}, vence ${prox.r.atual.data === h ? 'hoje' : fmtCurto(prox.r.atual.data)}` : 'Nenhuma fatura aberta',
-            vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
+            vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => LOGOS.some(x => x[0].test(c.nome || '')) ? logoConta({ nome: c.nome }, 22) : `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
         assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
           return { s: ss.length ? `${ss.length} por mês` : 'Nenhuma cadastrada', vis: ss.length ? `<span class="pr-bols">${ss.slice(0, 5).map(f => { const v = catVisual(f.categoria_id, m); return bol(v.cor, v.icone, f.descricao); }).join('')}</span>` : '' }; },
         obra: () => P.modo === 'obra' ? null : { s: 'Dinheiro da obra, separado do seu' },
@@ -4832,7 +4832,7 @@
       const prox = R.faturas.slice(f ? 1 : 0);
       return `<div class="ccard">
         <div class="ccard-top" style="background:linear-gradient(135deg, ${c.cor}, ${hexA(c.cor, .55)})">
-          <div class="ccard-h"><div><div class="ccard-n">${esc(c.nome)}</div><div class="ccard-s">${c.final ? '•••• ' + esc(c.final) + ' · ' : ''}paga pela conta ${esc(cm[c.conta_id]?.nome || '?')}</div></div>
+          <div class="ccard-h"><div><div class="ccard-n">${LOGOS.some(x => x[0].test(c.nome || '')) ? logoConta({ nome: c.nome }, 26) + ' ' : ''}${esc(c.nome)}</div><div class="ccard-s">${c.final ? '•••• ' + esc(c.final) + ' · ' : ''}paga pela conta ${esc(cm[c.conta_id]?.nome || '?')}</div></div>
             <button class="icon-btn ccard-ed" data-action="editar-cartao" data-tag="${esc(c.etiqueta)}" aria-label="Editar cartão">✏️</button></div>
           <div class="ccard-k">${f ? (f.fechada ? 'Fatura fechada' : 'Fatura atual (aberta)') : 'Fatura atual'}</div>
           <div class="ccard-v num">${fmt(f ? f.tot : 0)}</div>
