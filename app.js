@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.36.0';
+  const VERSION = '2.37.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -461,28 +461,6 @@
     ]);
     Object.assign(S, { contas, cats, fixas, saldos, atual, pend, uso });
     try { S.cartoes = await api.cartoes.list(); S.semTabelaCartoes = false; } catch (e) { S.cartoes = []; S.semTabelaCartoes = true; }
-    if (!api.demo && !S.semTabelaCartoes && !S.cartoes.length && !store.get('fin_cartoes_seed', false)) {
-      const itau = (contas.find(c => /ita[uú]/i.test(c.nome)) || contas[0] || {}).id;
-      if (itau) {
-        const base = [
-          ['Platinum', '9927', 'cartao-platinum', 10, 28, 3309.00, '#ea580c'],
-          ['Passaí Gold', '3712', 'cartao-passai', 21, 14, 3081.00, '#b8913f'],
-          ['Mercado Pago', null, 'cartao-mercadopago', 16, 11, 1100.00, '#06b6d4'],
-          ['Pierre', '0046', 'cartao-pierre', 16, 11, 1400.00, '#334155']
-        ];
-        try {
-          for (let i = 0; i < base.length; i++) { const [nome, final, etiqueta, dia_vencimento, dia_fechamento, limite, cor] = base[i]; await api.cartoes.save({ nome, final, etiqueta, conta_id: itau, dia_vencimento, dia_fechamento, limite, cor, ativo: true, ordem: i + 1 }); }
-          store.set('fin_cartoes_seed', true);
-          S.cartoes = await api.cartoes.list();
-        } catch (e) { console.warn('seed cartões', e); S.erroCartoes = e.message || String(e); }
-      }
-    }
-    // correção: Pierre vence dia 16 e fecha dia 11 (o cadastro inicial tinha 10/3 provisório)
-    // correções do cadastro inicial (só troca se ainda estiver com o valor provisório)
-    const ajustes = [['cartao-pierre', c => c.dia_vencimento === 10 && c.dia_fechamento === 3, { dia_vencimento: 16, dia_fechamento: 11 }],
-      ['cartao-passai', c => Number(c.limite) === 2846.51, { limite: 3081 }],
-      ['cartao-mercadopago', c => c.dia_fechamento === 9 && c.limite == null, { dia_fechamento: 11, limite: 1100 }]];
-    if (!api.demo) { let mudou = false; for (const [tag, cond, patch] of ajustes) { const c = (S.cartoes || []).find(x => x.etiqueta === tag); if (c && cond(c)) { try { await api.cartoes.save({ id: c.id, ...patch }); mudou = true; } catch (e) {} } } if (mudou) S.cartoes = await api.cartoes.list(); }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
     if (!S._limpando) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
@@ -602,6 +580,8 @@
       sessionStorage.setItem('fin_fixas_ok', '1');
     }
     await loadAll();
+    // pessoa nova (sem contas) que entrou com senha provisória: cria a própria senha antes de tudo
+    if (!api.demo && !S.contas.length && !S.senhaOk && !(S.user && S.user.user_metadata && S.user.user_metadata.senha_ok)) { S.recovery = true; S.primeira = true; return renderLogin(); }
     try { S.dic = await api.lanc.dicionario(); } catch (e) { S.dic = []; }
     S.ready = true;
     $('#nav').classList.remove('hidden');
@@ -635,21 +615,21 @@
     if (S.recovery) {
       $('#app').innerHTML = `<div class="login"><form class="box" id="pw-form">
         <img class="logo" src="icons/icon.svg" alt="">
-        <h1>Nova senha</h1><p>Escolha uma senha nova para entrar.</p>
+        <h1>${S.primeira ? 'Crie a sua senha' : 'Nova senha'}</h1><p>${S.primeira ? 'Bem-vinda(o)! A senha que você entrou é provisória. Escolha agora uma senha só sua, que ninguém mais sabe.' : 'Escolha uma senha nova para entrar.'}</p>
         <input class="input" type="password" id="pw1" placeholder="Nova senha" autocomplete="new-password" minlength="8" required>
         <input class="input" type="password" id="pw2" placeholder="Repita a senha" autocomplete="new-password" minlength="8" required>
         <div class="err" id="err"></div><button class="btn" type="submit">Salvar senha</button></form></div>`;
       $('#pw-form').onsubmit = async ev => {
         ev.preventDefault();
         if ($('#pw1').value !== $('#pw2').value) { $('#err').textContent = 'As senhas não batem.'; return; }
-        try { await api.updatePw($('#pw1').value); S.recovery = false; history.replaceState(null, '', location.pathname); S.user = await api.session(); await startApp(); }
+        try { await api.updatePw($('#pw1').value); if (!api.demo) { try { await api.meta.set('senha_ok', true); } catch (e) {} } S.recovery = false; S.primeira = false; S.senhaOk = true; history.replaceState(null, '', location.pathname); S.user = await api.session(); toast('Senha salva'); await startApp(); }
         catch (e) { $('#err').textContent = e.message; }
       };
       return;
     }
     $('#app').innerHTML = `<div class="login"><form class="box" id="login-form">
       <img class="logo" src="icons/icon.svg" alt="">
-      <h1>Finanças</h1><p>Entre para ver suas contas.</p>
+      <h1>${APP}</h1><p>Entre para ver suas contas.</p>
       <input class="input" type="email" id="email" placeholder="E-mail" autocomplete="username" required value="${esc(store.get('fin_email', ''))}">
       <input class="input" type="password" id="senha" placeholder="Senha" autocomplete="current-password" required>
       <div class="err" id="err"></div>
@@ -2130,7 +2110,7 @@
     const semana = agruparFaturas((S.pend || []).filter(l => l.tipo !== 'receita' && l.data >= h && l.data <= addDays(h, 7) && noCaixa(l, ids)));
     if (semana.length) avisos.push({ tipo: 'sem', ico: '🗓️', cls: 'blue', txt: `<b>Esta semana vencem ${semana.length}</b> ${semana.length > 1 ? 'contas' : 'conta'}: ${fmt(semana.reduce((t, x) => t + +(x.valor != null ? x.valor : x.tot || 0), 0))}.` });
     // rateio Vivo: a partir do dia 5, quem ainda não pagou
-    if (Number(h.slice(8)) >= 5) { try { const R = statusRateio(mes0); const pend = R.pessoas.filter(x => !x.pago); if (pend.length) avisos.push({ tipo: 'rat', ico: '📱', cls: 'amber', go: 'rateio', txt: `<b>Rateio Vivo:</b> ${pend.length} ${pend.length > 1 ? 'pessoas ainda não pagaram' : 'pessoa ainda não pagou'} (${fmt(pend.reduce((t, x) => t + x.valor, 0))}). Toque para cobrar.` }); } catch (e) {} }
+    if (recurso('rateio') && Number(h.slice(8)) >= 5) { try { const R = statusRateio(mes0); const pend = R.pessoas.filter(x => !x.pago); if (pend.length) avisos.push({ tipo: 'rat', ico: '📱', cls: 'amber', go: 'rateio', txt: `<b>Rateio Vivo:</b> ${pend.length} ${pend.length > 1 ? 'pessoas ainda não pagaram' : 'pessoa ainda não pagou'} (${fmt(pend.reduce((t, x) => t + x.valor, 0))}). Toque para cobrar.` }); } catch (e) {} }
     // 6) meus avisos (regras do Vitor)
     (S.avisosReg || []).forEach(r => { const st = statusAviso(r); if (st.pct >= 0.8) avisos.push({ tipo: 'reg', ico: st.pct >= 1 ? '🚨' : '🔔', cls: st.pct >= 1 ? 'red' : 'amber', go: 'avisos', txt: `<b>${esc(st.nome)}</b>: ${fmt(st.tot)} este mês ${st.pct >= 1 ? 'passou do' : 'perto do'} limite de ${fmt(r.limite)}.` }); });
 
@@ -2199,7 +2179,7 @@
   // RATEIO VIVO: quem já pagou a parte do plano + cobrança pelo WhatsApp
   // =====================================================================
   const RATEIO_PADRAO = { dia: 7, pessoas: [['Ayra', 130, 'ayra'], ['Victor', 130, 'victor lima'], ['Magno', 130, 'magno do carmo'], ['Guilherme', 130, 'guilherme martins rabelo'], ['Eduardo', 130, 'eduardo'], ['Carlos', 130, 'carlos magno'], ['Letícia (3 linhas)', 390, 'leticia castro']].map(([nome, valor, extrato]) => ({ id: uuid(), nome, valor, tel: '', extrato })), pagos: {} };
-  const cfgRateio = () => S.rateio || RATEIO_PADRAO;
+  const cfgRateio = () => S.rateio || (usaObraHa() ? RATEIO_PADRAO : { dia: 10, pessoas: [], pagos: {} });
   const fixaRateio = () => S.fixas.find(f => f.ativa && f.tipo === 'receita' && /rateio/i.test(f.descricao) && /vivo/i.test(f.descricao));
 
   function statusRateio(mes) {
@@ -2521,7 +2501,7 @@
     ['Contas', 'data-go="contas"', '<path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>'],
     ['Álbum', 'data-go="album"', '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 17l8-11"/>']
   ];
-  const atalhos = () => `<div class="at-row">${ATALHOS.map(([n, a, d]) => `<button class="at" ${a}><span class="at-i">${AT_SVG(d)}</span><small>${n}</small></button>`).join('')}</div>`;
+  const atalhos = () => `<div class="at-row">${ATALHOS.filter(([n]) => n !== 'Álbum' || recurso('album')).map(([n, a, d]) => `<button class="at" ${a}><span class="at-i">${AT_SVG(d)}</span><small>${n}</small></button>`).join('')}</div>`;
 
   // a goiaba dá o recado do dia (sem números: o detalhe fica nas telas)
   // frase do topo: só diz "em ordem" quando está mesmo (sem atraso, saldo e previsão no azul)
@@ -3485,7 +3465,7 @@
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
       <div class="section-title">Conta</div>
-      <div class="list">${row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', '')}</div>
+      <div class="list">${api.demo ? '' : row('🔑', 'Trocar minha senha', 'Escolher uma senha nova', 'data-action="trocar-senha"')}${row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', '')}</div>
       <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${APP} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
   }
 
@@ -3696,7 +3676,7 @@
     closeSheet(true);
     const contasAtivas = S.contas.filter(c => c.ativa);
     if (!contasAtivas.length) { toast('Cadastre uma conta primeiro'); go('contas'); return; }
-    const last = store.get('fin_last_conta', null);
+    const last = (id => S.contas.some(c => c.id === id) ? id : null)(store.get('fin_last_conta', null));
     const contaPadrao = contasAtivas.find(c => c.id === last)?.id || contasAtivas[0].id;
     F = l ? {
       id: l.id, tipo: l.tipo, cents: Math.round(l.valor * 100), categoria_id: l.categoria_id, conta_id: l.conta_id,
@@ -4132,7 +4112,7 @@
   function abrirFixa(f) {
     if (!S.contas.length) { toast('Cadastre uma conta primeiro'); go('contas'); return; }
     const novo = !f;
-    f = f || { tipo: 'despesa', descricao: '', valor: '', conta_id: store.get('fin_last_conta', S.contas[0].id), categoria_id: null, dia_vencimento: new Date().getDate(), inicio: `${mesDe(hoje())}-01`, fim: null, debito_auto: false, ativa: true };
+    f = f || { tipo: 'despesa', descricao: '', valor: '', conta_id: (id => S.contas.some(c => c.id === id) ? id : S.contas[0].id)(store.get('fin_last_conta', null)), categoria_id: null, dia_vencimento: new Date().getDate(), inicio: `${mesDe(hoje())}-01`, fim: null, debito_auto: false, ativa: true };
     let tipo = f.tipo, confirmDel = false;
     const html = () => `
       <h2><span>${novo ? 'Nova conta fixa' : 'Editar conta fixa'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
@@ -5070,6 +5050,7 @@
       case 'fgts-editar': editarFgts(); break;
       case 'orc-editar': orcEditar(id); break;
       case 'orc-grupo': orcGrupo(a.dataset.k); break;
+      case 'trocar-senha': S.ready = false; S.recovery = true; S.primeira = false; renderLogin(); break;
       case 'orc-lado': S.orcLado = a.dataset.l; render(); break;
       case 'orc-ctrl': orcCtrlEditar(id); break;
       case 'ct-sug': ctLer(); S.ctrlEd.nome = a.dataset.v; S.ctrlEd.curto = ''; if (a.dataset.ic) S.ctrlEd.ic = a.dataset.ic; render(); break;
