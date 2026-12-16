@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.37.0';
+  const VERSION = '2.38.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2008,8 +2008,9 @@
     const right = opts.payBtn && !l.pago
       ? `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}<button class="pay-btn" data-action="pagar" data-id="${l.id}">${rec ? 'Marcar recebido' : 'Marcar pago'}</button></div>`
       : `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}</div>`;
+    const lj = l.tipo === 'transferencia' ? '' : lojaLogo(l.descricao, 44);
     return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}">
-      <div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>
+      ${lj ? `<div class="avatar lj-av">${lj}</div>` : `<div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>`}
       <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}${tags}</div></div>
       ${right}</div>`;
   }
@@ -2476,9 +2477,79 @@
     return Object.entries(g).map(([k, x]) => { const c = m[k] || { id: null, nome: 'A classificar', icone: '❓', cor: '#94a3b8' }; return { id: c.id, nome: c.nome, icone: c.icone, cor: c.cor || '#64748b', ...x }; }).sort((a, b) => b.v - a.v || b.falta - a.falta);
   }
 
-  const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#fff', '#1d2b8f'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff']];
+  const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#fff', '#1d2b8f'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff'],
+    [/passa[ií]/i, 'passaí', '#0b3b8f', '#fff'], [/pierre/i, 'pierre', '#1e293b', '#fff'], [/bradesco/i, 'b', '#cc092f', '#fff'], [/banco do brasil|\bbb\b/i, 'BB', '#fcf000', '#003da5'],
+    [/santander/i, 'S', '#ec0000', '#fff'], [/\bc6\b/i, 'C6', '#1a1a1a', '#fff'], [/picpay/i, 'pp', '#21c25e', '#fff'], [/\bxp\b/i, 'xp', '#111', '#fff'], [/neon/i, 'ne', '#00b7ff', '#fff'], [/sicoob/i, 'sc', '#003641', '#7db61c'], [/btg/i, 'btg', '#0b2341', '#fff']];
+  // v2.38: o itaú com letra azul, como no cartão
+  LOGOS[0][3] = '#0d2a7a';
   // Mercado Pago (v2.36): oval azul com aperto de mãos, no fundo branco, como o ícone do app
   const MP_SVG = '<svg viewBox="0 0 48 48" width="86%" height="86%" aria-hidden="true"><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="#5ab4f2"/><path d="M3.5 22.5c6-4.5 12.5-4 18.5-1.5s13 3.3 22.3-1.2v6.6c-8.5 4.6-16 3.2-22 1S10 25 3.6 28.4z" fill="#fff"/><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="none" stroke="#1d2b8f" stroke-width="2.4"/><g fill="#fff" stroke="#1d2b8f" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M41 18.6l-7.6 1.2-6.4 2.4-5.2 3.2c-1 .7-.5 2 .7 1.8l5-1.4 2.4.6 5.8 4.6 5.5-4.4z"/><path d="M7.2 18.8l6.6 1.3 4.4 2.2-6 5.7z"/><path d="M12.2 28.1l1.8-1.9c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.7 1.9c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7-.1-2.4z"/><path d="M15.4 30.5l2.4-2.6c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2.4 2.6c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7 0-2.4z"/><path d="M19.2 32.3l2-2.2c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2 2.1c-.7.7-1.8.7-2.4 0-.7-.6-.7-1.6 0-2.3z"/><path d="M23 33.6l1.4-1.5c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.4 1.4c-.7.7-1.8.7-2.4 0-.6-.6-.6-1.6 0-2.3z"/><path d="M27.4 26.3l4.2 3.4c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-3.5-2.8M29.8 31.8l1 .8c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-1.6-1.3M28.9 34.6c.5.6.4 1.4-.2 1.9s-1.4.4-1.9-.2l-.8-.8" fill="none"/></g></svg>';
+  // v2.38: bandeiras (desenho simples) e marca de cada cartão
+  const BANDEIRAS = {
+    master: { n: 'Mastercard', svg: '<svg viewBox="0 0 40 24" aria-hidden="true"><circle cx="14" cy="12" r="10" fill="#eb001b"/><circle cx="26" cy="12" r="10" fill="#f79e1b"/><path d="M20 4A10 10 0 0 1 20 20A10 10 0 0 1 20 4Z" fill="#ff5f00"/></svg>' },
+    visa: { n: 'Visa', svg: '<svg viewBox="0 0 52 18" aria-hidden="true"><text x="26" y="15" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-style="italic" font-size="17" fill="#fff" letter-spacing="-.4">VISA</text></svg>' },
+    elo: { n: 'Elo', svg: '<svg viewBox="0 0 44 22" aria-hidden="true"><rect width="44" height="22" rx="11" fill="#111"/><circle cx="9" cy="11" r="3" fill="#ffcb05"/><text x="27" y="16" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="14" fill="#fff">elo</text></svg>' },
+    amex: { n: 'American Express', svg: '<svg viewBox="0 0 44 24" aria-hidden="true"><rect width="44" height="24" rx="4" fill="#2e77bc"/><text x="22" y="16" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="10" fill="#fff">AMEX</text></svg>' },
+    hiper: { n: 'Hipercard', svg: '<svg viewBox="0 0 50 22" aria-hidden="true"><rect width="50" height="22" rx="5" fill="#b3131b"/><text x="25" y="15.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-style="italic" font-size="12" fill="#fff">Hiper</text></svg>' }
+  };
+  const BANCOS_CARTAO = ['Itaú', 'Nubank', 'Inter', 'Mercado Pago', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Santander', 'C6', 'PicPay', 'Passaí', 'Pierre', 'XP', 'BTG'];
+  // banco do cartão: o escolhido no cartão; senão pelo nome (Passaí, Nubank…); senão o da conta que paga a fatura
+  function bancoCartao(c) {
+    if (!c) return null; if (c.banco) return c.banco === '-' ? null : c.banco;
+    const nm = c.nome || ''; if (LOGOS.some(x => x[0].test(nm))) return nm;
+    const co = contaMap()[c.conta_id]; return co && LOGOS.some(x => x[0].test(co.nome)) ? co.nome : null;
+  }
+  const bandeiraCartao = c => !c ? null : c.bandeira ? (c.bandeira === '-' ? null : c.bandeira) : /passa[ií]/i.test(c.nome || '') ? 'master' : null;
+  const bandeiraSvg = c => { const b = BANDEIRAS[bandeiraCartao(c)]; return b ? b.svg : ''; };
+  const logoCartao = (c, sz = 30) => { const b = bancoCartao(c); return b ? logoConta({ nome: b }, sz) : ''; };
+  // logos de lojas e serviços nos lançamentos (desenhos simples, pelo nome que aparece no extrato)
+  const APPLE_SVG = '<svg viewBox="0 0 24 24" width="58%" height="58%" aria-hidden="true"><path fill="#fff" d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.9-3-.9-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.7zM14.2 5.9c.6-.8 1.1-1.8 1-2.9-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>';
+  const PIX_SVG = '<svg viewBox="0 0 24 24" width="56%" height="56%" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8 12h8" stroke-width="2"/></g></svg>';
+  const SPOT_SVG = '<svg viewBox="0 0 24 24" width="60%" height="60%" aria-hidden="true"><g fill="none" stroke="#111" stroke-linecap="round"><path d="M5 9c4.5-1.5 9.5-1 14 1.2" stroke-width="2.4"/><path d="M6 12.6c3.8-1.1 7.8-.7 11.4 1.1" stroke-width="2"/><path d="M7 15.9c3-.8 6-.5 8.6.9" stroke-width="1.7"/></g></svg>';
+  const AMZ_SVG = '<svg viewBox="0 0 24 24" width="66%" height="66%" aria-hidden="true"><text x="12" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="13" fill="#fff">a</text><path d="M6 16.5c3.8 2.2 8.2 2.2 12 0" fill="none" stroke="#ff9900" stroke-width="1.8" stroke-linecap="round"/><path d="M16.3 15.4l1.9 1-.6 2" fill="none" stroke="#ff9900" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const LOJAS = [
+    [/apple|itunes|icloud/i, '#111', '#fff', APPLE_SVG],
+    [/\bifd\*|ifood/i, '#ea1d2c', '#fff', 'iFood'],
+    [/mercado ?livre|mercadolivre/i, '#ffe600', '#2d3277', 'ML'],
+    [/mercado ?pago/i, '#fff', '#1d2b8f', 'MP'],
+    [/shopee/i, '#ee4d2d', '#fff', 'S'],
+    [/netflix/i, '#111', '#e50914', 'N'],
+    [/spotify/i, '#1ed760', '#111', SPOT_SVG],
+    [/amazon|audible|prime video|amzn/i, '#232f3e', '#fff', AMZ_SVG],
+    [/youtube/i, '#ff0000', '#fff', '▶'],
+    [/google/i, '#fff', '#4285f4', 'G'],
+    [/disney/i, '#0b1c5a', '#fff', 'D+'],
+    [/\bhbo\b|\bmax\b/i, '#002be7', '#fff', 'max'],
+    [/\buber\b/i, '#000', '#fff', 'Uber'],
+    [/\b99\b|99app|99 pop/i, '#ffd400', '#111', '99'],
+    [/\bvivo\b/i, '#660099', '#fff', 'vivo'],
+    [/\bclaro\b/i, '#da291c', '#fff', 'claro'],
+    [/\btim\b/i, '#004691', '#fff', 'TIM'],
+    [/mc ?donald|mequi/i, '#da291c', '#ffc72c', 'M'],
+    [/burger king|\bbk\b/i, '#f5ebdc', '#d62300', 'BK'],
+    [/starbucks/i, '#00704a', '#fff', '★'],
+    [/shell/i, '#ffd500', '#dd1d21', 'Shell'],
+    [/ipiranga/i, '#ffcc00', '#00529b', 'ip'],
+    [/petrobras|\bbr mania/i, '#008542', '#ffcc29', 'BR'],
+    [/araujo/i, '#00843d', '#fff', 'A'],
+    [/drogasil|droga ?raia|\braia\b/i, '#e2001a', '#fff', 'R'],
+    [/cemig/i, '#00a859', '#fff', 'cemig'],
+    [/copasa/i, '#0072bc', '#fff', 'cps'],
+    [/unimed/i, '#00995d', '#fff', 'U'],
+    [/booking/i, '#003580', '#fff', 'B.'],
+    [/airbnb/i, '#ff5a5f', '#fff', 'air'],
+    [/magalu|magazine luiza/i, '#0086ff', '#fff', 'mgl'],
+    [/carrefour/i, '#1e5bc6', '#fff', 'C'],
+    [/assa[ií]/i, '#0b3b8f', '#ff7a00', 'A'],
+    [/^pix\b|\bpix\b/i, '#32bcad', '#fff', PIX_SVG]
+  ];
+  function lojaLogo(desc, sz = 44) {
+    const d = desc || ''; if (!d) return '';
+    if (/fatura/i.test(d)) { const L = LOGOS.find(x => x[0].test(d)) || (/platinu/i.test(d) ? LOGOS[0] : null); if (L) return logoConta({ nome: d.match(L[0])[0] }, sz); }
+    const L = LOJAS.find(x => x[0].test(d)); if (!L) return '';
+    const [, bg, fg, c] = L, svg = c.startsWith('<svg');
+    return `<span class="lg lj${bg === '#fff' ? ' lg-mp' : ''}" style="width:${sz}px;height:${sz}px;background:${bg};color:${fg};font-size:${Math.round(sz * (c.length > 3 ? .27 : c.length > 2 ? .32 : .42))}px">${svg ? c : esc(c)}</span>`;
+  }
   // logo de verdade: a foto que você escolhe em Editar conta → Logo (fica na sua área privada)
   const logoFoto = c => { const p = c && S.logos && S.logos[c.id]; return p ? figUrl({ p }) : ''; };
   function logoConta(c, sz = 36) {
@@ -2577,28 +2648,65 @@
       { ic: '🔥', n: '7 dias lançando', st: streak >= 7 ? 'ok' : 'x', txt: streak >= 7 ? `${streak} dias seguidos` : `${streak} de 7 dias seguidos`, go: 'act:novo' },
       { ic: bimg('goiaba-inteira', 'mini'), n: 'Goiaba inteira no fim do mês', st: ultimo && !mordidas.length ? 'ok' : 'lock', txt: !mordidas.length ? 'Nenhuma mordida até agora' : `${mordidas.length} mordida${mordidas.length > 1 ? 's' : ''} até agora`, go: 'previsao' }
     ];
+    const cl = v => Math.max(0, Math.min(1, v || 0));
+    const metaPr = Math.max(0, ...(S.metas || []).filter(x => +x.alvo > 0).map(x => +x.guardado / +x.alvo));
     const trofeus = [
-      { ic: bimg('goiaba-inteira', 'bb'), n: 'Goiaba inteira', ok: o.length > 0 && !mordidas.length, dica: 'Passe o mês sem nenhuma mordida do Bichim (com limites no Orçamento)' },
-      { ic: '🕵️', n: 'Caçador de bichim', ok: !tarifas.length && bich.length <= 2, dica: 'Nenhuma tarifa ou juros no mês e no máximo 2 bichinhos escondidos' },
-      { ic: '💙', n: 'Mês no azul', ok: P.previsao >= 0, dica: 'Gaste menos do que entra no mês' },
-      { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar' },
-      { ic: '😴', n: 'Bichim dormindo', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir delivery' },
-      { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos' },
-      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: 'Complete uma meta em Mais → Metas' },
-      { ic: '💾', n: 'Backup feito', ok: backup, dica: 'Mais → Exportar tudo' },
-      { ic: '🎯', n: 'Tudo no limite', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites do Orçamento' }
+      { ic: bimg('goiaba-inteira', 'bb'), n: 'Goiaba inteira', ok: o.length > 0 && !mordidas.length, dica: 'Passe o mês sem nenhuma mordida do Bichim (com limites no Orçamento)', pr: !o.length ? 0 : cl(1 - mordidas.length / 3), st: !o.length ? 'Ponha limites no Orçamento para começar' : !mordidas.length ? 'Nenhuma mordida até agora' : `${mordidas.length} mordida${mordidas.length > 1 ? 's' : ''} este mês`, go: o.length ? 'jogo' : 'orcamento' },
+      { ic: '🕵️', n: 'Caçador de bichim', ok: !tarifas.length && bich.length <= 2, dica: 'Nenhuma tarifa ou juros no mês e no máximo 2 bichinhos escondidos', pr: cl((tarifas.length ? 0 : .5) + (bich.length <= 2 ? .5 : 1 / bich.length)), st: `${bich.length} bichinho${bich.length !== 1 ? 's' : ''} escondido${bich.length !== 1 ? 's' : ''}${tarifas.length ? ' · com tarifa' : ''}`, go: 'jogo' },
+      { ic: '💙', n: 'Mês no azul', ok: P.previsao >= 0, dica: 'Gaste menos do que entra no mês', pr: P.previsao >= 0 ? 1 : cl(P.entr / (P.said || 1)), st: P.previsao >= 0 ? 'A previsão fecha no azul' : 'A previsão fecha no vermelho', go: 'previsao' },
+      { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar', pr: atras ? cl(1 / (1 + atras)) : 1, st: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}` : 'Nada atrasado', go: 'act:ver-pendentes' },
+      { ic: '😴', n: 'Bichim dormindo', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir delivery', pr: cl(semDel / 7), st: ultDel ? `${semDel} de 7 dias sem delivery` : 'Ainda sem pedidos de delivery', go: 'orcamento' },
+      { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos', pr: cl(streak / 7), st: `${streak} de 7 dias seguidos`, go: 'act:novo' },
+      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: 'Complete uma meta em Mais → Metas', pr: cl(metaPr), st: (S.metas || []).length ? `A mais perto está em ${Math.round(cl(metaPr) * 100)}%` : 'Crie uma meta para começar', go: 'metas' },
+      { ic: '💾', n: 'Backup feito', ok: backup, dica: 'Mais → Exportar tudo', pr: backup ? 1 : 0, st: backup ? 'Cópia guardada' : 'Um toque em Exportar tudo', go: 'exportar' },
+      { ic: '🎯', n: 'Tudo no limite', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites do Orçamento', pr: o.length ? cl((o.length - passou.length) / o.length) : 0, st: o.length ? `${o.length - passou.length} de ${o.length} dentro do limite` : 'Ponha limites no Orçamento', go: 'orcamento' }
     ];
     // as figurinhas que ninguém quer: aparecem quando o Bichim apronta
     const arte = [
-      { n: 'O Bichim fez a festa', ok: passou.length >= 2, dica: '2 ou mais categorias passaram do limite' },
-      { n: 'Bichim do delivery', ok: delMes >= 8 || passou.some(x => /delivery|alimenta/i.test(x.nome)), dica: '8 ou mais pedidos de delivery no mês, ou delivery acima do limite' },
-      { n: 'Bichim dos juros', ok: tarifas.length > 0, dica: 'Pagou tarifa, juros ou multa no mês' },
-      { n: 'Bichim do atraso', ok: atras > 0, dica: 'Deixou conta atrasar' },
-      { n: 'Goiaba oca', ok: mordidas.length >= 3, dica: '3 ou mais mordidas no mês' }
+      { n: 'O Bichim fez a festa', ok: passou.length >= 2, dica: '2 ou mais categorias passaram do limite', st: `${passou.length} categoria${passou.length !== 1 ? 's' : ''} acima do limite`, go: 'orcamento' },
+      { n: 'Bichim do delivery', ok: delMes >= 8 || passou.some(x => /delivery|alimenta/i.test(x.nome)), dica: '8 ou mais pedidos de delivery no mês, ou delivery acima do limite', st: `${delMes} pedido${delMes !== 1 ? 's' : ''} de delivery este mês`, go: 'orcamento' },
+      { n: 'Bichim dos juros', ok: tarifas.length > 0, dica: 'Pagou tarifa, juros ou multa no mês', st: tarifas.length ? `${fmt(tarifas.reduce((t, x) => t + x.v, 0))} em tarifas e juros` : 'Nenhuma tarifa este mês', go: 'jogo' },
+      { n: 'Bichim do atraso', ok: atras > 0, dica: 'Deixou conta atrasar', st: atras ? `${atras} conta${atras > 1 ? 's' : ''} atrasada${atras > 1 ? 's' : ''}` : 'Nada atrasado', go: 'act:ver-pendentes' },
+      { n: 'Goiaba oca', ok: mordidas.length >= 3, dica: '3 ou mais mordidas no mês', st: `${mordidas.length} mordida${mordidas.length !== 1 ? 's' : ''} este mês`, go: 'jogo' }
     ];
     return { P, streak, paradas, vencidas: paradas.filter(p => p.st === 'ok').length, trofeus, arte, bich, totBich, mordidas, goiaba, ultimo };
   }
   const jogoGo = g => !g ? '' : g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
+  // v2.38: confete e a figurinha grande ao tocar
+  function festa() {
+    const el = document.createElement('div'); el.className = 'confete'; const cores = ['#ffd23f', '#ff5c8a', '#7ad3a8', '#9bc6ff', '#ff9f1c', '#fff'];
+    el.innerHTML = Array.from({ length: 36 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${cores[i % cores.length]};animation-delay:${(Math.random() * .5).toFixed(2)}s;animation-duration:${(1.6 + Math.random() * 1.2).toFixed(2)}s;transform:rotate(${Math.round(Math.random() * 360)}deg)"></i>`).join('');
+    document.body.appendChild(el); setTimeout(() => el.remove(), 3200);
+    try { navigator.vibrate && navigator.vibrate([30, 40, 30]); } catch (e) {}
+  }
+  function trofeuSheet(i, novo = false) {
+    const J = jogo(), t = J.trofeus[i]; if (!t) return; const pc = Math.round(t.pr * 100), i2 = (i % 5);
+    const ir = t.go && t.go !== 'jogo' ? `<button class="btn" data-act="ir" style="margin-top:14px">${t.ok ? 'Ver' : 'Ir conquistar'} ›</button>` : '';
+    openSheet(`<div class="jg-sh">
+        ${novo ? '<div class="jg-novo">🎉 Troféu novo!</div>' : ''}
+        <div class="jg-big ${t.ok ? 'ok c' + i2 : 'off'}"><b>${t.ic}</b></div>
+        <h2 style="justify-content:center">${esc(t.n)}</h2>
+        <span class="jg-stt ${t.ok ? 'ok' : ''}">${t.ok ? '✔ Conquistado este mês' : 'Ainda não'}</span>
+        <div class="jg-shp"><span class="jg-bar big"><i style="width:${pc}%"></i></span><small>${t.st}${t.ok ? '' : ` · ${pc}%`}</small></div>
+        <div class="jg-como"><b>${t.ok ? 'Como você ganhou' : 'Como ganhar'}</b><span>${t.dica}.</span></div>
+        ${ir}<button class="btn ghost" data-act="fechar" style="margin-top:8px">Fechar</button></div>`, body => {
+      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'ir') { closeSheet(); setTimeout(() => { if (t.go.startsWith('act:')) { const x = document.createElement('button'); x.dataset.action = t.go.slice(4); x.style.display = 'none'; $('#app').appendChild(x); x.click(); x.remove(); } else go(t.go); }, 180); } };
+    });
+    if (t.ok && !novo) setTimeout(festa, 250);
+  }
+  function arteSheet(i) {
+    const t = jogo().arte[i]; if (!t) return;
+    openSheet(`<div class="jg-sh">
+        <div class="jg-big ${t.ok ? 'ruim' : 'off'}">${bimg('bichim-atk', 'bb')}</div>
+        <h2 style="justify-content:center">${esc(t.n)}</h2>
+        <span class="jg-stt ${t.ok ? 'bad' : 'ok'}">${t.ok ? '😬 O Bichim aprontou este mês' : '✔ Longe de você'}</span>
+        <div class="jg-como"><b>${t.ok ? 'O que aconteceu' : 'Ela aparece quando'}</b><span>${t.dica}. Agora: ${t.st}.</span></div>
+        ${t.ok && t.go && t.go !== 'jogo' ? '<button class="btn" data-act="ir" style="margin-top:14px">Segurar o Bichim ›</button>' : ''}<button class="btn ghost" data-act="fechar" style="margin-top:8px">Fechar</button></div>`, body => {
+      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'ir') { closeSheet(); setTimeout(() => { if (t.go.startsWith('act:')) { const x = document.createElement('button'); x.dataset.action = t.go.slice(4); x.style.display = 'none'; $('#app').appendChild(x); x.click(); x.remove(); } else go(t.go); }, 180); } };
+    });
+  }
   function viewJogo() {
     const J = jogo(), aba = S.jgAba || 'mapa', mesN = nomeMes(mesDe(hoje())).split(' ')[0];
     const seg = `<div class="seg jg-seg"><button class="${aba === 'mapa' ? 'on' : ''}" data-action="jg-aba" data-a="mapa">🗺️ Mapa do mês</button><button class="${aba === 'trof' ? 'on' : ''}" data-action="jg-aba" data-a="trof">🏆 Troféus</button></div>`;
@@ -2618,9 +2726,19 @@
         <small class="jg-bn">Assinatura parada, tarifa do banco, cafezinho de todo dia: sozinhos parecem pouco. Corte um e segure o Bichim.</small></div>` : `<div class="jg-bich ok">${bimg('bichim-zz', 'mini')}<span><b>Nenhum bichinho escondido</b><small>Sem tarifas, juros ou gastinhos repetidos este mês.</small></span></div>`;
       corpo = `${goi}<div class="jg-mapa">${lista}</div>${bich}`;
     } else {
-      const g = J.trofeus.filter(t => t.ok).length, r = J.arte.filter(t => t.ok).length;
-      corpo = `${recado(g === J.trofeus.length ? 'Álbum completo! O Bichim nem chegou perto. 🎉' : `Você tem <b>${g} de ${J.trofeus.length}</b> figurinhas boas. As tracejadas faltam: toque para ver como ganhar.`, g >= 5 ? 'festa' : '', '')}
-        <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}"><b>${t.ic}</b><span>${t.n}</span></button>`).join('')}</div>
+      const g = J.trofeus.filter(t => t.ok).length, r = J.arte.filter(t => t.ok).length, n = J.trofeus.length;
+      const nivel = g >= n ? 'Mestre da Goiaba' : g >= 7 ? 'Caçador de Bichim' : g >= 4 ? 'Segurador de Bichim' : g >= 2 ? 'Aprendiz' : 'Começando';
+      const pi = J.trofeus.map((t, i) => ({ t, i })).filter(x => !x.t.ok).sort((a, b) => b.t.pr - a.t.pr)[0];
+      const vistos = (() => { try { return store.get('fin_trof_vistos', null); } catch (e) { return null; } })();
+      const novos = J.trofeus.map((t, i) => ({ t, i })).filter(x => x.t.ok && vistos && !vistos.includes(x.t.n));
+      try { store.set('fin_trof_vistos', J.trofeus.filter(t => t.ok).map(t => t.n).concat((vistos || []).filter(v => !J.trofeus.some(t => t.n === v)))); } catch (e) {}
+      if (novos.length) setTimeout(() => { festa(); trofeuSheet(novos[0].i, true); }, 350);
+      corpo = `<div class="jg-est">
+          <div class="jg-ring" style="--p:${Math.round(g / n * 100)}"><b>${g}</b><small>de ${n}</small></div>
+          <div class="jg-em"><small>Seu nível</small><b>${nivel}</b>
+            ${pi ? `<button class="jg-prox" data-action="jg-trofeu" data-i="${pi.i}"><span>Próximo: <b>${pi.t.n}</b></span><span class="jg-bar"><i style="width:${Math.round(pi.t.pr * 100)}%"></i></span><small>${Math.round(pi.t.pr * 100)}% · toque para ver como ganhar ›</small></button>` : '<small>Álbum completo! O Bichim nem chegou perto. 🎉</small>'}</div>
+        </div>
+        <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}" style="--p:${Math.round(t.pr * 100)}"><b>${t.ic}</b><span>${t.n}</span>${t.ok ? '' : `<em class="jg-pc">${Math.round(t.pr * 100)}%</em>`}</button>`).join('')}</div>
         <div class="section-title jg-arte-t">Arte do Bichim<small>As figurinhas que ninguém quer. Somem quando você segura ele.</small></div>
         <div class="jg-trof">${J.arte.map((t, i) => `<button class="jg-b ${t.ok ? 'ruim' : 'off'}" data-action="jg-arte" data-i="${i}">${bimg('bichim-atk', 'bb')}<span>${t.n}</span></button>`).join('')}</div>
         ${!r ? recado('Nenhuma arte do Bichim este mês. Segurou bonito!', 'festa', '') : ''}`;
@@ -2697,7 +2815,7 @@
       return `<div class="pb-bloco">${cab('cartoes', `Cartões · ${fmt(tot)}`, ver('cartoes', 'ver tudo'))}
         <div class="pb-cc">${cs.map(({ c, R: r }) => { const f = r.atual, pct = c.limite ? Math.min(r.usado / c.limite * 100, 100) : null; return `
           <button class="pb-cartao" style="--cc:${c.cor || '#333'}" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
-            <span class="pb-cct"><b>${esc(c.nome)}</b>${c.final ? `<em>•${esc(c.final)}</em>` : ''}</span>
+            <span class="pb-cct"><span class="pb-ccm">${logoCartao(c, 24)}<b>${esc(c.nome)}</b></span>${c.final ? `<em>•${esc(c.final)}</em>` : ''}</span><span class="pb-ccb">${bandeiraSvg(c)}</span>
             <b class="num pb-ccv">${fmt(f ? f.tot : 0)}</b>
             <small>${f ? `${f.data < h ? 'venceu' : 'vence'} ${fmtCurto(f.data)} · ${f.fechada ? 'fechada' : 'aberta'}` : 'sem fatura em aberto'}</small>
             ${pct != null ? `<span class="pb-ccl"><i style="width:${pct.toFixed(1)}%;${pct >= 80 ? 'background:#fff' : ''}"></i></span><small>${Math.round(pct)}% do limite</small>` : ''}
@@ -2763,7 +2881,7 @@
 
     R.ultimos = () => {
       const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita';
-        return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${v.cor}22">${v.icone}${co ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
+        return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${lojaLogo(l.descricao) ? 'transparent' : v.cor + '22'}">${(l.tipo !== 'transferencia' && lojaLogo(l.descricao, 40)) || v.icone}${co ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
           <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
           <b class="num ${rec ? 'pos' : 'neg'}">${rec ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}</b></div>`; }).join('');
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
@@ -2792,7 +2910,7 @@
         cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); } catch (e) { return null; } if (!cs.length) return null;
           const prox = cs.map(c => ({ c, r: resumoCartao(c) })).filter(x => x.r.atual).sort((x, y) => x.r.atual.data.localeCompare(y.r.atual.data))[0];
           return { s: prox ? `Próxima: ${esc(prox.c.nome)}, vence ${prox.r.atual.data === h ? 'hoje' : fmtCurto(prox.r.atual.data)}` : 'Nenhuma fatura aberta',
-            vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => LOGOS.some(x => x[0].test(c.nome || '')) ? logoConta({ nome: c.nome }, 22) : `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
+            vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => logoCartao(c, 22) || `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
         assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
           return { s: ss.length ? `${ss.length} por mês` : 'Nenhuma cadastrada', vis: ss.length ? `<span class="pr-bols">${ss.slice(0, 5).map(f => { const v = catVisual(f.categoria_id, m); return bol(v.cor, v.icone, f.descricao); }).join('')}</span>` : '' }; },
         obra: () => P.modo === 'obra' ? null : { s: 'Dinheiro da obra, separado do seu' },
@@ -3539,7 +3657,7 @@
       if (!l.pago) meta = `${fmtCurto(l.data)} · ${meta}`;
       if (antes) meta += ' · <span class="faint">antes do saldo inicial</span>';
       return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}" style="${antes ? 'opacity:.55' : ''}">
-        <div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>
+        ${l.tipo !== 'transferencia' && lojaLogo(l.descricao) ? `<div class="avatar lj-av">${lojaLogo(l.descricao, 44)}</div>` : `<div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>`}
         <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}</div></div>
         <div class="right"><div class="amount num ${d > 0 ? 'pos' : ''}">${d > 0 ? '+ ' : d < 0 ? '− ' : ''}${fmt(Math.abs(d))}</div>${!l.pago ? `<span class="badge ${l.data < h ? 'late' : 'pend'}">${l.data < h ? 'atrasado' : d > 0 ? 'a receber' : 'a pagar'}</span>` : ''}</div></div>`;
     };
@@ -4811,9 +4929,11 @@
       const usoPct = c.limite ? Math.min(R.usado / c.limite * 100, 100) : 0;
       const prox = R.faturas.slice(f ? 1 : 0);
       return `<div class="ccard">
-        <div class="ccard-top" style="background:linear-gradient(135deg, ${c.cor}, ${hexA(c.cor, .55)})">
-          <div class="ccard-h"><div><div class="ccard-n">${LOGOS.some(x => x[0].test(c.nome || '')) ? logoConta({ nome: c.nome }, 26) + ' ' : ''}${esc(c.nome)}</div><div class="ccard-s">${c.final ? '•••• ' + esc(c.final) + ' · ' : ''}paga pela conta ${esc(cm[c.conta_id]?.nome || '?')}</div></div>
+        <div class="ccard-top cc-face" style="--cc:${c.cor || '#334155'}">
+          <div class="ccard-h"><div class="cc-marca">${logoCartao(c, 34)}<div><div class="ccard-n">${esc(c.nome)}</div><div class="ccard-s">paga pela conta ${esc(cm[c.conta_id]?.nome || '?')}</div></div></div>
             <button class="icon-btn ccard-ed" data-action="editar-cartao" data-tag="${esc(c.etiqueta)}" aria-label="Editar cartão">✏️</button></div>
+          <div class="cc-row"><span class="cc-chip"></span><span class="cc-nfc">)))</span>${c.final ? `<span class="cc-num num">•••• ${esc(c.final)}</span>` : ''}</div>
+          <div class="cc-band">${bandeiraSvg(c)}</div>
           <div class="ccard-k">${f ? (f.fechada ? 'Fatura fechada' : 'Fatura atual (aberta)') : 'Fatura atual'}</div>
           <div class="ccard-v num">${fmt(f ? f.tot : 0)}</div>
           <div class="ccard-s">${f ? `vence ${fmtCurto(f.data)} · ${f.fechada ? 'fechou' : 'fecha'} ${fmtCurto(f.fech)} · ${f.n} compra${f.n > 1 ? 's' : ''}${f.atrasada ? ' · <b>atrasada</b>' : ''}` : 'Nada em aberto'}</div>
@@ -4847,7 +4967,7 @@
     const novo = !c || !c.id;
     const base = c || {};
     const contas = S.contas.filter(x => x.ativa);
-    let st = { nome: base.nome || '', final: base.final || '', conta_id: base.conta_id || (contas.find(x => /ita[uú]/i.test(x.nome)) || contas[0] || {}).id, dia_vencimento: base.dia_vencimento || 10, dia_fechamento: base.dia_fechamento || 3, limite: base.limite != null ? moneyInput(base.limite) : '', cor: base.cor || CORES[0] };
+    let st = { nome: base.nome || '', final: base.final || '', conta_id: base.conta_id || (contas.find(x => /ita[uú]/i.test(x.nome)) || contas[0] || {}).id, dia_vencimento: base.dia_vencimento || 10, dia_fechamento: base.dia_fechamento || 3, limite: base.limite != null ? moneyInput(base.limite) : '', cor: base.cor || CORES[0], banco: base.banco || '', bandeira: base.bandeira || '' };
     const html = () => `
       <h2><span>${novo ? 'Novo cartão' : 'Editar cartão'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="grid2"><div><div class="field-label">Nome</div><input class="input" id="k-nome" value="${esc(st.nome)}" placeholder="Ex.: Platinum"></div>
@@ -4858,7 +4978,12 @@
         <div><div class="field-label">Dia do fechamento</div><input class="input num" id="k-fech" type="number" min="1" max="31" value="${st.dia_fechamento}"></div></div>
       <div class="field-label">Limite total</div><input class="input num" id="k-lim" inputmode="decimal" value="${esc(st.limite)}" placeholder="Ex.: 5.000,00">
       <div class="muted" style="font-size:12.5px;margin:6px 2px 0">Compras feitas a partir do dia do fechamento caem na fatura seguinte. Não guardamos o número completo do cartão.</div>
+      <div class="field-label">Banco do cartão (logo)</div>
+      <div class="chips" style="padding-top:0"><button class="chip ${!st.banco ? 'on' : ''}" data-kbanco="" type="button">Automático</button>${BANCOS_CARTAO.map(b => `<button class="chip ${st.banco === b ? 'on' : ''}" data-kbanco="${b}" type="button">${logoConta({ nome: b }, 18)} ${b}</button>`).join('')}<button class="chip ${st.banco === '-' ? 'on' : ''}" data-kbanco="-" type="button">Sem logo</button></div>
+      <div class="field-label">Bandeira</div>
+      <div class="chips" style="padding-top:0"><button class="chip ${!st.bandeira ? 'on' : ''}" data-kband="" type="button">Automática</button>${Object.entries(BANDEIRAS).map(([k, b]) => `<button class="chip ${st.bandeira === k ? 'on' : ''}" data-kband="${k}" type="button">${b.n}</button>`).join('')}<button class="chip ${st.bandeira === '-' ? 'on' : ''}" data-kband="-" type="button">Não sei</button></div>
       <div class="field-label">Cor</div><div class="swatches">${CORES.map(k => `<button class="swatch ${st.cor === k ? 'on' : ''}" data-cor="${k}" type="button" style="background:${k}"></button>`).join('')}</div>
+      <div class="cc-prev ccard-top cc-face" style="--cc:${st.cor}"><div class="ccard-h"><div class="cc-marca">${logoCartao({ ...st, nome: st.nome || 'Cartão' }, 30)}<div class="ccard-n">${esc(st.nome || 'Seu cartão')}</div></div></div><div class="cc-row"><span class="cc-chip"></span><span class="cc-nfc">)))</span>${st.final ? `<span class="cc-num num">•••• ${esc(st.final)}</span>` : ''}</div><div class="cc-band">${bandeiraSvg(st)}</div></div>
       <div class="btn-row"><button class="btn" data-act="salvar" type="button">Salvar</button></div>`;
     const snap = body => { st = { ...st, nome: $('#k-nome', body).value, final: $('#k-final', body).value.trim(), dia_vencimento: +$('#k-venc', body).value, dia_fechamento: +$('#k-fech', body).value, limite: $('#k-lim', body).value }; };
     openSheet('', body => {
@@ -4868,6 +4993,8 @@
         if (t.dataset.act === 'fechar') return closeSheet();
         if (t.dataset.kconta) { snap(body); st.conta_id = t.dataset.kconta; body.innerHTML = html(); return; }
         if (t.dataset.cor) { snap(body); st.cor = t.dataset.cor; body.innerHTML = html(); return; }
+        if (t.dataset.kbanco != null) { snap(body); st.banco = t.dataset.kbanco; body.innerHTML = html(); return; }
+        if (t.dataset.kband != null) { snap(body); st.bandeira = t.dataset.kband; body.innerHTML = html(); return; }
         if (t.dataset.act === 'salvar') {
           snap(body);
           if (!st.nome.trim()) return toast('Dê um nome para o cartão');
@@ -4876,7 +5003,7 @@
           const limite = st.limite === '' ? null : parseMoney(st.limite);
           if (limite != null && (isNaN(limite) || limite < 0)) return toast('Limite inválido');
           const etiqueta = base.etiqueta || 'cartao-' + semAcento(st.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-          const payload = { nome: st.nome.trim(), final: st.final || null, etiqueta, conta_id: st.conta_id, dia_vencimento: st.dia_vencimento, dia_fechamento: st.dia_fechamento, limite, cor: st.cor, ativo: true };
+          const payload = { nome: st.nome.trim(), final: st.final || null, etiqueta, conta_id: st.conta_id, dia_vencimento: st.dia_vencimento, dia_fechamento: st.dia_fechamento, limite, cor: st.cor, ativo: true, banco: st.banco || null, bandeira: st.bandeira || null };
           if (!novo) payload.id = base.id; else payload.ordem = (S.cartoes || []).length + 1;
           try { await api.cartoes.save(payload); closeSheet(); toast(novo ? 'Cartão salvo' : 'Cartão atualizado'); await refresh(); }
           catch (e) { toast('Erro: ' + e.message); }
@@ -4972,8 +5099,8 @@
       case 'boas-fim': store.set('fin_boas', 1); S.boasPasso = 1; go('painel'); break;
       case 'rec-trocar': trocarRecurso(a.dataset.k); break;
       case 'jg-aba': S.jgAba = a.dataset.a; render(); break;
-      case 'jg-trofeu': { const t = jogo().trofeus[+a.dataset.i]; { const ic = /^</.test(t.ic) ? '' : t.ic; toast(t.ok ? `${ic} ${t.n}: conquistado!` : `${ic} ${t.n}: ${t.dica}`); }; break; }
-      case 'jg-arte': { const t = jogo().arte[+a.dataset.i]; toast(t.ok ? `${t.n}: o Bichim aprontou (${t.dica.toLowerCase()})` : `${t.n}: longe de você. ${t.dica} faz ela aparecer.`); break; }
+      case 'jg-trofeu': trofeuSheet(+a.dataset.i); break;
+      case 'jg-arte': arteSheet(+a.dataset.i); break;
       case 'det-todos': S.det.all = true; render(); break;
       case 'det-mes': { const mm = a.dataset.m; if (mm === S.mes) break; S.mes = mm; S.det.all = false; render(); const { ini, fim } = mesRange(mm); S.lancMes = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); break; }
       case 'det-voltar': { const pl = S.det && S.det.pilha; if (pl && pl.length) { const prev = pl.pop(); S.det = { ...S.det, kind: prev.kind, id: prev.id, tab: 'ult', all: false, pilha: pl }; render(); window.scrollTo(0, 0); } else go((S.det && S.det.volta) || 'porcat'); break; }
