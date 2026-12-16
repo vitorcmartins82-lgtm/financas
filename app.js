@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.38.0';
+  const VERSION = '2.38.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2727,7 +2727,6 @@
       corpo = `${goi}<div class="jg-mapa">${lista}</div>${bich}`;
     } else {
       const g = J.trofeus.filter(t => t.ok).length, r = J.arte.filter(t => t.ok).length, n = J.trofeus.length;
-      const nivel = g >= n ? 'Mestre da Goiaba' : g >= 7 ? 'Caçador de Bichim' : g >= 4 ? 'Segurador de Bichim' : g >= 2 ? 'Aprendiz' : 'Começando';
       const pi = J.trofeus.map((t, i) => ({ t, i })).filter(x => !x.t.ok).sort((a, b) => b.t.pr - a.t.pr)[0];
       const vistos = (() => { try { return store.get('fin_trof_vistos', null); } catch (e) { return null; } })();
       const novos = J.trofeus.map((t, i) => ({ t, i })).filter(x => x.t.ok && vistos && !vistos.includes(x.t.n));
@@ -2735,7 +2734,7 @@
       if (novos.length) setTimeout(() => { festa(); trofeuSheet(novos[0].i, true); }, 350);
       corpo = `<div class="jg-est">
           <div class="jg-ring" style="--p:${Math.round(g / n * 100)}"><b>${g}</b><small>de ${n}</small></div>
-          <div class="jg-em"><small>Seu nível</small><b>${nivel}</b>
+          <div class="jg-em"><small>Troféus</small><b>${g} de ${n} conquistados</b>
             ${pi ? `<button class="jg-prox" data-action="jg-trofeu" data-i="${pi.i}"><span>Próximo: <b>${pi.t.n}</b></span><span class="jg-bar"><i style="width:${Math.round(pi.t.pr * 100)}%"></i></span><small>${Math.round(pi.t.pr * 100)}% · toque para ver como ganhar ›</small></button>` : '<small>Álbum completo! O Bichim nem chegou perto. 🎉</small>'}</div>
         </div>
         <div class="jg-trof">${J.trofeus.map((t, i) => `<button class="jg-b ${t.ok ? 'ok c' + (i % 5) : 'off'}" data-action="jg-trofeu" data-i="${i}" style="--p:${Math.round(t.pr * 100)}"><b>${t.ic}</b><span>${t.n}</span>${t.ok ? '' : `<em class="jg-pc">${Math.round(t.pr * 100)}%</em>`}</button>`).join('')}</div>
