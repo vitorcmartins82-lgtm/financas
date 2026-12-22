@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.41.0';
+  const VERSION = '2.42.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -101,7 +101,13 @@
     ['Não é gasto', 'neutro', '#64748b', '🔁', ['Transferência mesma titularidade', 'Pagamento de fatura', 'Aplicação e resgate']]
   ];
   // ícone próprio de cada subcategoria (o resto usa o da categoria-mãe)
-  const ICONE_SUB = { 'Supermercado': '🛒', 'Restaurantes, bares e lanchonetes': '🍽️', 'Delivery de alimentos': '🛵', 'Padaria e lanche': '🥐', 'Bebidas': '🍺', 'Café': '☕', 'Aluguel ou prestação': '🔑', 'Condomínio': '🏢', 'Energia': '💡', 'Água': '🚿', 'Gás': '🔥', 'Postos de gasolina': '⛽', 'App de transporte': '🚕', 'Estacionamentos': '🅿️', 'Farmácia': '💊', 'Academia': '🏋️', 'Streaming': '📺', 'Celular': '📱', 'Internet': '🌐' };
+  const ICONE_SUB = { 'Supermercado': '🛒', 'Restaurantes, bares e lanchonetes': '🍽️', 'Delivery de alimentos': '🛵', 'Padaria e lanche': '🥐', 'Bebidas': '🍺', 'Café': '☕', 'Aluguel ou prestação': '🔑', 'Condomínio': '🏢', 'Energia': '💡', 'Água': '🚿', 'Gás': '🔥', 'Postos de gasolina': '⛽', 'App de transporte': '🚕', 'Estacionamentos': '🅿️', 'Farmácia': '💊', 'Academia': '🏋️', 'Streaming': '📺', 'Celular': '📱', 'Internet': '🌐', 'TV': '📺', 'Eletricidade': '💡', 'Manutenção': '🔧', 'Itens para casa': '🛋️',
+    'Pet Shops e veterinários': '🐾', 'Pet shop e veterinário': '🐾', 'Presentes': '🎁', 'Eletrônicos': '🎧', 'Vestuário': '👕', 'Casa e decoração': '🛋️', 'Viagens': '✈️', 'Passeios e eventos': '🎟️', 'Hobbies': '🎨',
+    'Pedágio': '🛣️', 'IPVA e licenciamento': '📋', 'Locação de veículos': '🚙', 'Serviços automotivos': '🔧', 'Manutenção do carro': '🔧', 'Plano de saúde': '🏥', 'Consultas e exames': '🩺', 'Ótica': '👓',
+    'Auto': '🏍️', 'Apps e softwares': '📲', 'Apple e iCloud': '🍎', 'Tarifas bancárias': '🏦', 'Taxas de cartão de crédito': '💳', 'Pagamento de fatura': '💳', 'Aplicação e resgate': '🐷', 'Rendimentos': '📈', 'Reembolsos': '↩️',
+    'Benefícios (refeição e combustível)': '🎫', '13º e férias': '🎄', 'Acerto de saldo': '⚖️', 'Serviços pagos a pessoas': '🧑‍🔧', 'Ajuda a familiares': '💞' };
+  // subcategoria que só repete o ícone da categoria-mãe ganha um próprio na tela (o ícone que você escolheu nunca muda)
+  const iconesSub = cats => { const p = {}; cats.forEach(c => { p[c.id] = c; }); return cats.map(c => { const pai = c.pai_id && p[c.pai_id], n = ICONE_SUB[c.nome]; return pai && n && (!c.icone || c.icone === pai.icone || c.icone === '🏷️') ? { ...c, icone: n } : c; }); };
   // conjuntos sugeridos de subcategorias (Mais → Categorias → Sugestões), para qualquer pessoa montar as suas
   const SUBS_SUGERIDAS = {
     'Alimentação': ['Supermercado', 'Restaurantes, bares e lanchonetes', 'Delivery de alimentos', 'Padaria e lanche', 'Bebidas', 'Café', 'Açougue e hortifrúti'],
@@ -407,6 +413,7 @@
   }
 
   const api = DEMO ? demoBackend() : supaBackend();
+  { const lista = api.cats.list; api.cats.list = async (...a) => iconesSub(await lista(...a)); }
 
   // =====================================================================
   // Estado
@@ -1866,7 +1873,7 @@
     let mostrar = f === 'obra' ? ob : f === 'pessoal' ? pe : f === 'conferir' ? sus : custos;
     if (cat) mostrar = mostrar.filter(l => chaveSep(l, m, ids) === cat);
     const linha = l => { const o = isObra(l, ids), v = catVisual(l.categoria_id, m); return `<div class="item sp-i ${o ? 'obra' : ''}">
-        <div class="avatar" style="background:${v.cor}22" role="button" data-action="editar" data-id="${l.id}">${v.icone}</div>
+        <div role="button" data-action="editar" data-id="${l.id}">${avLanc(l, m, cm)}</div>
         <div class="main" role="button" data-action="editar" data-id="${l.id}"><div class="title">${esc(l.descricao || catLabel(l.categoria_id, m))}</div>
           <div class="meta">${fmtCurto(l.data)} · ${esc(catLabel(l.categoria_id, m))} · ${esc(cm[l.conta_id]?.nome || '?')}${l.pago ? '' : ' · a pagar'}</div>
           ${suspeitaObra(l, ids) ? '<div class="sp-alerta">⚠️ Saiu do Inter: normalmente é da obra</div>' : ''}</div>
@@ -1930,14 +1937,14 @@
     lista.forEach(l => {
       if (l.tipo === 'transferencia' || isAjuste(l) || tagCartao(l)) return;
       if (!(l.fixa_id || !l.pago)) return;
-      out.push({ uid: l.id, id: l.id, data: l.data, tipo: l.tipo, valor: +l.valor, titulo: l.descricao || (catMap()[l.categoria_id] || {}).nome || 'Lançamento', pago: l.pago, fixa: !!l.fixa_id });
+      out.push({ uid: l.id, id: l.id, data: l.data, tipo: l.tipo, valor: +l.valor, titulo: l.descricao || (catMap()[l.categoria_id] || {}).nome || 'Lançamento', pago: l.pago, fixa: !!l.fixa_id, cat: l.categoria_id });
     });
     S.fixas.filter(f => f.ativa).forEach(f => {
       const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mes0, -1);
       if (mes <= ult || mes < mesDe(f.inicio) || (f.fim && mes > mesDe(f.fim)) || mes < mes0) return;
       if (lista.some(l => l.fixa_id === f.id)) return;
       const data = diaNoMes(mes, f.dia_vencimento);
-      out.push({ uid: `fx-${f.id}-${data}`, data, tipo: f.tipo, valor: +f.valor, titulo: f.descricao, pago: false, fixa: true, virtual: true });
+      out.push({ uid: `fx-${f.id}-${data}`, data, tipo: f.tipo, valor: +f.valor, titulo: f.descricao, pago: false, fixa: true, virtual: true, cat: f.categoria_id });
     });
     const fats = {};
     lista.filter(l => tagCartao(l)).forEach(l => {
@@ -1976,7 +1983,7 @@
     const mostrar = S.agDia ? (porDia[S.agDia] || []) : itens;
     const dias = [...new Set(mostrar.map(x => x.data))];
     const linha = x => { const st = statusAg(x, h); return `<div class="item ag-i" role="button" ${x.id ? `data-action="editar" data-id="${x.id}"` : x.fatura ? `data-action="ver-fatura" data-tag="${x.tag}" data-data="${x.data}"` : ''}>
-        <div class="avatar" style="background:var(--card-2)">${x.fatura ? '💳' : x.tipo === 'receita' ? '💰' : x.fixa ? '🔁' : '🧾'}</div>
+        ${x.fatura ? avFatura(x.tag) : avLogo(!x.lance && lojaLogo(x.titulo, 44), 'var(--card-2)', x.lance ? '🎯' : x.cat ? catVisual(x.cat).icone : x.tipo === 'receita' ? '💰' : '🧾')}
         <div class="main"><div class="title">${esc(x.titulo)}</div><div class="meta">${st === 'ok' ? '<span class="badge ok">pago</span>' : st === 'late' ? '<span class="badge late">atrasado</span>' : x.tipo === 'receita' ? '<span class="badge pend">a receber</span>' : '<span class="badge pend">a pagar</span>'}${x.virtual ? ' · previsto' : ''}</div></div>
         <div class="right num ${x.tipo === 'receita' ? 'pos' : ''}">${x.lance ? '🎯' : `${x.tipo === 'receita' ? '+ ' : ''}${fmt(x.valor)}`}</div></div>`; };
     const corpo = dias.length ? dias.map(dt => `<div class="ag-d ${dt < h ? 'passado' : ''}">${dt === h ? 'Hoje' : fmtCurto(dt)} · ${['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(dt + 'T12:00:00').getDay()]}</div><div class="list">${mostrar.filter(x => x.data === dt).map(linha).join('')}</div>`).join('')
@@ -2259,9 +2266,8 @@
     const right = opts.payBtn && !l.pago
       ? `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}<button class="pay-btn" data-action="pagar" data-id="${l.id}">${rec ? 'Marcar recebido' : 'Marcar pago'}</button></div>`
       : `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}</div>`;
-    const lj = l.tipo === 'transferencia' ? '' : lojaLogo(l.descricao, 44);
     return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}">
-      ${lj ? `<div class="avatar lj-av">${lj}</div>` : `<div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>`}
+      ${avLanc(l, m, cm)}
       <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}${tags}</div></div>
       ${right}</div>`;
   }
@@ -2753,53 +2759,83 @@
   const bandeiraCartao = c => !c ? null : c.bandeira ? (c.bandeira === '-' ? null : c.bandeira) : /passa[ií]/i.test(c.nome || '') ? 'master' : null;
   const bandeiraSvg = c => { const b = BANDEIRAS[bandeiraCartao(c)]; return b ? b.svg : ''; };
   const logoCartao = (c, sz = 30) => { const b = bancoCartao(c); return b ? logoConta({ nome: b }, sz) : ''; };
-  // logos de lojas e serviços nos lançamentos (desenhos simples, pelo nome que aparece no extrato)
-  const APPLE_SVG = '<svg viewBox="0 0 24 24" width="58%" height="58%" aria-hidden="true"><path fill="#fff" d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.9-3-.9-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.7zM14.2 5.9c.6-.8 1.1-1.8 1-2.9-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>';
-  const PIX_SVG = '<svg viewBox="0 0 24 24" width="56%" height="56%" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8 12h8" stroke-width="2"/></g></svg>';
-  const SPOT_SVG = '<svg viewBox="0 0 24 24" width="60%" height="60%" aria-hidden="true"><g fill="none" stroke="#111" stroke-linecap="round"><path d="M5 9c4.5-1.5 9.5-1 14 1.2" stroke-width="2.4"/><path d="M6 12.6c3.8-1.1 7.8-.7 11.4 1.1" stroke-width="2"/><path d="M7 15.9c3-.8 6-.5 8.6.9" stroke-width="1.7"/></g></svg>';
-  const AMZ_SVG = '<svg viewBox="0 0 24 24" width="66%" height="66%" aria-hidden="true"><text x="12" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="13" fill="#fff">a</text><path d="M6 16.5c3.8 2.2 8.2 2.2 12 0" fill="none" stroke="#ff9900" stroke-width="1.8" stroke-linecap="round"/><path d="M16.3 15.4l1.9 1-.6 2" fill="none" stroke="#ff9900" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // símbolos de lojas e serviços nos lançamentos (v2.42), pelo nome que aparece no extrato.
+  // [regra, arquivo em icons/marcas/] ou [regra, fundo, letra, texto]. A ordem importa: a primeira regra que casar vale.
   const LOJAS = [
-    [/apple|itunes|icloud/i, '#111', '#fff', APPLE_SVG],
-    [/\bifd\*|ifood/i, '#ea1d2c', '#fff', 'iFood'],
-    [/mercado ?livre|mercadolivre/i, '#ffe600', '#2d3277', 'ML'],
-    [/mercado ?pago/i, '#fff', '#1d2b8f', 'MP'],
-    [/shopee/i, '#ee4d2d', '#fff', 'S'],
-    [/netflix/i, '#111', '#e50914', 'N'],
-    [/spotify/i, '#1ed760', '#111', SPOT_SVG],
-    [/amazon|audible|prime video|amzn/i, '#232f3e', '#fff', AMZ_SVG],
-    [/youtube/i, '#ff0000', '#fff', '▶'],
-    [/google/i, '#fff', '#4285f4', 'G'],
+    [/\bifd\b|ifood/i, 'banco:iF'],
+    [/mercado ?livre|^pix marketplace/i, 'mercadolivre.webp'],
+    [/shopee/i, 'shopee.svg'],
+    [/apple|itunes|icloud/i, 'apple.svg'],
+    [/anthropic|\bclaude\b(?! ?(de|da|dos)\b)/i, 'claude.svg'],
+    [/supabase/i, 'supabase.svg'],
+    [/netflix/i, 'netflix.svg'],
+    [/spotify/i, 'spotify.svg'],
+    [/audible/i, 'audible.svg'],
+    [/amazon(?!as)|prime video|amzn/i, '#232f3e', '#ff9900', 'amz'],
+    [/youtube/i, 'youtube.svg'],
+    [/google/i, 'google.svg'],
     [/disney/i, '#0b1c5a', '#fff', 'D+'],
-    [/\bhbo\b|\bmax\b/i, '#002be7', '#fff', 'max'],
-    [/\buber\b/i, '#000', '#fff', 'Uber'],
-    [/\b99\b|99app|99 pop/i, '#ffd400', '#111', '99'],
-    [/\bvivo\b/i, '#660099', '#fff', 'vivo'],
+    [/\bhbo\b|^max\b/i, 'hbomax.svg'],
+    [/playstation/i, 'playstation.svg'],
+    [/\bsteam\b/i, 'steam.svg'],
+    [/udemy/i, 'udemy.svg'],
+    [/paypal/i, 'paypal.svg'],
+    [/aliexpress/i, 'aliexpress.svg'],
+    [/\buber\b/i, 'uber.svg'],
+    [/^99\b|\b99 ?(app|pop|food|t[aá]xi|tecnologia)/i, '#ffd400', '#111', '99'],
+    [/buser\b/i, '#ff1f6b', '#fff', 'buser'],
+    [/click ?bus/i, '#6c2bd9', '#fff', 'click'],
+    [/azul linhas|voe ?azul/i, '#0b2a6f', '#fff', 'azul'],
+    [/\blatam\b/i, '#1b0088', '#fff', 'LATAM'],
+    [/\bgol linhas/i, '#ff7020', '#fff', 'GOL'],
+    [/localiza\b/i, '#00743b', '#fff', 'L'],
+    [/booking/i, 'booking.svg'],
+    [/airbnb/i, 'airbnb.svg'],
+    [/quinto ?andar/i, '#3e54d3', '#fff', '5º'],
+    [/telef[oô]nica bras|\bvivo\b/i, '#660099', '#fff', 'vivo'],
     [/\bclaro\b/i, '#da291c', '#fff', 'claro'],
-    [/\btim\b/i, '#004691', '#fff', 'TIM'],
-    [/mc ?donald|mequi/i, '#da291c', '#ffc72c', 'M'],
-    [/burger king|\bbk\b/i, '#f5ebdc', '#d62300', 'BK'],
-    [/starbucks/i, '#00704a', '#fff', '★'],
-    [/shell/i, '#ffd500', '#dd1d21', 'Shell'],
-    [/ipiranga/i, '#ffcc00', '#00529b', 'ip'],
+    [/\btim (s\/?a|celular|brasil)\b|^tim\b/i, '#004691', '#fff', 'TIM'],
+    [/mc ?donald|mequi/i, 'mcdonalds.svg'],
+    [/burger king/i, 'burgerking.svg'],
+    [/\bkfc\b/i, 'kfc.svg'],
+    [/\bsubway\b/i, '#008938', '#ffc600', 'SUB'],
+    [/starbucks/i, 'starbucks.svg'],
+    [/\bshell\b/i, 'shell.svg'],
+    [/\bipiranga\b/i, '#ffcc00', '#00529b', 'ip'],
     [/petrobras|\bbr mania/i, '#008542', '#ffcc29', 'BR'],
-    [/araujo/i, '#00843d', '#fff', 'A'],
-    [/drogasil|droga ?raia|\braia\b/i, '#e2001a', '#fff', 'R'],
+    [/(^|- |d[eé]bito |drogaria |farm[aá]cia )araujo\b/i, '#00843d', '#fff', 'A'],
+    [/drogasil|droga ?raia|raia drogasil/i, '#e2001a', '#fff', 'R'],
+    [/drogarias? pacheco/i, '#e30613', '#fff', 'DP'],
+    [/pague menos/i, '#0a3c8c', '#fff', 'PM'],
+    [/supermercados? bh\b/i, '#e30613', '#fff', 'BH'],
+    [/carrefour/i, 'carrefour.svg'],
+    [/\bassa[ií]\b/i, '#0b3b8f', '#ff7a00', 'A'],
+    [/lojas renner|\brenner\b/i, '#e30613', '#fff', 'R'],
+    [/dafiti/i, '#111', '#fff', 'dft'],
+    [/magalu|magazine luiza/i, '#0086ff', '#fff', 'mgl'],
+    [/\bnike\b/i, 'nike.svg'],
+    [/\badidas\b/i, 'adidas.svg'],
+    [/\bzara\b/i, 'zara.svg'],
+    [/\bikea\b/i, 'ikea.svg'],
     [/cemig/i, '#00a859', '#fff', 'cemig'],
     [/copasa/i, '#0072bc', '#fff', 'cps'],
     [/unimed/i, '#00995d', '#fff', 'U'],
-    [/booking/i, '#003580', '#fff', 'B.'],
-    [/airbnb/i, '#ff5a5f', '#fff', 'air'],
-    [/magalu|magazine luiza/i, '#0086ff', '#fff', 'mgl'],
-    [/carrefour/i, '#1e5bc6', '#fff', 'C'],
-    [/assa[ií]/i, '#0b3b8f', '#ff7a00', 'A'],
-    [/^pix\b|\bpix\b/i, '#32bcad', '#fff', PIX_SVG]
+    [/mercado ?pago/i, 'banco:mp'],
+    [/caixa econ[oô]mica|caixa loterias/i, 'banco:cx'],
+    [/\bpix\b/i, 'pix.svg']
   ];
+  // o que é só o meio de pagamento não é a loja: "Cartão Passaí: Araujo" é Araujo, "Padaria (iFood Refeição)" é padaria
+  const limpaDesc = d => String(d || '').replace(/^cart[aã]o [^:]{2,30}:\s*/i, '').replace(/\s*[–-]\s*cart[aã]o .*$/i, '').replace(/^parcelado /i, '')
+    .replace(/\s*\((ifood (alimenta|refei)|mp\b|cart[aã]o final)[^)]*\)/ig, '').trim();
+  const lojaDe = desc => LOJAS.find(x => x[0].test(desc));
   function lojaLogo(desc, sz = 44) {
-    const d = desc || ''; if (!d) return '';
-    if (/fatura/i.test(d)) { const L = LOGOS.find(x => x[0].test(d)) || (/platinu/i.test(d) ? LOGOS[0] : null); if (L) return logoConta({ nome: d.match(L[0])[0] }, sz); }
-    const L = LOJAS.find(x => x[0].test(d)); if (!L) return '';
-    const [, bg, fg, c] = L, svg = c.startsWith('<svg'), ic = iconeBanco({ iFood: 'iF', MP: 'mp' }[c], sz); if (ic) return ic;
-    return `<span class="lg lj${bg === '#fff' ? ' lg-mp' : ''}" style="width:${sz}px;height:${sz}px;background:${bg};color:${fg};font-size:${Math.round(sz * (c.length > 3 ? .27 : c.length > 2 ? .32 : .42))}px">${svg ? c : esc(c)}</span>`;
+    const d = limpaDesc(desc); if (!d) return '';
+    if (/\bfatura\b/i.test(d) && !/^pix/i.test(d)) { const L = LOGOS.find(x => x[0].test(d)) || (/platinu/i.test(d) ? LOGOS[0] : null); if (L) return logoConta({ nome: d.match(L[0]) ? d.match(L[0])[0] : 'Itaú' }, sz); }
+    const L = lojaDe(d); if (!L) return '';
+    const [, bg, fg, c] = L;
+    if (/^banco:/.test(bg)) return iconeBanco(bg.slice(6), sz);
+    if (!c) return `<span class="lg lg-app" style="width:${sz}px;height:${sz}px;background-image:url('icons/marcas/${bg}')"></span>`;
+    return `<span class="lg lj" style="width:${sz}px;height:${sz}px;background:${bg};color:${fg};font-size:${Math.round(sz * (c.length > 3 ? .27 : c.length > 2 ? .32 : .42))}px">${esc(c)}</span>`;
   }
   // logo de verdade: a foto que você escolhe em Editar conta → Logo (fica na sua área privada)
   const logoFoto = c => { const p = c && S.logos && S.logos[c.id]; return p ? figUrl({ p }) : ''; };
@@ -2819,6 +2855,21 @@
   const avConta = c => avLogo(temLogo(c) && logoConta(c, 44), hexA(c.cor, .18), esc(c.icone));
   const cartaoDaTag = tag => listaCartoes().find(c => c.etiqueta === tag);
   const avFatura = tag => { const c = cartaoDaTag(tag); return avLogo(c && logoCartao(c, 44), hexA('#7c6cff', .16), '💳'); };
+
+  // o símbolo de um lançamento, igual em toda tela: loja, Pix, bancos da transferência ou a categoria
+  function simboloLanc(l, m, cm, sz = 44) {
+    if (l.tipo === 'transferencia') {
+      const a = (cm || contaMap())[l.conta_id], b = (cm || contaMap())[l.conta_destino_id];
+      if (!a || !b || !temLogo(a) || !temLogo(b)) return '';
+      const p = Math.round(sz * .62);
+      return `<span class="lg-duo" style="width:${sz}px;height:${sz}px">${logoConta(a, p)}${logoConta(b, p)}</span>`;
+    }
+    return lojaLogo(l.descricao, sz);
+  }
+  function avLanc(l, m = catMap(), cm) {
+    const v = l.tipo === 'transferencia' ? { cor: '#7c6cff', icone: '🔁' } : catVisual(l.categoria_id, m);
+    return avLogo(simboloLanc(l, m, cm), hexA(v.cor, .16), v.icone);
+  }
 
   // atalhos no topo do Painel (estilo app do banco): ícone simples + nome, rola para o lado
   const AT_SVG = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -3139,8 +3190,8 @@
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
     R.ultimos = () => {
-      const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita';
-        return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${lojaLogo(l.descricao) ? 'transparent' : v.cor + '22'}">${(l.tipo !== 'transferencia' && lojaLogo(l.descricao, 40)) || v.icone}${co ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
+      const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita', sb = simboloLanc(l, m, cm, 40);
+        return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${co && l.tipo !== 'transferencia' ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
           <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
           <b class="num ${rec ? 'pos' : 'neg'}">${rec ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}</b></div>`; }).join('');
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
@@ -3171,7 +3222,7 @@
           return { s: prox ? `Próxima: ${esc(prox.c.nome)}, vence ${prox.r.atual.data === h ? 'hoje' : fmtCurto(prox.r.atual.data)}` : 'Nenhuma fatura aberta',
             vis: `<span class="pr-cards">${cs.slice(0, 5).map(c => logoCartao(c, 22) || `<i style="background:${c.cor || '#555'}"></i>`).join('')}</span>` }; },
         assinaturas: () => { if (P.modo === 'obra') return null; const ss = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
-          return { s: ss.length ? `${ss.length} por mês` : 'Nenhuma cadastrada', vis: ss.length ? `<span class="pr-bols">${ss.slice(0, 5).map(f => { const v = catVisual(f.categoria_id, m); return bol(v.cor, v.icone, f.descricao); }).join('')}</span>` : '' }; },
+          return { s: ss.length ? `${ss.length} por mês` : 'Nenhuma cadastrada', vis: ss.length ? `<span class="pr-bols">${ss.slice(0, 5).map(f => { const v = catVisual(f.categoria_id, m); return lojaLogo(f.descricao, 26) || bol(v.cor, v.icone, f.descricao); }).join('')}</span>` : '' }; },
         obra: () => P.modo === 'obra' ? null : { s: 'Dinheiro da obra, separado do seu' },
         ifood: () => P.modo === 'obra' ? null : { s: 'À parte · só para comida' },
         agenda: () => { const dias = [...Array(7)].map((_, i) => addDays(h, i)), pend = S.pend.filter(l => noCaixa(l, ids) && l.tipo !== 'receita' && l.data >= h && l.data <= dias[6]);
@@ -3180,7 +3231,7 @@
             vis: `<span class="pr-dias">${dias.map(x => `<i class="${tem.has(x) ? 'tem' : ''} ${x === h ? 'hoje' : ''}">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(x + 'T12:00:00').getDay()]}</i>`).join('')}</span>` }; },
         vasco: () => { const r = P.entr > P.said + 0.004 ? 'v' : P.entr < P.said - 0.004 ? 'd' : 'e'; return { s: `${r === 'v' ? 'Vitória' : r === 'd' ? 'Derrota' : 'Empate'} no placar do mês`, tom: r === 'v' ? 'ok' : r === 'd' ? 'bad' : '', cls: 'vas' }; },
         previsao: () => P.modo === 'obra' ? null : { s: P.previsao < 0 ? 'Fecha o mês no vermelho' : 'Fecha o mês no azul 👍', tom: P.previsao < 0 ? 'bad' : 'ok' },
-        ultimos: () => { const ls = P.ultimos.slice(0, 5); return ls.length ? { s: esc(ls[0].descricao || catLabel(ls[0].categoria_id, m)), vis: `<span class="pr-bols">${ls.map(l => { const v = catVisual(l.categoria_id, m); return bol(v.cor, v.icone); }).join('')}</span>` } : null; },
+        ultimos: () => { const ls = P.ultimos.slice(0, 4); return ls.length ? { s: esc(ls[0].descricao || catLabel(ls[0].categoria_id, m)), vis: `<span class="pr-bols">${ls.map(l => { const v = catVisual(l.categoria_id, m); return simboloLanc(l, m, cm, 26) || bol(v.cor, v.icone); }).join('')}</span>` } : null; },
         fgts: () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? null : { s: 'Guardado à parte' },
         previsto: () => { if (P.modo === 'obra') return null; const C = comidaStatus(), o = orcStatus(), itens = [C.casa, C.fora].filter(x => x.lim).map(x => ({ nome: x.n, v: x.v, lim: x.lim })).concat(o.map(x => ({ nome: x.nome, v: x.gasto, lim: x.lim })));
           if (!itens.length) return { s: 'Toque para dizer quanto quer gastar' };
@@ -3661,7 +3712,7 @@
     const pagoSai = despFix.filter(l => l.pago).reduce((t, l) => t + +l.valor, 0) + fatArr.filter(g => !g.pend).reduce((t, g) => t + g.tot, 0);
     const totEnt = recFix.reduce((t, l) => t + +l.valor, 0), recebido = recFix.filter(l => l.pago).reduce((t, l) => t + +l.valor, 0);
     const linhaFixa = l => l.virtual
-      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${l.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(l.categoria_id, m).cor, .16)}">${catVisual(l.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(l.descricao)}</div><div class="meta">${fmtCurto(l.data)} · prevista · ${esc(cm[l.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${l.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(l.valor, l.tipo)}</div><span class="badge" style="background:var(--card-2);color:var(--muted)">prevista</span></div></div>`
+      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${l.fixa_id}">${avLanc(l, m, cm)}<div class="main"><div class="title">${esc(l.descricao)}</div><div class="meta">${fmtCurto(l.data)} · prevista · ${esc(cm[l.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${l.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(l.valor, l.tipo)}</div><span class="badge" style="background:var(--card-2);color:var(--muted)">prevista</span></div></div>`
       : itemLanc(l, { m, cm, showDate: true, showPaid: true, payBtn: l.data <= addDays(h, 31) });
     const linhaFatura = g => `<div class="item" role="button" ${g.pagamento ? `data-action="editar" data-id="${g.id}"` : `data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}"`}>
         ${avFatura(g.tag)}
@@ -3752,9 +3803,9 @@
       return l.data < h ? '<span class="badge late">atrasada</span>' : '<span class="badge pend">pendente</span>';
     };
     const parcelas = f => (S.cartAbertos || []).filter(l => l.fixa_id === f.id && !l.pago).length;
-    const item = f => { const v = catVisual(f.categoria_id, m); const np = parcelas(f); return `
+    const item = f => { const np = parcelas(f); return `
       <div class="item" role="button" data-action="editar-fixa" data-id="${f.id}" style="${f.ativa ? '' : 'opacity:.5'}">
-        <div class="avatar" style="background:${hexA(v.cor, .16)}">${v.icone}</div>
+        ${avLanc(f, m, cm)}
         <div class="main"><div class="title">${esc(f.descricao)}</div><div class="meta">Dia ${pad(f.dia_vencimento)} · ${np ? `💳 faltam ${np} parcela${np > 1 ? 's' : ''} · ` : ''}${esc(cm[f.conta_id]?.nome || '?')}${f.debito_auto ? ' · débito automático' : ''}${f.fim ? ' · até ' + fmtCurto(f.fim) + '/' + f.fim.slice(2, 4) : ''}</div></div>
         <div class="right"><div class="amount num ${f.tipo === 'receita' ? 'pos' : ''}">${fmt(f.valor)}</div>${f.ativa ? statusMes(f) : '<span class="badge" style="background:var(--card-2);color:var(--faint)">pausada</span>'}</div>
       </div>`; };
@@ -3916,7 +3967,7 @@
       if (!l.pago) meta = `${fmtCurto(l.data)} · ${meta}`;
       if (antes) meta += ' · <span class="faint">antes do saldo inicial</span>';
       return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}" style="${antes ? 'opacity:.55' : ''}">
-        ${l.tipo !== 'transferencia' && lojaLogo(l.descricao) ? `<div class="avatar lj-av">${lojaLogo(l.descricao, 44)}</div>` : `<div class="avatar" style="background:${hexA(cor, .16)}">${icone}</div>`}
+        ${avLanc(l, m, cm)}
         <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}</div></div>
         <div class="right"><div class="amount num ${d > 0 ? 'pos' : ''}">${d > 0 ? '+ ' : d < 0 ? '− ' : ''}${fmt(Math.abs(d))}</div>${!l.pago ? `<span class="badge ${l.data < h ? 'late' : 'pend'}">${l.data < h ? 'atrasado' : d > 0 ? 'a receber' : 'a pagar'}</span>` : ''}</div></div>`;
     };
@@ -5077,7 +5128,7 @@
       </button>`).join('');
     const m = catMap(), cm = contaMap();
     const lista = cs => cs.length ? `<div class="list">${agruparFaturas(cs.filter(x => !x.virtual)).concat(cs.filter(x => x.virtual)).sort((a, b) => a.data.localeCompare(b.data)).map(x => x.virtual
-      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${x.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(x.categoria_id, m).cor, .16)}">${catVisual(x.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(x.descricao)}</div><div class="meta">${fmtCurto(x.data)} · fixa (prevista) · ${esc(cm[x.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${x.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(x.valor, x.tipo)}</div></div></div>`
+      ? `<div class="item" role="button" data-action="editar-fixa" data-id="${x.fixa_id}">${avLanc(x, m, cm)}<div class="main"><div class="title">${esc(x.descricao)}</div><div class="meta">${fmtCurto(x.data)} · fixa (prevista) · ${esc(cm[x.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${x.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(x.valor, x.tipo)}</div></div></div>`
       : itemOuFatura(x, { m, cm, showDate: true })).join('')}</div>` : '<div class="card empty" style="padding:18px">Nada previsto.</div>';
     const ent = sel.itens.filter(x => x.sinal > 0), sai = sel.itens.filter(x => x.sinal < 0);
     const atual = sel.mes === mes0;

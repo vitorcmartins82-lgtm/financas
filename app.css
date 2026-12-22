@@ -1283,6 +1283,10 @@ b.warn { color: #b45309; }
 /* v2.41: ícones dos bancos iguais aos do celular, sem anel em volta */
 .lg-app { background: center/cover no-repeat; }
 .lg-emo { background: #fff; }
+/* transferência: de um banco para o outro */
+.lg-duo { position: relative; display: block; flex: none; }
+.lg-duo .lg { position: absolute; left: 0; top: 0; border: 0 !important; }
+.lg-duo .lg + .lg { left: auto; top: auto; right: 0; bottom: 0; box-shadow: 0 0 0 2px var(--card) !important; }
 .pr-logos .lg-emo { font-size: 15px !important; }
 h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .lg.lg-app, .cc-marca .lg-app, .pb-ccm .lg-app, .pr-cards .lg-app { box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.28); }
