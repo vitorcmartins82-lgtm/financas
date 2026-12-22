@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.42.2';
+  const VERSION = '2.43.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -644,7 +644,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null; S.movDep = {};
+      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null; S.movDep = {}; S.apCache = {};
       if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -2683,7 +2683,8 @@
     { k: 'saldo', ic: '💰', n: 'Saldo em conta', d: 'Quanto tem em cada conta, com o logo do banco', go: 'contas' },
     { k: 'fluxo', ic: '📊', n: 'Fluxo do mês', d: 'Entrou x saiu, com a saída dividida por categoria', go: 'mes' },
     { k: 'categorias', ic: '🏷️', n: 'Categorias', d: 'A lista de categorias com o gasto do mês', go: 'mes' },
-    { k: 'apagar', ic: '🧾', n: 'Contas a pagar no mês', d: 'O que ainda vence até o fim do mês', act: 'ver-pendentes' },
+    { k: 'apagar', ic: '🧾', n: 'Contas a pagar no mês', d: 'O que ainda vence, mês a mês', act: 'ver-pendentes' },
+    { k: 'areceber', ic: '💰', n: 'Contas a receber no mês', d: 'O que ainda vai entrar, mês a mês', act: 'ver-pendentes' },
     { k: 'cartoes', ic: '💳', n: 'Cartões', d: 'Fatura, vencimento e limite de cada cartão', go: 'cartoes' },
     { k: 'assinaturas', ic: '🔁', n: 'Assinaturas', d: 'Quanto as assinaturas custam por mês e por ano', go: 'fixas' },
     { k: 'obra', ic: '🏗️', n: 'Caixa da obra', d: 'Saldo do dinheiro da obra', act: 'caixa', c: 'obra' },
@@ -2698,14 +2699,16 @@
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
   // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
-  const PAINEL_ESSENCIAL = ['saldo', 'apagar', 'cartoes', 'previsao', 'ultimos'];
+  const PAINEL_ESSENCIAL = ['saldo', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
   const PAINEL_PADRAO = { v: 2, ordem: [...PAINEL_ESSENCIAL, ...BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k))], off: BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k)), jeito: 'resumo' };
   function cfgPainel() {
     let c = S.painelCfg || store.get('fin_painel', null) || PAINEL_PADRAO;
     if (!(c.v >= 2)) c = { ...PAINEL_PADRAO, jeito: c.jeito || 'resumo' }; // quem tinha o Painel cheio passa para o enxuto (dá para religar tudo)
     const ordem = (c.ordem || []).filter(k => BLOCO[k]);
+    const off = (c.off || []).filter(k => BLOCO[k]);
+    if (!ordem.includes('areceber') && ordem.includes('apagar')) { ordem.splice(ordem.indexOf('apagar') + 1, 0, 'areceber'); if (off.includes('apagar')) off.push('areceber'); } // v2.43: entra logo depois de A pagar
     BLOCOS.forEach(b => { if (!ordem.includes(b.k)) ordem.push(b.k); }); // bloco novo entra no fim
-    return { ordem, off: (c.off || []).filter(k => BLOCO[k]), jeito: c.jeito || 'resumo' };
+    return { ordem, off, jeito: c.jeito || 'resumo' };
   }
   async function salvarPainel(c) {
     c = { jeito: cfgPainel().jeito, ...c, v: 2 };
@@ -2876,6 +2879,7 @@
   const AT_SVG = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ATALHOS = [
     ['Contas a pagar', 'data-action="ver-pendentes"', '<path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12"/>'],
+    ['Contas a receber', 'data-action="ver-pendentes" data-l="receber"', '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/>'],
     ['Cartões', 'data-go="cartoes"', '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>'],
     ['Extrato', 'data-go="lancamentos"', '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'],
     ['Agenda', 'data-go="agenda"', '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
@@ -3071,7 +3075,7 @@
       const barra = `<div class="pl-barra">${contas.filter(c => (S.saldos[c.id] || 0) > 0.004).map(c => { const L = LOGOS.find(x => x[0].test(c.nome)); return `<i style="flex:${((S.saldos[c.id] || 0) / totC).toFixed(4)};background:${L ? L[2] : c.cor || '#888'}"></i>`; }).join('')}</div>`;
       const lista = contas.map(c => { const v = S.saldos[c.id] || 0; return `<button class="pl-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c)}<span class="pl-cn">${esc(c.nome)}<small>${totC > 1 ? Math.round(Math.max(v, 0) / totC * 100) : 0}%</small></span><b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b></button>`; }).join('');
       const dv = !api.demo ? dividaObra() : 0;
-      const aviso = P.modo === 'pessoal' && dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes">⚠️ Devolver ao caixa da obra <b class="num">${fmt(dv)}</b></button>` : '';
+      const aviso = P.modo === 'pessoal' && dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver ao caixa da obra <b class="num">${fmt(dv)}</b></button>` : '';
       return `<section class="pl-saldo vasco ${P.modo === 'obra' ? 'obra' : ''}"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>${barra}<div class="pl-contas">${lista}</div></section>${aviso}`;
     };
 
@@ -3107,16 +3111,8 @@
         ${cs.length > 6 ? `<button class="pb-mais" data-action="pb-cats">${S.pbCatsTodas ? 'Mostrar menos' : `Mostrar as ${cs.length} categorias`}</button>` : ''}</div>`;
     };
 
-    R.apagar = () => {
-      const { fim } = mesRange(mesDe(h)), ids = obraIds();
-      const pend = S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids));
-      const itens = agruparFaturas(pend).sort((a, b) => a.data.localeCompare(b.data));
-      const tot = itens.reduce((t, x) => t + +x.valor, 0), atras = itens.filter(x => x.data < h).length;
-      return `<div class="pl-card pb-full">${cab('apagar', `Contas a pagar em ${mesNome}`, ver('apagar', 'todas'))}
-        <b class="num pl-big" style="font-size:28px;margin:0 0 6px">${fmt(tot)}</b>
-        ${atras ? `<span class="pb-alerta">⏰ ${atras} atrasada${atras > 1 ? 's' : ''}</span>` : ''}
-        ${itens.length ? `<div class="list pb-list">${itens.slice(0, 5).map(x => itemOuFatura(x, { m, cm, showDate: true, payBtn: true })).join('')}</div>${itens.length > 5 ? `<button class="pb-mais" data-action="ver-pendentes">+ ${itens.length - 5} conta${itens.length - 5 > 1 ? 's' : ''}</button>` : ''}` : '<span class="faint">🎉 Nada mais a pagar este mês.</span>'}</div>`;
-    };
+    R.apagar = () => apBloco('pagar');
+    R.areceber = () => apBloco('receber');
 
     R.cartoes = () => {
       let cs = [];
@@ -3216,8 +3212,8 @@
           if (o.length) { const t = o[0], pc = Math.round(t.pct * 100); return { s: t.pct >= 1 ? `${esc(t.nome)} passou do limite` : `${esc(t.nome)}: ${pc}% do limite`, tom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', bar: Math.min(1, t.pct), barTom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', vis: `<span class="pr-bols">${bol(t.cor, t.icone, t.nome)}</span>` }; }
           if (!cs.length) return { s: 'Sem gastos ainda' };
           return { s: `${esc(cs[0].nome)} na frente`, vis: `<span class="pr-bols">${cs.map(c => bol(c.cor || '#94a3b8', c.icone || '🏷️', c.nome)).join('')}</span>` }; },
-        apagar: () => { const it = agruparFaturas(S.pend.filter(l => l.tipo === 'despesa' && l.data <= fim && noCaixa(l, ids))); const at = it.filter(x => x.data < h).length;
-          return it.length ? { s: `${it.length} conta${it.length > 1 ? 's' : ''} até o fim do mês${at ? ` · ${at} atrasada${at > 1 ? 's' : ''}` : ''}`, tom: at ? 'bad' : '' } : { s: 'Nada mais este mês 🎉', tom: 'ok' }; },
+        apagar: () => apLinha('pagar'),
+        areceber: () => apLinha('receber'),
         cartoes: () => { let cs = []; try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)); } catch (e) { return null; } if (!cs.length) return null;
           const prox = cs.map(c => ({ c, r: resumoCartao(c) })).filter(x => x.r.atual).sort((x, y) => x.r.atual.data.localeCompare(y.r.atual.data))[0];
           return { s: prox ? `Próxima: ${esc(prox.c.nome)}, vence ${prox.r.atual.data === h ? 'hoje' : fmtCurto(prox.r.atual.data)}` : 'Nenhuma fatura aberta',
@@ -3240,7 +3236,7 @@
           return { s: ruim ? `${esc(pior.nome)} ${pior.r.cls === 'bad' ? 'passou do previsto' : 'acima do ritmo'}${ruim > 1 ? ` · +${ruim - 1}` : ''}` : 'Tudo no ritmo 👍', tom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok', bar: Math.min(1, pior.v / pior.lim), barTom: pior.r.cls === 'bad' ? 'bad' : ruim ? 'warn' : 'ok' }; },
         metas: () => { if (P.modo === 'obra') return null; const ms = S.metas || []; if (!ms.length) return { s: 'Toque para criar a reserva de emergência' }; const x = ms[0], pc = Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)); return { s: `${esc(x.nome)}: ${Math.round(pc * 100)}%${ms.length > 1 ? ` · +${ms.length - 1} meta${ms.length > 2 ? 's' : ''}` : ''}`, tom: pc >= 1 ? 'ok' : '', bar: pc, barTom: 'ok' }; }
       };
-      const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: CX(), ultimos: 'Últimos gastos' };
+      const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', areceber: 'A receber', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: CX(), ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const abertoS = S.pbAberto === 'saldo';
@@ -3252,7 +3248,7 @@
           <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>
             <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''} ▾`}</em></span></button>
           ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') : ''}
-        </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
+        </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
       const tiles = [];
       blocosOn().filter(k => k !== 'saldo').forEach(k => {
@@ -3446,9 +3442,9 @@
 
   function viewLancamentos() {
     const cm = contaMap();
-    const filtros = [['todos', 'Tudo'], ['receita', 'Entradas'], ['despesa', 'Saídas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar'], ['classificar', 'A classificar']];
+    const filtros = [['todos', 'Tudo'], ['receita', 'Entradas'], ['despesa', 'Saídas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar e receber'], ['classificar', 'A classificar']];
     const P = periodoLanc(), pend = S.filtro === 'pendentes';
-    const perSeg = pend ? '' : `<div class="seg per-seg">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['custom', 'Período']].map(([k, n]) => `<button class="${P.per === k ? 'on' : ''}" data-action="per" data-p="${k}">${n}</button>`).join('')}</div>
+    const perSeg = pend ? apMeses(apMes()) : `<div class="seg per-seg">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['custom', 'Período']].map(([k, n]) => `<button class="${P.per === k ? 'on' : ''}" data-action="per" data-p="${k}">${n}</button>`).join('')}</div>
       ${P.per === 'custom' ? `<div class="per-datas"><label>De<input type="date" id="per-ini" value="${P.ini}"></label><label>Até<input type="date" id="per-fim" value="${P.fim}"></label></div>` : ''}`;
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
@@ -3458,7 +3454,7 @@
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
-        <div class="m">${pend ? 'A pagar · ' + nomeMes(apMes()) : P.label}</div>
+        <div class="m">${pend ? nomeMes(apMes()) : P.label}</div>
         <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
       </div>
       ${perSeg}
@@ -3470,25 +3466,146 @@
   // v2.32: no "A pagar", o fluxo de verdade: o que tem em conta hoje + o que vai entrar − o que vai sair = quanto sobra
   // v2.33: "A pagar" segue UM mês (o escolhido nas setas). Mês atual: veio do mês passado + já entrou − já saiu = hoje; depois o que ainda falta no mês.
   function apMes() { const m0 = mesDe(hoje()); if (!S.apMes || S.apMes < m0) S.apMes = m0; return S.apMes; }
-  function apFonte() { const mm = apMes(); if (mm === mesDe(hoje()) && mesRange(mm).fim <= addDays(hoje(), 31)) return S.pend || []; return (S.apCache || {})[mm] || null; }
-  async function apCarregar() { const mm = apMes(); S.apCache = S.apCache || {}; if (S.apCache[mm]) return; try { S.apCache[mm] = await api.lanc.pendentes(mesRange(mm).fim); } catch (e) { S.apCache[mm] = []; toast('Erro ao carregar: ' + e.message); } if (S.view === 'lancamentos') renderLancList(); }
+  const apOutroMes = mm => mm !== mesDe(hoje()) || mesRange(mm).fim > addDays(hoje(), 31);
+  function apFonte(mm = apMes()) { return apOutroMes(mm) ? (S.apCache || {})[mm] || null : S.pend || []; }
+  async function apCarregar(mm = apMes()) {
+    S.apCache = S.apCache || {}; S.apLoad = S.apLoad || {};
+    if (S.apCache[mm] || S.apLoad[mm]) return;
+    S.apLoad[mm] = true;
+    let xs; try { xs = await api.lanc.pendentes(mesRange(mm).fim); } catch (e) { xs = []; toast('Erro ao carregar: ' + e.message); }
+    delete S.apLoad[mm]; S.apCache[mm] = xs;
+    if (S.view === 'lancamentos') renderLancList(); else if (S.view === 'painel') render();
+  }
+  // v2.43: o que está pendente até o fim do mês + contas fixas de meses que ainda não foram gerados,
+  // com o salário já líquido (descontos do holerite não são conta a pagar: saem do salário)
+  function apItens(mm) {
+    const fonte = apFonte(mm); if (!fonte) return null;
+    const mes0 = mesDe(hoje()), out = fonte.slice();
+    S.fixas.filter(f => f.ativa).forEach(f => {
+      const ult = f.gerada_ate ? mesDe(f.gerada_ate) : addMeses(mes0, -1);
+      for (let x = mes0; x <= mm; x = addMeses(x, 1)) {
+        if (x <= ult || x < mesDe(f.inicio) || (f.fim && x > mesDe(f.fim))) continue;
+        const data = diaNoMes(x, f.dia_vencimento);
+        if (data < f.inicio || (f.fim && data > f.fim)) continue;
+        out.push({ id: `fx:${f.id}:${x}`, virtual: true, fixa_id: f.id, tipo: f.tipo, valor: +f.valor, data, descricao: f.descricao, conta_id: f.conta_id, categoria_id: f.categoria_id, etiquetas: [], pago: false });
+      }
+    });
+    const hol = l => (l.etiquetas || []).includes('holerite'), desc = {};
+    out.forEach(l => { if (l.tipo === 'despesa' && hol(l)) { const k = l.data + '|' + l.conta_id; desc[k] = (desc[k] || 0) + +l.valor; } });
+    const sal = {};
+    out.forEach(l => { if (l.tipo === 'receita' && (hol(l) || /sal[aá]rio/i.test(l.descricao || ''))) { const k = l.data + '|' + l.conta_id; if (desc[k]) (sal[k] = sal[k] || []).push(l); } });
+    const novo = new Map(), tira = new Set();
+    Object.keys(sal).forEach(k => {
+      if (sal[k].reduce((t, l) => t + +l.valor, 0) < desc[k] - 0.004) return; // salário não cobre os descontos: mostra tudo como está
+      let d = desc[k]; tira.add(k);
+      sal[k].sort((a, b) => hol(b) - hol(a)).forEach(l => { const x = Math.min(d, +l.valor); d -= x; novo.set(l.id, Math.round((l.valor - x) * 100) / 100); });
+    });
+    return out.filter(l => !(l.tipo === 'despesa' && hol(l) && tira.has(l.data + '|' + l.conta_id)) && !(novo.has(l.id) && novo.get(l.id) < 0.005))
+      .map(l => novo.has(l.id) ? { ...l, valor: novo.get(l.id) } : l)
+      .sort((a, b) => a.data.localeCompare(b.data));
+  }
   function apDoMes(l, mm) { const { ini, fim } = mesRange(mm); return l.data <= fim && (l.data >= ini || mm === mesDe(hoje())); }
+  function apContas() { const cx = S.caixa; return S.contas.filter(c => c.ativa && (cx === 'obra' ? contaObra(c.id) : cx === 'tudo' ? noTotal(c) : noTotal(c) && !contaObra(c.id))); }
+  // divide o mês em a pagar | a receber; "extra" é o que aparece à parte e não soma (dinheiro da obra, benefício, outra conta)
+  function apLados(mm) {
+    const todos = apItens(mm); if (!todos) return null;
+    const cm = contaMap(), idsO = obraIds(), ids = new Set(apContas().map(c => c.id));
+    const R = { pagar: { itens: [], extra: {}, tot: 0, n: 0, atr: 0 }, receber: { itens: [], extra: {}, tot: 0, n: 0, atr: 0 } };
+    const extra = (L, k, l) => (L.extra[k] = L.extra[k] || []).push(l);
+    // dinheiro de ${esc(CX())} que vai cair na SUA conta: a lista Pessoal esconde, aqui aparece à parte
+    const passa = l => l.tipo === 'receita' && S.caixa !== 'obra' && ids.has(l.conta_id) && isObra(l, idsO) && !(l.etiquetas || []).includes('reembolso');
+    const doMes = todos.filter(l => apDoMes(l, mm)), vis = new Set(filtrarLanc(doMes, true));
+    doMes.filter(l => vis.has(l) || (!S.filtroCat && !S.filtroConta && passa(l))).forEach(l => {
+      if (l.tipo === 'transferencia') {
+        const vem = ids.has(l.conta_destino_id), vai = ids.has(l.conta_id);
+        if (vem === vai) return extra(R.pagar, 'fora', l);
+        return R[vem ? 'receber' : 'pagar'].itens.push(l);
+      }
+      const L = R[l.tipo === 'receita' ? 'receber' : 'pagar'];
+      if (passa(l)) return extra(L, 'obra', l);
+      if (contaBenef(cm[l.conta_id])) return extra(L, 'benef', l);
+      if (!ids.has(l.conta_id)) return extra(L, 'fora', l);
+      L.itens.push(l);
+    });
+    const h = hoje();
+    [R.pagar, R.receber].forEach(L => { L.itens = agruparFaturas(L.itens); L.n = L.itens.length; L.tot = L.itens.reduce((t, x) => t + +x.valor, 0); L.atr = L.itens.filter(x => x.data < h).length; });
+    return R;
+  }
+  const mesCurto = mm => nomeMes(mm).split(' ')[0];
+  function apMeses(mm) { // 6 meses à vista, sem precisar achar a seta
+    const m0 = mesDe(hoje()), ini = mm > addMeses(m0, 5) ? addMeses(mm, -5) : m0;
+    return `<div class="ap-meses">${[...Array(6)].map((_, i) => addMeses(ini, i)).map(x => `<button class="${x === mm ? 'on' : ''}" data-action="ap-mes" data-m="${x}" aria-label="${nomeMes(x)}">${mesCurto(x).slice(0, 3)}</button>`).join('')}</div>`;
+  }
+  function apItemHtml(x, o) {
+    if (!x.virtual) { const it = itemOuFatura(x, { ...o, payBtn: x.data <= addDays(hoje(), 31) }); return x.tipo === 'transferencia' && o.lado === 'receber' ? it.replace('Marcar pago', 'Marcar recebido') : it; }
+    return `<div class="item" role="button" tabindex="0" data-action="editar-fixa" data-id="${x.fixa_id}">${avLanc(x, o.m, o.cm)}<div class="main"><div class="title">${esc(x.descricao)}</div><div class="meta">conta fixa · ${esc(o.cm[x.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${x.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(x.valor, x.tipo)}</div><span class="badge pend">prevista</span></div></div>`;
+  }
+  function apDias(itens, lado) {
+    const o = { m: catMap(), cm: contaMap(), lado }, dias = []; const h = hoje();
+    itens.forEach(x => { const g = dias[dias.length - 1]; if (g && g.d === x.data) g.xs.push(x); else dias.push({ d: x.data, xs: [x] }); });
+    return dias.map(g => { const t = itens.filter(x => x.data === g.d).reduce((s, x) => s + +x.valor, 0);
+      return `<div class="day-head"><span>${g.d < h ? '⏰ ' : ''}${fmtDia(g.d)}</span><span class="num">${fmt(t)}</span></div><div class="list">${g.xs.map(x => apItemHtml(x, o)).join('')}</div>`; }).join('');
+  }
+  function apExtras(L, lado) {
+    const T = { obra: [`${CXi()} ${CX()}`, 'Só passa pela sua conta. Não soma no seu total.'], benef: ['🍔 Benefício', 'Só para comida. Não soma no seu total.'], fora: ['🔁 Entre contas ou fora do total', 'Não soma no total.'] };
+    return ['obra', 'benef', 'fora'].filter(k => L.extra[k]).map(k => { const xs = agruparFaturas(L.extra[k]), t = xs.reduce((s, x) => s + +x.valor, 0);
+      return `<div class="ap-extra"><div class="ap-ex-t"><b>${esc(T[k][0])}</b><b class="num">${fmt(t)}</b></div><small>${T[k][1]}</small>${apDias(xs, lado)}</div>`; }).join('');
+  }
+  const apConta = (L, lado) => lado === 'pagar' ? `${L.n} conta${L.n !== 1 ? 's' : ''}` : `${L.n} entrada${L.n !== 1 ? 's' : ''}`;
+  function apVazio(mm, lado) {
+    const px = addMeses(mm, 1);
+    return `<div class="empty ap-vazio"><div class="e">${lado === 'pagar' ? '🎉' : '🗓️'}</div>Nada mais a ${lado} em ${mesCurto(mm)}.<br><button class="pb-mais" data-action="ap-mes" data-m="${px}">Ver ${mesCurto(px)} ›</button></div>`;
+  }
+  // linha compacta do Painel: dia, nome e valor; tocar abre
+  function apMini(x, lado) {
+    const m = catMap(), cm = contaMap(), h = hoje(), v = catVisual(x.categoria_id, m), sb = x.fatura ? null : simboloLanc(x, m, cm, 40);
+    const ac = x.fatura ? `data-action="ver-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}"` : x.virtual ? `data-action="editar-fixa" data-id="${x.fixa_id}"` : `data-action="editar" data-id="${x.id}"`;
+    return `<div class="pl-l" role="button" tabindex="0" ${ac}>${x.fatura ? avFatura(x.tag) : `<span class="pl-li" style="background:${sb ? 'transparent' : (v.cor || '#7c6cff') + '22'}">${sb || v.icone}</span>`}
+      <span class="pl-lm"><b>${esc(x.fatura ? 'Fatura ' + nomeCartao(x.tag) : x.descricao || catLabel(x.categoria_id, m))}</b><small>${x.data < h ? '<span class="neg">atrasada</span> · ' : ''}${fmtDia(x.data).replace(/ \d{4}$/, '')}${x.virtual ? ' · prevista' : ''}</small></span>
+      <b class="num ${lado === 'receber' ? 'pos' : ''}">${lado === 'receber' ? '+' : '−'}${fmt(+x.valor)}</b></div>`;
+  }
+  // Painel: o mesmo bloco serve para A pagar e A receber
+  function apBloco(lado) {
+    const mm = apMes(), R = apLados(mm);
+    if (!R) { apCarregar(mm); return `<div class="pl-card pb-full">${apMeses(mm)}<div class="loading" style="height:120px"><div class="spinner"></div></div></div>`; }
+    const L = R[lado], nEx = Object.values(L.extra).reduce((t, xs) => t + xs.length, 0), MAX = 6;
+    return `<div class="pl-card pb-full ap-bloco"><div class="pb-cab"><span class="pl-k">Contas a ${lado}</span></div>${apMeses(mm)}
+      ${L.n ? `<div class="ap-tot"><b class="num pl-big">${fmt(L.tot)}</b><small>${apConta(L, lado)} em ${mesCurto(mm)}${L.atr ? ` · <span class="neg">${L.atr} atrasada${L.atr > 1 ? 's' : ''}</span>` : ''}</small></div><div class="pl-ult">${L.itens.slice(0, MAX).map(x => apMini(x, lado)).join('')}</div>` : apVazio(mm, lado)}
+      ${L.extra.obra ? `<small class="faint">${CXi()} À parte: ${fmt(L.extra.obra.reduce((t, x) => t + +x.valor, 0))} de ${esc(CX())}, que só passa pela sua conta</small>` : ''}
+      ${L.n || nEx ? `<button class="pb-mais" data-action="ver-pendentes" data-l="${lado}" data-m="${mm}">${L.n > MAX ? `Ver ${lado === 'pagar' ? 'as' : 'todas as'} ${L.n} de ${mesCurto(mm)}` : L.n ? `Abrir ${mesCurto(mm)} e marcar ${lado === 'pagar' ? 'pago' : 'recebido'}` : 'Ver o que não soma no total'} ›</button>` : ''}</div>`;
+  }
+  // resumo de uma linha no Painel (sem valor em R$)
+  function apLinha(lado) {
+    const m0 = mesDe(hoje()), R = apLados(m0); if (!R) { apCarregar(m0); return { s: '…' }; }
+    const L = R[lado];
+    if (!L.n) return { s: `Nada mais em ${mesCurto(m0)} · veja ${mesCurto(addMeses(m0, 1))}`, tom: lado === 'pagar' ? 'ok' : '' };
+    return { s: `${apConta(L, lado)} até o fim do mês${L.atr ? ` · ${L.atr} atrasada${L.atr > 1 ? 's' : ''}` : ''}`, tom: L.atr ? (lado === 'pagar' ? 'bad' : 'warn') : '' };
+  }
+  function renderAp(el) {
+    const mm = apMes(), R = apLados(mm);
+    if (!R) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; apCarregar(mm); return; }
+    const lado = S.apLado || 'pagar', L = R[lado];
+    const cart = (k, ic, t) => `<button class="${lado === k ? 'on' : ''}" data-action="ap-lado" data-l="${k}" aria-pressed="${lado === k}"><span>${ic} ${t}</span><b class="num">${fmt(R[k].tot)}</b><small>${apConta(R[k], k)}${R[k].atr ? ` · ${R[k].atr} atrasada${R[k].atr > 1 ? 's' : ''}` : ''}</small></button>`;
+    el.innerHTML = `<div class="ap-duo">${cart('pagar', '🧾', 'A pagar')}${cart('receber', '💰', 'A receber')}</div>
+      ${S.filtroCat || S.filtroConta ? '' : cardAPagar(apItens(mm), mm)}
+      ${L.n ? apDias(L.itens, lado) : apVazio(mm, lado)}${apExtras(L, lado)}`;
+  }
   function cardAPagar(lista, mm) {
     const h = hoje(), m0 = mesDe(h), atual = mm === m0, { ini, fim } = mesRange(mm), cx = S.caixa;
     const Mes = s => s.charAt(0).toUpperCase() + s.slice(1);
     const nm = nomeMes(mm).split(' ')[0], nAnt = nomeMes(addMeses(mm, -1)).split(' ')[0];
-    const grupo = c => c && c.ativa && (cx === 'obra' ? contaObra(c.id) : cx === 'tudo' ? noTotal(c) : noTotal(c) && !contaObra(c.id));
-    const contas = S.contas.filter(grupo), ids = new Set(contas.map(c => c.id));
+    const contas = apContas(), ids = new Set(contas.map(c => c.id)), idsO = obraIds();
     const hojeT = contas.reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
-    let ent = 0, sai = 0, atr = 0, nE = 0, nS = 0, antes = 0;
+    let ent = 0, sai = 0, atr = 0, nE = 0, nS = 0, antes = 0, daObra = 0; const fats = new Set();
     lista.forEach(l => {
       let d = 0;
       if (l.tipo === 'receita') d = ids.has(l.conta_id) ? +l.valor : 0;
       else if (l.tipo === 'despesa') d = ids.has(l.conta_id) ? -l.valor : 0;
       else d = (ids.has(l.conta_destino_id) ? +l.valor : 0) - (ids.has(l.conta_id) ? +l.valor : 0);
       if (!d || l.data > fim) return;
+      if (d > 0 && cx !== 'obra' && l.tipo === 'receita' && isObra(l, idsO) && !(l.etiquetas || []).includes('reembolso')) daObra += d;
       if (!atual && l.data < ini) { antes += d; return; } // meses seguintes: o que ainda falta antes deste mês entra no "começa com"
-      if (d > 0) { ent += d; nE++; } else { sai -= d; nS++; if (l.data < h) atr -= d; }
+      if (d > 0) { ent += d; nE++; } else { sai -= d; const t = tagCartao(l), k = t && t + l.data; if (!k || !fats.has(k)) nS++; if (k) fats.add(k); if (l.data < h) atr -= d; }
     });
     const ln = (cor, t, v, cls, extra = '') => `<span class="lc-m"><i>${cor ? `<em style="background:${cor}"></em>` : ''}${t}${extra}</i><b class="num ${cls}">${v}</b></span>`;
     let topo = '', base = hojeT;
@@ -3505,14 +3622,16 @@
       topo = `${ln('', `Começa ${nm} com`, fmt(base), base < 0 ? 'neg' : '', ` <small>se tudo até ${nAnt} for pago</small>`)}`;
     }
     const sobra = base + ent - sai;
-    return `<div class="pl-card lc-fluxo lc-mov lc-apagar">
+    const falta = sobra < -0.004;
+    if (!S.apFluxo) return `<button class="ap-sobra" data-action="ap-fluxo"><span>${falta ? '⚠️ Vai faltar' : '✅ Dá para tudo: sobra'} <b class="num">${fmt(Math.abs(sobra))}</b> no fim de ${nm}${daObra > 0.004 ? `<small>Contando ${fmt(daObra)} de ${esc(CX())} que vai cair na sua conta</small>` : ''}</span><em>ver conta ▾</em></button>`;
+    return `<div class="pl-card lc-fluxo lc-mov lc-apagar" role="button" data-action="ap-fluxo">
       <span class="lc-ap-mes">${esc(Mes(nm))}</span>
       <span class="pl-k">Tem dinheiro para tudo em ${nm}?</span>
       ${topo}
       ${ln('var(--green)', 'Vai entrar', '+ ' + fmt(ent), 'pos', ` <small>${nE} lançamento${nE !== 1 ? 's' : ''}</small>`)}
       ${ln('var(--cruz)', 'Falta pagar', '− ' + fmt(sai), 'neg', ` <small>${nS} conta${nS !== 1 ? 's' : ''}${atr > 0.004 ? ` · ${fmt(atr)} atrasado` : ''}</small>`)}
       <span class="lc-m lc-tot"><i>${sobra < -0.004 ? `Vai faltar no fim de ${nm}` : `Sobra no fim de ${nm}`}</i><b class="num ${sobra < -0.004 ? 'neg' : 'pos'}">${fmt(sobra)}</b></span>
-      <small class="lc-ap-m">Só conta ${nm}${atual ? ' (e o que ficou atrasado)' : ''}. Toque na seta ▶ para ver ${nomeMes(addMeses(mm, 1)).split(' ')[0]}.</small>
+      <small class="lc-ap-m">Só conta ${nm}${atual ? ' (e o que ficou atrasado)' : ''}.${daObra > 0.004 ? ` Contando ${fmt(daObra)} de ${esc(CX())} que vai cair na sua conta.` : ''} Toque para fechar ▴</small>
     </div>`;
   }
   function renderLancList() {
@@ -3520,7 +3639,7 @@
     const m = catMap(), cm = contaMap();
     let lista, titulo = '';
     if (S.busca && S.buscaRes) { lista = filtrarLanc(S.buscaRes); titulo = `${lista.length} resultado${lista.length !== 1 ? 's' : ''} para “${esc(S.busca)}”`; }
-    else if (S.filtro === 'pendentes') { const fo = apFonte(); if (!fo) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; apCarregar(); return; } const mm = apMes(); lista = filtrarLanc(fo.filter(l => apDoMes(l, mm)), true); }
+    else if (S.filtro === 'pendentes') return renderAp(el);
     else if ((S.per || 'mes') !== 'mes') {
       if (!S.lancPer || !S.lancPer.lista) { el.innerHTML = '<div class="loading" style="height:30vh"><div class="spinner"></div></div>'; carregarPeriodo(); return; }
       lista = filtrarLanc(S.lancPer.lista);
@@ -3591,7 +3710,7 @@
     const notaPrev = false && (aPagar || aReceber) && S.filtro !== 'pendentes' && !S.busca ? `<div class="muted" style="font-size:12.5px;margin:6px 4px 0">Inclui ${aPagar ? `${fmt(aPagar)} a pagar` : ''}${aPagar && aReceber ? ' e ' : ''}${aReceber ? `${fmt(aReceber)} a receber` : ''} (programado).</div>` : '';
     el.innerHTML = `
       ${titulo ? `<div class="muted" style="margin:12px 4px 0;font-size:14px">${titulo}</div>` : ''}${quebra}
-      ${asc && !S.busca ? cardAPagar(apFonte() || [], apMes()) : focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
+      ${focoTipo ? focoCard : fluxoMov ? fluxoMov : `<button class="pl-card lc-fluxo" data-action="rm-ir">
         <span class="pl-k">${pes ? 'Seu fluxo' : 'Fluxo'} · ${esc(PER.label)}</span>
         <b class="num pl-big" style="font-size:32px;margin:2px 0 6px">${ent - entP - (sai - saiP) < 0 ? '−' : ''}${fmt(Math.abs(ent - entP - (sai - saiP)))}</b>
         <span class="lc-l"><i style="background:var(--green)"></i>Entrou ${fmt(ent - entP)}${entP > 0.004 ? ` <em>· falta ${fmt(entP)}</em>` : ''}</span>
@@ -4511,7 +4630,7 @@
     .filter(x => x.id !== l.id && !x.pago && (x.etiquetas || []).includes('holerite') && x.data === l.data && x.conta_id === l.conta_id && ((l.etiquetas || []).includes('holerite') || (l.tipo === 'receita' && /sal[aá]rio/i.test(`${l.descricao || ''} ${catLabel(l.categoria_id)}`)))).map(x => [x.id, x])).values()];
 
   async function pagar(id) {
-    const l = [...S.pend, ...S.atual, ...(S.lancMes || [])].find(x => x.id === id);
+    const l = [...S.pend, ...S.atual, ...(S.lancMes || [])].find(x => x.id === id) || findLanc(id);
     if (!l) return;
     if (/^DUPLICADO:/i.test(l.observacao || '')) { try { await api.lanc.remove(id); toast(`${l.descricao || 'Lançamento'} era repetido e foi apagado.`); await refresh(); } catch (e) { toast('Erro: ' + e.message); } return; }
     try {
@@ -5349,7 +5468,7 @@
   // =====================================================================
   // Eventos globais
   // =====================================================================
-  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || []), ...((S.prev && S.prev.pend) || []), ...Object.values(S.fxCache || {}).flat()].find(l => l.id === id);
+  const findLanc = id => [...S.atual, ...S.pend, ...(S.lancMes || []), ...(S.buscaRes || []), ...(S.extra || []), ...((S.det && S.det.hist) || []), ...(S.cartAbertos || []), ...((S.prev && S.prev.pend) || []), ...Object.values(S.fxCache || {}).flat(), ...Object.values(S.apCache || {}).flat()].find(l => l.id === id);
   async function editarPorId(id) {
     let l = findLanc(id);
     if (!l) { try { l = await api.lanc.get(id); } catch (e) { l = null; } }
@@ -5442,7 +5561,10 @@
         pagarFatura(a.dataset.tag, a.dataset.data); break;
       }
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
-      case 'ver-pendentes': S.filtro = 'pendentes'; S.filtroConta = null; go('lancamentos'); break;
+      case 'ap-mes': S.apMes = a.dataset.m; render(); break;
+      case 'ap-lado': S.apLado = a.dataset.l; renderLancList(); break;
+      case 'ap-fluxo': S.apFluxo = !S.apFluxo; renderLancList(); break;
+      case 'ver-pendentes': S.filtro = 'pendentes'; S.filtroConta = null; S.filtroCat = null; S.busca = ''; S.apMes = a.dataset.m || null; { const R = a.dataset.l ? null : apLados(apMes()); S.apLado = a.dataset.l || (R && !R.pagar.atr && R.receber.atr ? 'receber' : 'pagar'); } go('lancamentos'); break;
       case 'ver-classificar': S.filtro = 'classificar'; S.mes = mesDe(hoje()); S.lancMes = S.atual; go('lancamentos'); break;
       case 'ver-conta': abrirExtrato(id); break;
       case 'cx-conta': abrirExtrato(id, S.cx && S.cx.mes); break;
@@ -5524,11 +5646,11 @@
       case 'mt-lig': { const c = cfgPainel(), k = a.dataset.k; c.off = c.off.includes(k) ? c.off.filter(x => x !== k) : [...c.off, k]; if (!c.off.includes(k)) { c.ordem = c.ordem.filter(x => x !== k); const on = c.ordem.filter(x => !c.off.includes(x)); const ult = on[on.length - 1]; c.ordem.splice(ult ? c.ordem.indexOf(ult) + 1 : 0, 0, k); } salvarPainel(c); break; }
       case 'mt-mover': { const c = cfgPainel(), k = a.dataset.k, on = c.ordem.filter(x => !c.off.includes(x)), i = on.indexOf(k), j = i + +a.dataset.n; if (j < 0 || j >= on.length) break; [on[i], on[j]] = [on[j], on[i]]; c.ordem = [...on, ...c.ordem.filter(x => c.off.includes(x))]; salvarPainel(c); break; }
       case 'mt-todos': salvarPainel({ ordem: cfgPainel().ordem, off: [] }); toast('Tudo no Painel'); break;
-      case 'mt-simples': salvarPainel({ ordem: ['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood', ...cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood'].includes(k))], off: cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'cartoes', 'obra', 'ifood'].includes(k)) }); toast('Painel só com o essencial'); break;
+      case 'mt-simples': salvarPainel({ ordem: ['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood', ...cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood'].includes(k))], off: cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood'].includes(k)) }); toast('Painel só com o essencial'); break;
       case 'mt-padrao': salvarPainel(PAINEL_PADRAO); toast('Painel no padrão'); break;
       case 'pb-cats': S.pbCatsTodas = !S.pbCatsTodas; render(); break;
       case 'pb-mais': S.pbMais = !S.pbMais; if (!S.pbMais) S.pbAberto = null; render(); break;
-      case 'pb-abrir': S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
+      case 'pb-abrir': S.apMes = null; S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'pb-jeito': salvarPainel({ ...cfgPainel(), jeito: a.dataset.j }); toast(a.dataset.j === 'completo' ? 'Painel completo' : 'Painel resumido'); break;
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
