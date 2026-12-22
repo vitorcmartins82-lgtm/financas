@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.40.0';
+  const VERSION = '2.40.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1003,7 +1003,9 @@
     const igual = (a, b) => Math.abs(a - b) < 0.005;
     const obraCat = (ctrlCat() || {}).id || null, c0 = (contaMap()[conta] || {}).data_saldo_inicial || null, h = hoje();
     const rows = lin.slice().sort((a, b) => a.data.localeCompare(b.data)).map((x, i) => ({ i, ...x, tipo: x.valor < 0 ? 'despesa' : 'receita' }));
-    const achou = (r, es) => { es.forEach(e => e.usado = true); r.ls = es.flatMap(e => e.ls); r.lanc = r.ls[0]; r.partes = r.ls.length; r.cartao = es.length === 1 && es[0].cartao; const pago = es.every(e => e.pago); r.st = pago ? 'ja' : 'prev'; r.ok = !pago && r.data <= h; };
+    const achou = (r, es) => { es.forEach(e => e.usado = true); r.ls = es.flatMap(e => e.ls); r.lanc = r.ls[0]; r.partes = r.ls.length; r.cartao = es.length === 1 && es[0].cartao; const pago = es.every(e => e.pago); r.st = pago ? 'ja' : 'prev'; r.ok = !pago;
+      // agendado no banco: o dinheiro ainda não saiu, então nunca marca como pago antes da data
+      if (!pago && r.data > h) { r.st = 'fora'; r.ok = false; r.motivo = `agendado no banco para ${fmtCurto(r.data)}: já está previsto no app e continua a pagar até o dia`; } };
     // 1) um para um
     rows.forEach(r => { const c = ex.filter(e => !e.usado && igual(e.d, r.valor) && dias(e.data, r.data) <= 3).sort((a, b) => (b.pago - a.pago) || dias(a.data, r.data) - dias(b.data, r.data))[0]; if (c) achou(r, [c]); });
     // 2) dividido em partes (2 a 4 lançamentos do mesmo lado que somam o valor)
@@ -1256,7 +1258,7 @@
     const I = S.imp; if (!I) return; btn.disabled = true; btn.textContent = 'Salvando…';
     const lote = 'imp-' + new Date().toISOString().replace(/\D/g, '').slice(0, 12), criados = [], pagos = [];
     try {
-      for (const r of I.rows.filter(r => r.ok)) {
+      for (const r of I.rows.filter(r => r.ok && (I.cartao || r.data <= hoje()))) {
         if (I.cartao) {
           const c = I.cartao, paga = r.fat.st === 'paga', cat = r.cat || (r.tipo === 'despesa' ? (S.cats.find(x => x.nome === 'A classificar' && !x.pai_id) || {}).id : null) || null;
           const n = await api.lanc.save({ tipo: r.tipo, valor: Math.round(Math.abs(r.valor) * 100) / 100, data: paga ? r.fat.data : r.venc, descricao: r.desc + (r.parc ? ` (parcela ${r.parc})` : ''), observacao: `${r.parc ? 'Parcela com data de' : 'Compra em'} ${r.data.split('-').reverse().join('/')} · veio do banco: ${r.orig}`, conta_id: c.conta_id, conta_destino_id: null, categoria_id: cat, pago: paga, origem: 'manual', etiquetas: [lote, c.etiqueta].concat(cat && obraIds().has(cat) ? ['obra'] : []) }); criados.push(n.id); r.salvo = true; }
@@ -1265,8 +1267,8 @@
       }
     } catch (e) { toast('Erro: ' + e.message); }
     const reg = { lote, conta: I.conta, ...(I.cartao ? { cartao: I.cartao.nome } : {}), data: hoje(), n: criados.length, ids: criados, pagos };
-    if (I.banco && api.banco) { const tx = k => I.rows.filter(k).flatMap(r => r.tx).filter(Boolean);
-      const lanc = tx(r => r.ok && r.st !== 'ja' && (!I.cartao || r.salvo)), ja = tx(r => r.st === 'ja'), ign = tx(r => !r.ok && r.st !== 'ja' && !(r.st === 'fora' && r.data > hoje()) && r.st !== 'prev');
+    if (I.banco && api.banco) { const tx = k => I.rows.filter(r => k(r) && (I.cartao || r.data <= hoje())).flatMap(r => r.tx).filter(Boolean); // agendado volta a aparecer quando cair
+      const lanc = tx(r => r.ok && r.st !== 'ja' && (!I.cartao || r.salvo)), ja = tx(r => r.st === 'ja'), ign = tx(r => !r.ok && r.st !== 'ja' && r.st !== 'prev');
       try { await api.banco.marcar(lanc, 'lancado'); await api.banco.marcar(ja, 'ja_existe'); await api.banco.marcar(ign, 'ignorado'); } catch (e) {}
       reg.tx = lanc.concat(ja, ign); if (S.bco) S.bco.ok = false; }
     S.imports = (S.imports || []).concat([reg]).slice(-10); try { await api.meta.set('importacoes', S.imports); } catch (e) {}
