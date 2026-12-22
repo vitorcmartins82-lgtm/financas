@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.43.0';
+  const VERSION = '2.44.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -218,6 +218,20 @@
         urls: paths => q(sb.storage.from('comprovantes').createSignedUrls(paths, 3600)),
         remove: path => q(sb.storage.from('comprovantes').remove([path]))
       },
+      // v2.44 Casa do casal: tabelas casas/casa_membros + funções casa_* (supabase/004_casa.sql). Os lançamentos continuam só de cada um.
+      casa: {
+        async minha() {
+          const ms = await q(sb.from('casa_membros').select('casa_id,user_id,nome,cats,entrou_em').order('entrou_em'));
+          const eu = ms.find(m => m.user_id === uid); if (!eu) return null;
+          const c = await q(sb.from('casas').select('*').eq('id', eu.casa_id).single());
+          return { ...c, membros: ms.filter(m => m.casa_id === eu.casa_id), eu };
+        },
+        criar: (nome, meu) => q(sb.rpc('casa_criar', { p_nome: nome, p_meu_nome: meu })),
+        entrar: (cod, meu) => q(sb.rpc('casa_entrar', { p_codigo: cod, p_meu_nome: meu })),
+        gastos: (casa, ini, fim) => q(sb.rpc('casa_gastos', { p_casa: casa, p_ini: ini, p_fim: fim })),
+        salvarEu: (casa, patch) => q(sb.from('casa_membros').update(patch).eq('casa_id', casa).eq('user_id', uid)),
+        sair: casa => q(sb.from('casa_membros').delete().eq('casa_id', casa).eq('user_id', uid))
+      },
       banco: {
         async pode() { try { const { data } = await sb.auth.getUser(); return data?.user?.app_metadata?.pluggy === true; } catch (e) { return false; } },
         async sync(body = {}) { const { data, error } = await sb.functions.invoke('bancos', { body }); if (error) { let d = null; try { d = await error.context.json(); } catch (e) {} if (d) return d; throw error; } return data; },
@@ -381,6 +395,26 @@
         async urls(ps) { return ps.map(p => ({ path: p, signedUrl: fotos[p] || '' })); },
         async remove() {}
       },
+      casa: {
+        async minha() { if (!db.casa) return null; const eu = db.casa.membros[0]; return clone({ ...db.casa, eu }); },
+        async criar(nome, meu) { const parc = { casa_id: 'demo-casa', user_id: 'demo-parc', nome: 'Ludmilla (exemplo)', cats: [] }; db.casa = { id: 'demo-casa', nome: nome || 'Nossa casa', codigo: 'K7P2QX', membros: [{ casa_id: 'demo-casa', user_id: 'demo-eu', nome: meu || 'Eu', cats: [] }] }; db.casaParc = parc; save(); return clone(db.casa); },
+        async entrar(cod, meu) { await this.criar('Nossa casa', meu); db.casa.membros.push(db.casaParc); save(); return clone(db.casa); },
+        async gastos(casa, ini, fim) {
+          if (!db.casa) return [];
+          const eu = db.casa.membros[0], cm = Object.fromEntries(db.cats.map(c => [c.id, c]));
+          const auto = l => { const c = cm[l.categoria_id]; return !!c && (eu.cats.includes(c.id) || (c.pai_id && eu.cats.includes(c.pai_id))); };
+          const rot = c => !c ? 'A classificar' : c.pai_id && cm[c.pai_id] ? cm[c.pai_id].nome + ' › ' + c.nome : c.nome;
+          const meus = db.lanc.filter(l => l.tipo === 'despesa' && l.data >= ini && l.data <= fim && !(l.etiquetas || []).includes('nao-casa') && ((l.etiquetas || []).includes('casa') || auto(l)))
+            .map(l => ({ id: l.id, user_id: 'demo-eu', quem: eu.nome, data: l.data, valor: +l.valor, descricao: l.descricao, categoria: rot(cm[l.categoria_id]), icone: (cm[l.categoria_id] || {}).icone || '🏷️', pago: l.pago, meu: true }));
+          if (db.casa.membros.length < 2) return meus;
+          const [y, m] = ini.split('-'), d = n => `${y}-${m}-${pad(Math.min(n, +fim.slice(8)))}`;
+          const parc = [[5, 'Condomínio', 743, 'Moradia › Condomínio', '🏢', true], [9, 'Supermercado', 386.4, 'Alimentação › Supermercado', '🛒', true], [11, 'Cemig', 96.2, 'Moradia › Energia', '💡', true], [22, 'Feira', 84, 'Alimentação › Supermercado', '🛒', false]]
+            .map(([dd, desc, v, cat, ic, pg], i) => ({ id: 'demo-p' + i, user_id: 'demo-parc', quem: db.casa.membros[1].nome, data: d(dd), valor: v, descricao: desc, categoria: cat, icone: ic, pago: pg && d(dd) <= hoje(), meu: false }));
+          return [...meus, ...parc].sort((a, b) => b.data.localeCompare(a.data));
+        },
+        async salvarEu(casa, patch) { Object.assign(db.casa.membros[0], patch); save(); },
+        async sair() { db.casa = null; save(); }
+      },
       banco: {
         async pode() { return true; },
         async sync() { db.banco = demoBanco(); save(); return { ok: true, itens: [{ banco: 'Itaú', contas: 2, movimentos: db.banco.movs.length }] }; },
@@ -521,6 +555,7 @@
     try { S.metas = (await api.meta.get('metas')) || []; } catch (e) { S.metas = S.metas || []; }
     try { S.recursos = (await api.meta.get('recursos')) || null; } catch (e) { S.recursos = S.recursos || null; }
     try { S.controle = (await api.meta.get('controle')) || null; } catch (e) { S.controle = S.controle || null; }
+    try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
     if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
@@ -644,7 +679,7 @@
       if (S.prev) S.prev = null;
       if (S.lancPer) { S.lancPer = null; }
       if (S.fech) S.fech.calc = null;
-      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.consLanc = null; S.movDep = {}; S.apCache = {};
+      S.fxCache = {}; S.fxSal = {}; S.rmCache = {}; S.spCache = {}; S.casaCache = {}; S.consLanc = null; S.movDep = {}; S.apCache = {};
       if (S.view === 'conta' && S.cx) carregarConta();
       render();
     } catch (e) { toast('Erro ao atualizar: ' + (e.message || e)); }
@@ -699,10 +734,10 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa };
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas');
     if (S.view === 'lancamentos') mountLancamentos();
@@ -798,6 +833,102 @@
       };
     });
   }
+  // =====================================================================
+  // CASA DO CASAL (v2.44): cada um lança no próprio app; o que é "da casa" aparece aqui para os dois.
+  // Só quem pagou o quê, sem "fulano deve". Saldo, contas, cartões e o resto dos gastos continuam de cada um.
+  // =====================================================================
+  const CASA_CORES = ['#ef5b7d', '#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#06b6d4'];
+  const casaAuto = catId => { if (!S.casa || !catId) return false; const c = catMap()[catId], cs = (S.casa.eu && S.casa.eu.cats) || []; return !!c && (cs.includes(c.id) || (!!c.pai_id && cs.includes(c.pai_id))); };
+  // explícito: 'casa' = da casa; 'nao-casa' = tirar da casa (mesmo sendo de uma categoria que é sempre da casa)
+  const ehDaCasa = l => { if (!S.casa || l.tipo !== 'despesa') return false; const t = l.etiquetas || []; if (t.includes('nao-casa')) return false; return t.includes('casa') || casaAuto(l.categoria_id); };
+  const casaCor = uid => { const i = S.casa ? S.casa.membros.findIndex(m => m.user_id === uid) : 0; return CASA_CORES[Math.max(0, i) % CASA_CORES.length]; };
+  async function carregarCasa(mes, forcar) {
+    if (!S.casa) return;
+    S.casaCache = S.casaCache || {};
+    if (S.casaCache[mes] && !forcar) return;
+    S.casaCache[mes] = { load: true, itens: [] };
+    try { const { ini, fim } = mesRange(mes); S.casaCache[mes] = { itens: await api.casa.gastos(S.casa.id, ini, fim) }; }
+    catch (e) { S.casaCache[mes] = { erro: e.message || String(e), itens: [] }; }
+    if (S.view === 'casa') render();
+  }
+  function casaLinkConvite() {
+    const app = location.origin + location.pathname;
+    const msg = `Criei a nossa casa no Bichim 🏠\nAssim a gente vê quanto a casa custou no mês e quem pagou o quê. O resto continua separado: você só vê o que for da casa.\n\n1. Entre no app: ${app}\n2. Mais → Casa do casal → Tenho um código\n3. Código: ${S.casa.codigo}`;
+    return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  }
+  function viewCasa() {
+    if (S.casaOff) return `${topbar('Casa do casal', '', '', 'mais')}<div class="card or-intro"><div class="e">🏠</div><b>Ainda não está ligada</b><br><span class="muted">A Casa do casal precisa de uma atualização no banco de dados que ainda não foi feita. Quando ela entrar, este espaço aparece aqui.</span></div>`;
+    if (!S.casa) return `${topbar('Casa do casal', 'Os custos da casa, juntos', '', 'mais')}
+      <div class="card or-intro"><div class="e">🏠</div><b>Uma casa para vocês dois</b><br><span class="muted">Cada um continua lançando no próprio app, do jeito de sempre. O que for da casa (condomínio, luz, mercado…) aparece aqui para os dois: quanto a casa custou no mês e quem pagou o quê.<br><br>🔒 Saldo, contas, cartões e o resto dos seus gastos continuam só seus.</span>
+        <button class="btn" data-action="casa-criar" style="margin-top:14px">Criar a nossa casa</button>
+        <button class="btn ghost" data-action="casa-entrar" style="margin-top:8px">Tenho um código</button></div>`;
+    const c = S.casa, mes = S.casaMes || mesDe(hoje()), cache = S.casaCache && S.casaCache[mes];
+    if (!cache) carregarCasa(mes);
+    const itens = (cache && cache.itens) || [], tot = itens.reduce((t, x) => t + +x.valor, 0), pago = itens.filter(x => x.pago).reduce((t, x) => t + +x.valor, 0);
+    const porQuem = c.membros.map(m => ({ m, v: itens.filter(x => x.user_id === m.user_id).reduce((t, x) => t + +x.valor, 0) }));
+    const cats = {}; itens.forEach(x => { const k = x.categoria.split(' › ')[0]; cats[k] = cats[k] || { v: 0, ic: (S.cats.find(t => !t.pai_id && t.nome === k) || {}).icone || x.icone }; cats[k].v += +x.valor; });
+    const catL = Object.entries(cats).sort((a, b) => b[1].v - a[1].v);
+    const nav = `<div class="cs-mes"><button class="icon-btn" data-action="casa-mes" data-d="-1" aria-label="Mês anterior">‹</button><b>${nomeMes(mes)}</b><button class="icon-btn" data-action="casa-mes" data-d="1" aria-label="Próximo mês">›</button></div>`;
+    const quem = tot ? `<div class="cs-barra">${porQuem.filter(p => p.v > 0).map(p => `<span style="width:${(p.v / tot * 100).toFixed(1)}%;background:${casaCor(p.m.user_id)}"></span>`).join('')}</div>
+      ${porQuem.map(p => `<div class="cs-q"><i style="background:${casaCor(p.m.user_id)}"></i><span>${esc(p.m.nome)}${p.m.user_id === c.eu.user_id ? ' (você)' : ''}</span><b class="num">${fmt(p.v)}</b><em>${tot ? Math.round(p.v / tot * 100) : 0}%</em></div>`).join('')}` : '';
+    const lista = itens.map(x => `<div class="item"${x.meu ? ` role="button" tabindex="0" data-action="editar" data-id="${x.id}"` : ''}>
+        <div class="avatar" style="background:var(--card-2)">${esc(x.icone || '🏷️')}</div>
+        <div class="main"><div class="title">${esc(x.descricao || x.categoria)}</div><div class="meta"><span class="cs-tag" style="color:${casaCor(x.user_id)}">${esc(x.meu ? 'você' : x.quem.split(' ')[0])}</span> · ${fmtCurto(x.data)} · ${esc(x.categoria)}</div></div>
+        <div class="right"><div class="amount num">${fmt(x.valor)}</div>${x.pago ? '' : '<span class="badge pend">a pagar</span>'}</div></div>`).join('');
+    const sozinho = c.membros.length < 2;
+    return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, 'mais')}
+      ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Mais → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
+      ${nav}
+      <div class="card cs-top"><div class="muted">A casa custou</div><div class="cs-v num">${cache && cache.load ? '…' : fmt(tot)}</div>
+        ${tot ? `<div class="muted" style="font-size:13px">✓ ${fmt(pago)} já pago${tot - pago > 0.004 ? ` · ${fmt(tot - pago)} a pagar` : ''}</div>` : ''}
+        ${quem ? `<div class="cs-quem"><div class="field-label" style="margin-top:12px">Quem pagou</div>${quem}</div>` : ''}</div>
+      ${cache && cache.erro ? `<div class="card" style="color:var(--red)">Não consegui carregar: ${esc(cache.erro)}</div>` : ''}
+      ${catL.length ? `<div class="section-title">Por categoria</div><div class="card cs-cats">${catL.map(([k, o]) => `<div class="cs-c"><span>${esc(o.ic)} ${esc(k)}</span><b class="num">${fmt(o.v)}</b></div>`).join('')}</div>` : ''}
+      <div class="section-title">Gastos da casa<small>${itens.length} no mês</small></div>
+      ${itens.length ? `<div class="list">${lista}</div>` : `<div class="card muted" style="font-size:14px;line-height:1.5">${cache && cache.load ? 'Carregando…' : `Nada da casa em ${nomeMes(mes)} ainda.<br>Ao lançar um gasto, toque em <b>🏠 Da casa</b>. Ou, em ⚙️, escolha as categorias que são sempre da casa (condomínio, luz, mercado…).`}</div>`}
+      <div class="faint" style="font-size:11.5px;margin:14px 4px 0;line-height:1.5">🔒 Aqui aparecem só os gastos marcados como da casa: data, valor, descrição, categoria e quem pagou. Saldo, contas, cartões e o resto dos gastos de cada um continuam privados. Se quiserem acertar alguma diferença, vocês combinam entre vocês.</div>`;
+  }
+  function casaCriarSheet(entrar) {
+    openSheet(`<h2><span>${entrar ? 'Entrar na casa' : 'Criar a nossa casa'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      ${entrar ? `<div class="field-label">Código que você recebeu</div><input class="input num" id="cs-cod" placeholder="ex.: K7P2QX" autocapitalize="characters" maxlength="8" style="font-size:20px;letter-spacing:3px">` : `<div class="field-label">Nome da casa</div><input class="input" id="cs-nome" value="Nossa casa">`}
+      <div class="field-label" style="margin-top:8px">Seu nome (como a outra pessoa vai ver)</div><input class="input" id="cs-meu" value="${esc((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '')}" placeholder="ex.: Vitor">
+      <button class="btn" data-act="ok" style="margin-top:14px">${entrar ? 'Entrar' : 'Criar'}</button>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act !== 'ok') return;
+        const meu = $('#cs-meu', body).value.trim(); if (!meu) { toast('Escreva o seu nome'); return; }
+        b.disabled = true; b.textContent = 'Um momento…';
+        try {
+          if (entrar) { const cod = $('#cs-cod', body).value.trim(); if (!cod) throw new Error('Digite o código'); await api.casa.entrar(cod, meu); }
+          else await api.casa.criar($('#cs-nome', body).value.trim(), meu);
+          S.casa = await api.casa.minha(); S.casaCache = {}; closeSheet(); toast(entrar ? `Você entrou em "${S.casa.nome}" 🏠` : 'Casa criada! Agora mande o convite.'); render();
+        } catch (e) { b.disabled = false; b.textContent = entrar ? 'Entrar' : 'Criar'; toast(/não encontrado|not found/i.test(e.message || '') ? 'Código não encontrado. Confira as letras.' : 'Erro: ' + (e.message || e)); }
+      };
+    });
+  }
+  function casaConfig() {
+    const c = S.casa; if (!c) return;
+    let sel = new Set(c.eu.cats || []), confSair = false;
+    const tops = S.cats.filter(x => !x.pai_id && x.ativa && x.tipo === 'despesa' && !obraIds().has(x.id));
+    const html = () => `<h2><span>Ajustes da casa</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="field-label">Sempre da casa</div>
+      <div class="muted" style="font-size:13px;line-height:1.45;margin-bottom:8px">Os seus gastos destas categorias entram na casa sozinhos. Num gasto específico, você ainda pode tirar no botão 🏠.</div>
+      <div class="catlist">${tops.map(t => { const subs = S.cats.filter(x => x.pai_id === t.id && x.ativa); return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${subs.length ? `<button class="chip ${sel.has(t.id) ? 'on' : ''}" data-cat="${t.id}">Toda ${esc(t.nome)}</button>` : ''}${(subs.length ? subs : [t]).map(x => `<button class="chip ${sel.has(x.id) || sel.has(t.id) ? 'on' : ''}" data-cat="${x.id}"${sel.has(t.id) && x.id !== t.id ? ' disabled style="opacity:.55"' : ''}>${esc(x.nome)}</button>`).join('')}</div></div>`; }).join('')}</div>
+      <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
+      <div class="field-label" style="margin-top:18px">Quem está na casa</div>
+      <div class="muted" style="font-size:14px;line-height:1.7">${c.membros.map(m => `<span style="color:${casaCor(m.user_id)}">●</span> ${esc(m.nome)}${m.user_id === c.eu.user_id ? ' (você)' : ''}`).join('<br>')}<br>Código do convite: <b class="num">${esc(c.codigo)}</b></div>
+      <a class="btn ghost" href="${casaLinkConvite()}" target="_blank" rel="noopener" style="margin-top:8px">Mandar o código no WhatsApp</a>
+      <button class="btn ghost" data-act="sair" style="margin-top:8px;color:var(--red)">${confSair ? 'Toque de novo para sair da casa' : 'Sair da casa'}</button>`;
+    openSheet(html(), body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.cat) { const id = b.dataset.cat; sel.has(id) ? sel.delete(id) : sel.add(id); if (sel.has(id) && !catMap()[id].pai_id) S.cats.filter(x => x.pai_id === id).forEach(x => sel.delete(x.id)); body.innerHTML = html(); return; }
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'salvar') { try { await api.casa.salvarEu(c.id, { cats: [...sel] }); c.eu.cats = [...sel]; const me = c.membros.find(m => m.user_id === c.eu.user_id); if (me) me.cats = [...sel]; S.casaCache = {}; closeSheet(); toast('Pronto: categorias da casa salvas'); render(); } catch (e) { toast('Erro: ' + (e.message || e)); } return; }
+        if (b.dataset.act === 'sair') { if (!confSair) { confSair = true; body.innerHTML = html(); return; } try { await api.casa.sair(c.id); S.casa = null; S.casaCache = {}; closeSheet(); toast('Você saiu da casa. Seus lançamentos continuam iguais.'); render(); } catch (e) { toast('Erro: ' + (e.message || e)); } }
+      };
+    });
+  }
+
   function viewPatrimonio() {
     if (S.consLanc == null && typeof carregarConsorcio === 'function') carregarConsorcio().then(() => { if (S.view === 'patrimonio') render(); });
     const ids = obraIds(), cm = contaMap();
@@ -2259,7 +2390,7 @@
       meta = `${esc(catLabel(l.categoria_id, m))} · ${cn ? '💳 ' + esc(cn) : esc(cm[l.conta_id]?.nome || '?')}`;
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
-    const tags = (l.etiquetas || []).filter(t => !/^(imp-|cartao-|fatura-paga$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
+    const tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
@@ -4002,6 +4133,7 @@
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
+        S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
         recurso('obra') ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
@@ -4237,6 +4369,8 @@
     };
     if (!l) aplicarContaObra();
     F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
+    // casa: null = segue a categoria ("sempre da casa"); true/false = escolhido neste gasto
+    { const t = l ? (l.etiquetas || []) : []; F.casa = t.includes('casa') ? true : t.includes('nao-casa') ? false : null; F.casaTags = t.filter(x => x === 'casa' || x === 'nao-casa'); F.etiquetas = t.filter(x => x !== 'casa' && x !== 'nao-casa').join(', '); }
     F.orig = l ? { pago: !!l.pago, origem: l.origem || null } : null;
     if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
@@ -4378,6 +4512,7 @@
       <div class="chips wrap" style="padding-top:0;align-items:center">${dataChips.map(([d, n]) => `<button class="chip ${F.data === d ? 'on' : ''}" data-data="${d}">${n}</button>`).join('')}
         <input type="date" id="f-data" class="input" value="${F.data}" style="height:34px;width:auto;border-radius:99px;font-size:13.5px;padding:0 12px;${dataChips.some(([d]) => d === F.data) ? '' : 'border-color:var(--accent)'}">
         <button class="chip ${F.pago ? 'on' : ''}" data-act="pago" style="margin-left:auto;${F.cartao ? 'display:none' : ''}">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button></div>
+      ${S.casa && F.tipo === 'despesa' ? (() => { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; return `<div class="cs-chip-row"><button class="chip ${on ? 'on' : ''}" data-act="casa">🏠 ${on ? 'Da casa' : 'É da casa?'}</button><span class="muted">${on ? `Aparece na casa para ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>`; })() : ''}
       <input class="input" id="f-desc" placeholder="Descrição (ex.: ifood, posto, pedreiro)" value="${esc(F.descricao)}" style="margin-top:10px" autocomplete="off">
       <div id="f-sug" class="sug">${F.sugInfo || ''}</div>
       ${F.showMore ? `
@@ -4509,6 +4644,7 @@
       case 'cats-all': F.showAll = true; renderLancSheet(body); break;
       case 'cats-less': F.showAll = false; renderLancSheet(body); break;
       case 'more': F.showMore = true; renderLancSheet(body); break;
+      case 'casa': { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; F.casa = !on; renderLancSheet(body); break; }
       case 'pago': {
         if (!F.pago && F.data > hoje() && ehCompraCartao(F.etiquetas)) { toast('Compra de cartão: ela fica paga quando você toca em "Marcar fatura como paga".'); break; }
         const o = F.orig;
@@ -4543,8 +4679,11 @@
         tipo: F.tipo, valor: Math.round(F.cents) / 100, data: F.data, descricao: F.descricao.trim() || null,
         observacao: (F.observacao || '').trim() || null, conta_id: F.conta_id,
         conta_destino_id: F.tipo === 'transferencia' ? F.conta_destino_id : null, categoria_id, pago: F.pago && !(F.data > hoje() && ehCompraCartao(F.etiquetas)),
-        etiquetas: (F.etiquetas || '').split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean), comprovante_path
+        etiquetas: (F.etiquetas || '').split(',').map(s => s.trim().replace(/^#/, '')).filter(x => x && x !== 'casa' && x !== 'nao-casa'), comprovante_path
       };
+      // casa: sem casa ligada, mantém o que já estava; com casa, grava só se a escolha for diferente da categoria
+      if (!S.casa || F.tipo !== 'despesa') payload.etiquetas.push(...(F.casaTags || []));
+      else if (F.casa !== null) { const auto = casaAuto(categoria_id); if (F.casa && !auto) payload.etiquetas.push('casa'); else if (!F.casa && auto) payload.etiquetas.push('nao-casa'); }
       if (F.tipo === 'despesa' && F.cartao) {
         const c = listaCartoes().find(x => x.etiqueta === F.cartao);
         if (c) {
@@ -5621,6 +5760,10 @@
       case 'exportar': exportar(a.dataset.t, a); break;
       case 'est-ver': verEstranhos(); break;
       case 'meta-nova': metaNova(a.dataset.p); break;
+      case 'casa-criar': casaCriarSheet(false); break;
+      case 'casa-entrar': casaCriarSheet(true); break;
+      case 'casa-config': casaConfig(); break;
+      case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); render(); break;
       case 'meta-abrir': metaAbrir(id); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'bc-sync': carregarBanco(true); break;
