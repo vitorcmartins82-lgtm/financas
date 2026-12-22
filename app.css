@@ -1337,3 +1337,18 @@ b.warn { color: #b45309; }
 @keyframes jgPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes jgGira { from { transform: scale(.3) rotate(-25deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .jg-b.ok::after, .jg-big.ok::after, .jg-b.ok b { animation: none; } .confete { display: none; } }
+
+/* v2.39 Direto do banco */
+.bc-card{padding:12px}
+.bc-l{display:flex;gap:12px;align-items:flex-start;padding:10px 2px;border-bottom:1px dashed var(--line)}
+.bc-l:last-of-type{border-bottom:0}
+.bc-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.bc-m .or-t{display:flex;justify-content:space-between;gap:8px}
+.bc-m small{font-size:12.5px;color:var(--muted)}
+.bc-acts{display:flex;gap:8px;margin-top:4px;flex-wrap:wrap}
+.bc-sel{flex:1;min-width:120px;padding:8px 10px;font-size:14px;height:auto}
+.bc-btn{width:auto;padding:8px 14px;font-size:14px;min-height:0}
+.bc-sync{width:100%;margin-top:10px}
+.bc-nota{display:block;margin-top:8px;font-size:11.5px;line-height:1.45;text-align:center}
+.bc-cart{margin-top:6px}
+.bc-cart summary{cursor:pointer;font-size:13px;color:var(--muted);padding:6px 2px}

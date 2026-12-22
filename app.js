@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.38.1';
+  const VERSION = '2.39.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -211,6 +211,14 @@
         },
         urls: paths => q(sb.storage.from('comprovantes').createSignedUrls(paths, 3600)),
         remove: path => q(sb.storage.from('comprovantes').remove([path]))
+      },
+      banco: {
+        async pode() { try { const { data } = await sb.auth.getUser(); return data?.user?.app_metadata?.pluggy === true; } catch (e) { return false; } },
+        async sync(body = {}) { const { data, error } = await sb.functions.invoke('bancos', { body }); if (error) { let d = null; try { d = await error.context.json(); } catch (e) {} if (d) return d; throw error; } return data; },
+        contas: () => q(sb.from('banco_contas').select('*').order('banco')),
+        pendentes: desde => q(sb.from('banco_mov').select('tx_id,account_id,data,descricao,valor,tipo,situacao').is('conferido', null).gte('data', desde).order('data').limit(3000)),
+        marcar: (txs, v) => txs.length ? q(sb.from('banco_mov').update({ conferido: v }).in('tx_id', txs)) : null,
+        ligar: (acc, conta) => q(sb.from('banco_contas').update({ conta_id: conta || null }).eq('account_id', acc))
       }
     };
   }
@@ -365,8 +373,27 @@
         async upload(b) { const p = 'demo/fig-' + uuid(); fotos[p] = URL.createObjectURL(b); return p; },
         async urls(ps) { return ps.map(p => ({ path: p, signedUrl: fotos[p] || '' })); },
         async remove() {}
+      },
+      banco: {
+        async pode() { return true; },
+        async sync() { db.banco = demoBanco(); save(); return { ok: true, itens: [{ banco: 'Itaú', contas: 2, movimentos: db.banco.movs.length }] }; },
+        async contas() { return clone((db.banco || {}).contas || []); },
+        async pendentes(desde) { return clone(((db.banco || {}).movs || []).filter(m => !m.conferido && m.data >= desde)); },
+        async marcar(txs, v) { ((db.banco || {}).movs || []).forEach(m => { if (txs.includes(m.tx_id)) m.conferido = v; }); save(); },
+        async ligar(acc, conta) { ((db.banco || {}).contas || []).forEach(c => { if (c.account_id === acc) c.conta_id = conta || null; }); save(); }
       }
     };
+    function demoBanco() {
+      const itau = db.contas.find(c => c.nome === 'Itaú'), h = hoje(), movs = [];
+      db.lanc.filter(l => l.pago && l.data <= h && l.data >= addDays(h, -30) && (l.conta_id === itau.id || l.conta_destino_id === itau.id) && !(l.etiquetas || []).some(t => /^cartao-/.test(t)))
+        .forEach(l => movs.push({ tx_id: 'd-' + l.id, account_id: 'demo-itau', data: l.data, descricao: (l.descricao || '').toUpperCase(), valor: +l.valor, tipo: l.tipo === 'receita' || l.conta_destino_id === itau.id ? 'entrada' : 'saida' }));
+      [[-1, 'PIX ENVIADO PADARIA PAO QUENTE', 18.5, 'saida'], [-5, 'NETFLIX.COM', 44.9, 'saida'], [-6, 'RENDIMENTO POUPANCA', 0.42, 'entrada'], [-9, 'PAG FATURA PLATINUM', 584.2, 'saida']]
+        .forEach(([d, t, v, k], i) => movs.push({ tx_id: 'd-n' + i, account_id: 'demo-itau', data: addDays(h, d), descricao: t, valor: v, tipo: k }));
+      return { contas: [
+        { account_id: 'demo-itau', item_id: 'demo', banco: 'Itaú', nome: 'Conta corrente', tipo: 'BANK', final: '4521', saldo: 412.63, conta_id: null, atualizado_em: new Date().toISOString() },
+        { account_id: 'demo-plat', item_id: 'demo', banco: 'Itaú', nome: 'Platinum', tipo: 'CREDIT', final: '9927', saldo: 584.2, dados: { limite: 6000, disponivel: 5415.8, vence: addDays(h, 5) }, conta_id: null, atualizado_em: new Date().toISOString() }
+      ], movs };
+    }
   }
 
   const api = DEMO ? demoBackend() : supaBackend();
@@ -975,6 +1002,7 @@
       const sel = S.impConta && contas.some(c => c.id === S.impConta) ? S.impConta : (contas.find(c => !contaObra(c.id)) || contas[0] || {}).id;
       const ult = (S.imports || []).slice(-5).reverse();
       return `${top}
+        ${blocoBanco()}
         <div class="card im-passos">
           <div><span>1</span><p><b>Baixe o extrato no app do banco.</b> Procure Extrato → Exportar ou Compartilhar → escolha <b>OFX</b> (melhor) ou CSV.</p></div>
           <div><span>2</span><p><b>Escolha a conta</b> desse extrato:</p></div>
@@ -996,14 +1024,61 @@
         <small>${fmtCurto(r.data)}${r.fat ? ' · <span class="warn">parece pagamento de fatura: use Paguei em Cartões</span>' : ''}${r.st === 'prev' ? ` · estava previsto em ${fmtCurto(r.lanc.data)} como “${esc(r.lanc.descricao || catLabel(r.lanc.categoria_id, m))}”` : ''}</small>
         ${r.st === 'novo' ? `<div class="im-cat"><select class="input" data-icat="${r.i}"><option value="">A classificar</option>${catOptions(r.cat, r.tipo)}</select><button class="icon-btn" data-action="imp-regra" data-i="${r.i}" title="Lembrar esta categoria" aria-label="Lembrar">📌</button></div>` : ''}</div></div>`;
     return `${top}
-      <section class="hero im-hero"><div class="label">📄 ${R.length} linha${R.length !== 1 ? 's' : ''} no arquivo ${esc(I.tipo)}</div>
+      <section class="hero im-hero"><div class="label">${I.banco ? `🔗 ${R.length} movimento${R.length !== 1 ? 's' : ''} vindo${R.length !== 1 ? 's' : ''} do banco` : `📄 ${R.length} linha${R.length !== 1 ? 's' : ''} no arquivo ${esc(I.tipo)}`}</div>
         <div class="im-res"><span><b>${nv.length}</b>novos</span><span><b>${pv.length}</b>previstos</span><span><b>${ja.length}</b>já no app</span></div></section>
       ${nv.length ? `<div class="section-title">Novos (vão entrar como pagos)</div><div class="card or-lista">${nv.map(linha).join('')}</div>` : ''}
       ${pv.length ? `<div class="section-title">Estavam previstos (vão ser marcados como pagos)</div><div class="card or-lista">${pv.map(linha).join('')}</div>` : ''}
       ${ja.length ? `<details class="im-ja"><summary>${ja.length} já estava${ja.length > 1 ? 'm' : ''} no app (não muda nada)</summary><div class="card or-lista">${ja.map(r => `<div class="im-l off"><div class="im-m"><div class="or-t"><b>${esc(r.desc)}</b>${val(r)}</div><small>${fmtCurto(r.data)} · no app: “${esc(r.lanc.descricao || catLabel(r.lanc.categoria_id, m))}”</small></div></div>`).join('')}</div></details>` : ''}
       <div class="btn-row im-acoes"><button class="btn ghost" data-action="imp-cancelar">Cancelar</button><button class="btn" data-action="imp-salvar" ${nOk + pOk ? '' : 'disabled'}>Importar ${nOk}${pOk ? ` + ${pOk} pago${pOk > 1 ? 's' : ''}` : ''}</button></div>`;
   }
+  // =====================================================================
+  // v2.39 DIRETO DO BANCO (Open Finance pelo Pluggy, uso pessoal). O que vem do banco fica
+  // guardado à parte (banco_mov) e só vira lançamento quando a pessoa confere e toca em Importar.
+  // =====================================================================
+  const bcConta = b => b.conta_id && contaMap()[b.conta_id] ? b.conta_id : (S.contas.find(c => c.ativa && !/^cart/i.test(semAcento(c.nome)) && (semAcento(b.banco || '').includes(semAcento(c.nome)) || semAcento(c.nome).includes(semAcento(b.banco || '-')))) || {}).id || null;
+  async function carregarBanco(sync = false) {
+    if (!api.banco) return;
+    S.bco = Object.assign(S.bco || {}, { busy: true }); if (sync) render();
+    try {
+      if (S.bco.pode == null) S.bco.pode = await api.banco.pode();
+      if (!S.bco.pode) { S.bco.busy = false; return; }
+      if (sync) { const r = await api.banco.sync({}); S.bco.ult = r;
+        const msg = { sem_chaves: 'Ainda faltam as chaves do Pluggy no Supabase', chaves_erradas: 'O Pluggy não aceitou as chaves. Confira se copiou certinho', sem_itens: 'Não achei os bancos. No Pluggy, ligue o Acesso via API e marque os bancos', nao_liberado: 'Este login não está liberado para o banco conectado', login: 'Entre de novo no app' }[r && r.erro];
+        if (msg) toast(msg); else if (r && r.ok) { const f = (r.itens || []).filter(x => x.falha || x.erro_banco); toast(f.length ? `Alguns bancos não responderam: ${f.map(x => x.banco || 'banco').join(', ')}` : `Pronto: ${(r.itens || []).reduce((t, x) => t + (x.movimentos || 0), 0)} movimentos conferidos no banco`); }
+        else toast('Não consegui falar com o banco agora'); }
+      S.bco.contas = await api.banco.contas(); S.bco.movs = await api.banco.pendentes(addDays(hoje(), -60));
+    } catch (e) { toast('Erro no banco conectado: ' + (e.message || e)); }
+    S.bco.busy = false; S.bco.ok = true; if (S.view === 'importar') render();
+  }
+  function blocoBanco() {
+    const B = S.bco; if (!B || !B.pode) return '';
+    const cm = contaMap(), contas = (B.contas || []), banc = contas.filter(c => c.tipo !== 'CREDIT'), cart = contas.filter(c => c.tipo === 'CREDIT');
+    const quando = contas.length ? contas.map(c => c.atualizado_em).sort().pop() : null;
+    const opts = sel => `<option value="">Não ligar</option>${S.contas.filter(c => c.ativa && !/^cart/i.test(semAcento(c.nome))).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}`;
+    const linhaB = b => { const cid = bcConta(b), n = (B.movs || []).filter(m => m.account_id === b.account_id).length, app = cid ? (S.saldos[cid] || 0) : null, dif = app == null || b.saldo == null ? null : Math.round((+b.saldo - app) * 100) / 100;
+      return `<div class="bc-l">${logoConta({ nome: b.banco || b.nome }, 38)}<div class="bc-m"><div class="or-t"><b>${esc(b.banco || b.nome)}${b.final ? ` <small class="muted">•${esc(b.final)}</small>` : ''}</b><b class="num">${b.saldo == null ? '' : fmt(+b.saldo)}</b></div>
+        <small>${cid ? (dif === 0 ? '✅ bate com o app' : `no app ${fmt(app)} · <span class="${dif ? 'warn' : ''}">diferença ${fmt(dif)}</span>`) : 'Escolha a conta do app abaixo'}</small>
+        <div class="bc-acts"><select class="input bc-sel" data-bcl="${esc(b.account_id)}">${opts(cid)}</select>${cid ? `<button class="btn ${n ? '' : 'ghost'} bc-btn" data-action="bc-conferir" data-acc="${esc(b.account_id)}" ${n ? '' : 'disabled'}>${n ? `Conferir ${n} novo${n > 1 ? 's' : ''}` : 'Nada novo'}</button>` : ''}</div>
+        ${cid && contaObra(cid) ? '<small class="faint">Esta conta é do controle separado: o que entrar daqui já vai sugerido para ele.</small>' : ''}</div></div>`; };
+    const linhaC = c => { const d = c.dados || {}; return `<div class="bc-l">${logoConta({ nome: c.banco || c.nome }, 38)}<div class="bc-m"><div class="or-t"><b>💳 ${esc(c.nome || 'Cartão')}${c.final ? ` <small class="muted">•${esc(c.final)}</small>` : ''}</b><b class="num">${c.saldo == null ? '' : fmt(+c.saldo)}</b></div>
+        <small>fatura no banco${d.vence ? ` · vence ${fmtCurto(String(d.vence).slice(0, 10))}` : ''}${d.disponivel != null ? ` · livre ${fmt(+d.disponivel)}` : ''}</small></div></div>`; };
+    return `<div class="section-title">🔗 Direto do banco<small>${B.busy ? 'Buscando…' : quando ? `Atualizado ${fmtCurto(quando.slice(0, 10))} às ${quando.slice(11, 16) ? new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}` : 'Ainda não buscou'}</small></div>
+      <div class="card bc-card">
+        ${banc.map(linhaB).join('')}${cart.length ? `<details class="bc-cart"><summary>Cartões no banco (${cart.length}) · só para conferir</summary>${cart.map(linhaC).join('')}</details>` : ''}
+        ${contas.length ? '' : '<p class="muted" style="margin:4px 2px 10px">Toque abaixo para trazer as contas e o extrato dos bancos que você ligou no Pluggy.</p>'}
+        <button class="btn ghost bc-sync" data-action="bc-sync" ${B.busy ? 'disabled' : ''}>${B.busy ? '⏳ Buscando no banco…' : '🔄 Buscar no banco agora'}</button>
+        <small class="faint bc-nota">Nada entra sozinho: você vê o que é novo, o que já estava no app e escolhe o que importar. Pode desfazer depois.</small>
+      </div>`;
+  }
+  async function conferirBanco(acc) {
+    const b = (S.bco.contas || []).find(x => x.account_id === acc), conta = b && bcConta(b); if (!conta) return;
+    const lin = (S.bco.movs || []).filter(m => m.account_id === acc).map(m => ({ data: m.data, valor: m.tipo === 'saida' ? -Math.abs(+m.valor) : Math.abs(+m.valor), desc: m.descricao || '', tx: m.tx_id }));
+    if (!lin.length) return;
+    await montarImp(conta, lin, `${b.banco || 'Banco'} (direto do banco)`, 'banco'); S.imp.banco = true; render(); window.scrollTo(0, 0);
+  }
   function mountImportar() {
+    if (!S.imp && api.banco && !(S.bco && (S.bco.ok || S.bco.busy))) carregarBanco();
+    $$('[data-bcl]').forEach(x => x.onchange = async () => { try { await api.banco.ligar(x.dataset.bcl, x.value); const b = (S.bco.contas || []).find(c => c.account_id === x.dataset.bcl); if (b) b.conta_id = x.value || null; render(); toast('Conta ligada'); } catch (e) { toast('Erro: ' + e.message); } });
     const sc = $('#imp-conta'); if (sc) sc.onchange = () => { S.impConta = sc.value; };
     const f = $('#imp-arq'); if (f) f.onchange = async () => { const file = f.files[0]; if (!file) return; const conta = (sc && sc.value) || S.impConta;
       try { toast('Lendo o arquivo…'); const { lin, tipo } = await lerArquivoImp(file); await montarImp(conta, lin, file.name, tipo); render(); window.scrollTo(0, 0); } catch (e) { toast('Não consegui ler: ' + e.message); } };
@@ -1020,13 +1095,17 @@
       }
     } catch (e) { toast('Erro: ' + e.message); }
     const reg = { lote, conta: I.conta, data: hoje(), n: criados.length, ids: criados, pagos };
+    if (I.banco && api.banco) { const tx = k => I.rows.filter(k).map(r => r.tx).filter(Boolean);
+      const lanc = tx(r => r.ok && r.st !== 'ja'), ja = tx(r => r.st === 'ja'), ign = tx(r => !r.ok && r.st !== 'ja');
+      try { await api.banco.marcar(lanc, 'lancado'); await api.banco.marcar(ja, 'ja_existe'); await api.banco.marcar(ign, 'ignorado'); } catch (e) {}
+      reg.tx = lanc.concat(ja, ign); if (S.bco) S.bco.ok = false; }
     S.imports = (S.imports || []).concat([reg]).slice(-10); try { await api.meta.set('importacoes', S.imports); } catch (e) {}
     S.imp = null; await refresh(); render();
     toast(`${criados.length} lançamento${criados.length !== 1 ? 's' : ''} importado${criados.length !== 1 ? 's' : ''}${pagos.length ? ` · ${pagos.length} marcado${pagos.length > 1 ? 's' : ''} pago` : ''}`, 'Desfazer', () => desfazerImp(lote));
   }
   async function desfazerImp(lote) {
     const u = (S.imports || []).find(x => x.lote === lote); if (!u || u.desfeito) return;
-    try { for (const id of u.ids || []) await api.lanc.remove(id); for (const p of u.pagos || []) await api.lanc.save({ id: p.id, pago: false, data: p.data }); } catch (e) { toast('Erro: ' + e.message); return; }
+    try { for (const id of u.ids || []) await api.lanc.remove(id); for (const p of u.pagos || []) await api.lanc.save({ id: p.id, pago: false, data: p.data }); if (u.tx && api.banco) { await api.banco.marcar(u.tx, null); if (S.bco) S.bco.ok = false; } } catch (e) { toast('Erro: ' + e.message); return; }
     u.desfeito = true; try { await api.meta.set('importacoes', S.imports); } catch (e) {}
     await refresh(); render(); toast('Importação desfeita');
   }
@@ -3571,7 +3650,7 @@
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
-        `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
+        `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
         recurso('obra') ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
@@ -5189,6 +5268,8 @@
       case 'meta-nova': metaNova(a.dataset.p); break;
       case 'meta-abrir': metaAbrir(id); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
+      case 'bc-sync': carregarBanco(true); break;
+      case 'bc-conferir': conferirBanco(a.dataset.acc); break;
       case 'imp-cancelar': S.imp = null; render(); break;
       case 'imp-salvar': salvarImp(a); break;
       case 'imp-desfazer': desfazerImp(a.dataset.l); break;
