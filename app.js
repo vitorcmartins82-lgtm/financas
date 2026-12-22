@@ -872,10 +872,12 @@
     const nav = `<div class="cs-mes"><button class="icon-btn" data-action="casa-mes" data-d="-1" aria-label="Mês anterior">‹</button><b>${nomeMes(mes)}</b><button class="icon-btn" data-action="casa-mes" data-d="1" aria-label="Próximo mês">›</button></div>`;
     const quem = tot ? `<div class="cs-barra">${porQuem.filter(p => p.v > 0).map(p => `<span style="width:${(p.v / tot * 100).toFixed(1)}%;background:${casaCor(p.m.user_id)}"></span>`).join('')}</div>
       ${porQuem.map(p => `<div class="cs-q"><i style="background:${casaCor(p.m.user_id)}"></i><span>${esc(p.m.nome)}${p.m.user_id === c.eu.user_id ? ' (você)' : ''}</span><b class="num">${fmt(p.v)}</b><em>${tot ? Math.round(p.v / tot * 100) : 0}%</em></div>`).join('')}` : '';
-    const lista = itens.map(x => `<div class="item"${x.meu ? ` role="button" tabindex="0" data-action="editar" data-id="${x.id}"` : ''}>
+    const linha = x => `<div class="item"${x.meu ? ` role="button" tabindex="0" data-action="editar" data-id="${x.id}"` : ''}>
         <div class="avatar" style="background:var(--card-2)">${esc(x.icone || '🏷️')}</div>
         <div class="main"><div class="title">${esc(x.descricao || x.categoria)}</div><div class="meta"><span class="cs-tag" style="color:${casaCor(x.user_id)}">${esc(x.meu ? 'você' : x.quem.split(' ')[0])}</span> · ${fmtCurto(x.data)} · ${esc(x.categoria)}</div></div>
-        <div class="right"><div class="amount num">${fmt(x.valor)}</div>${x.pago ? '' : '<span class="badge pend">a pagar</span>'}</div></div>`).join('');
+        <div class="right"><div class="amount num">${fmt(x.valor)}</div>${x.pago ? '' : '<span class="badge pend">a pagar</span>'}</div></div>`;
+    const lista = itens.map(linha).join('');
+    const aberta = S.casaCatAberta;
     const sozinho = c.membros.length < 2;
     return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, 'mais')}
       ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Mais → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
@@ -884,7 +886,11 @@
         ${tot ? `<div class="muted" style="font-size:13px">✓ ${fmt(pago)} já pago${tot - pago > 0.004 ? ` · ${fmt(tot - pago)} a pagar` : ''}</div>` : ''}
         ${quem ? `<div class="cs-quem"><div class="field-label" style="margin-top:12px">Quem pagou</div>${quem}</div>` : ''}</div>
       ${cache && cache.erro ? `<div class="card" style="color:var(--red)">Não consegui carregar: ${esc(cache.erro)}</div>` : ''}
-      ${catL.length ? `<div class="section-title">Por categoria</div><div class="card cs-cats">${catL.map(([k, o]) => `<div class="cs-c"><span>${esc(o.ic)} ${esc(k)}</span><b class="num">${fmt(o.v)}</b></div>`).join('')}</div>` : ''}
+      ${catL.length ? `<div class="section-title">Por categoria</div><div class="card cs-cats">${catL.map(([k, o]) => { const dentro = itens.filter(x => x.categoria.split(' › ')[0] === k), ab = aberta === k;
+        const subs = {}; dentro.forEach(x => { const sb = x.categoria.split(' › ')[1] || k; subs[sb] = (subs[sb] || 0) + +x.valor; });
+        const subL = Object.entries(subs).sort((a, b) => b[1] - a[1]);
+        return `<button class="cs-c ${ab ? 'on' : ''}" data-action="casa-cat" data-k="${esc(k)}"><span>${esc(o.ic)} ${esc(k)} <em>${dentro.length}</em></span><b class="num">${fmt(o.v)}</b><i>${ab ? '▾' : '›'}</i></button>
+          ${ab ? `<div class="cs-dentro">${subL.length > 1 ? `<div class="cs-subs">${subL.map(([n, v]) => `<span>${esc(n)} <b class="num">${fmt(v)}</b></span>`).join('')}</div>` : ''}<div class="list">${dentro.map(linha).join('')}</div></div>` : ''}`; }).join('')}</div>` : ''}
       <div class="section-title">Gastos da casa<small>${itens.length} no mês</small></div>
       ${itens.length ? `<div class="list">${lista}</div>` : `<div class="card muted" style="font-size:14px;line-height:1.5">${cache && cache.load ? 'Carregando…' : `Nada da casa em ${nomeMes(mes)} ainda.<br>Ao lançar um gasto, toque em <b>🏠 Da casa</b>. Ou, em ⚙️, escolha as categorias que são sempre da casa (condomínio, luz, mercado…).`}</div>`}
       <div class="faint" style="font-size:11.5px;margin:14px 4px 0;line-height:1.5">🔒 Aqui aparecem só os gastos marcados como da casa: data, valor, descrição, categoria e quem pagou. Saldo, contas, cartões e o resto dos gastos de cada um continuam privados. Se quiserem acertar alguma diferença, vocês combinam entre vocês.</div>`;
@@ -5777,7 +5783,8 @@
       case 'casa-criar': casaCriarSheet(false); break;
       case 'casa-entrar': casaCriarSheet(true); break;
       case 'casa-config': casaConfig(); break;
-      case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); render(); break;
+      case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); S.casaCatAberta = null; render(); break;
+      case 'casa-cat': S.casaCatAberta = S.casaCatAberta === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'meta-abrir': metaAbrir(id); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'bc-sync': carregarBanco(true); break;
