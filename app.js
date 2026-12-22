@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.42.1';
+  const VERSION = '2.42.2';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2762,7 +2762,7 @@
   // símbolos de lojas e serviços nos lançamentos (v2.42), pelo nome que aparece no extrato.
   // [regra, arquivo em icons/marcas/] ou [regra, fundo, letra, texto]. A ordem importa: a primeira regra que casar vale.
   const LOJAS = [
-    [/\bg-?maia\b|\bpriner\b/i, 'priner.webp'],
+    [/\bg-?maia\b|\bpriner\b|^aux[ií]lio combust[ií]vel/i, 'priner.webp'],
     [/\bifd\b|ifood/i, 'banco:iF'],
     [/mercado ?livre|^pix marketplace/i, 'mercadolivre.webp'],
     [/shopee/i, 'shopee.svg'],
