@@ -43,13 +43,17 @@ Deno.serve(async (req) => {
     };
 
     // Quais conexões (itens) usar
-    let itens: string[] = (Array.isArray(body.itens) ? body.itens : []).concat((Deno.env.get("PLUGGY_ITEMS") || "").split(","));
+    // 1º: itens guardados pelo administrador (app_metadata.pluggy_itens), pedido ou secret; 2º: listar na API
+    const diag: string[] = [];
+    let itens: string[] = (Array.isArray(u.user.app_metadata?.pluggy_itens) ? u.user.app_metadata.pluggy_itens : [])
+      .concat(Array.isArray(body.itens) ? body.itens : [], (Deno.env.get("PLUGGY_ITEMS") || "").split(","));
     itens = [...new Set(itens.map((s: string) => String(s).trim()).filter(Boolean))];
-    if (!itens.length) {
-      try { const r = await get("/v2/items"); itens = (r.results || r || []).map((i: any) => i.id).filter(Boolean); } catch (_) { /* sem lista */ }
+    for (const path of ["/v2/items", "/items"]) {
+      if (itens.length) break;
+      try { const r = await get(path); const l = Array.isArray(r) ? r : (r.results || []); itens = l.map((i: any) => i.id).filter(Boolean); diag.push(`${path}: ${l.length}`); }
+      catch (e) { diag.push(`${path}: ${(e as Error).message}`); }
     }
-    if (!itens.length) try { const r = await get("/items"); itens = (r.results || []).map((i: any) => i.id).filter(Boolean); } catch (_) { /* idem */ }
-    if (!itens.length) return json({ erro: "sem_itens" });
+    if (!itens.length) return json({ erro: "sem_itens", diag });
 
     const desde = /^\d{4}-\d{2}-\d{2}$/.test(body.desde || "") ? body.desde : new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
     const out: any[] = [];
@@ -103,7 +107,7 @@ Deno.serve(async (req) => {
       } catch (e) { res.falha = String((e as Error).message || e); }
       out.push(res);
     }
-    return json({ ok: true, desde, itens: out });
+    return json({ ok: true, desde, itens: out, diag });
   } catch (e) {
     return json({ erro: "falha", detalhe: String((e as Error).message || e) }, 500);
   }
