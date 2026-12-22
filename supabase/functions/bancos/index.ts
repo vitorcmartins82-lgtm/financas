@@ -95,12 +95,22 @@ Deno.serve(async (req) => {
             return {
               user_id: u.user.id, tx_id: t.id, account_id: c.id, data: diaBR(t.date), descricao: t.description,
               valor: Math.abs(v), tipo: saida ? "saida" : "entrada", situacao: t.status, categoria_banco: t.category,
-              dados: { parcela: t.creditCardMetadata?.installmentNumber || null, parcelas: t.creditCardMetadata?.totalInstallments || null, pagador: t.paymentData?.payer?.name || null, recebedor: t.paymentData?.receiver?.name || null },
+              dados: { parcela: t.creditCardMetadata?.installmentNumber || null, parcelas: t.creditCardMetadata?.totalInstallments || null, pagador: t.paymentData?.payer?.name || null, recebedor: t.paymentData?.receiver?.name || null,
+                // compra em outra moeda: quanto deu em reais (sem o IOF, que vem em outra linha)
+                ...(t.currencyCode && t.currencyCode !== "BRL" ? { moeda: t.currencyCode, valor_real: t.amountInAccountCurrency != null ? Math.abs(Number(t.amountInAccountCurrency)) : null } : {}) },
             };
           });
           for (let i = 0; i < rows.length; i += 400) {
             const { error } = await sb.from("banco_mov").upsert(rows.slice(i, i + 400), { onConflict: "user_id,tx_id" });
             if (error) throw new Error(error.message);
+          }
+          // O banco às vezes troca o código do movimento quando ele deixa de ser "pendente".
+          // O antigo é só marcado como sumido (o app ignora); nada é apagado.
+          if (rows.length && !url) {
+            const ids = new Set(rows.map((r) => r.tx_id)), corte = rows.reduce((m, r) => (r.data < m ? r.data : m), rows[0].data);
+            const { data: ant } = await sb.from("banco_mov").select("tx_id").eq("account_id", c.id).gt("data", corte).is("dados->sumiu", null).limit(5000);
+            const foi = (ant || []).map((x: any) => x.tx_id).filter((id: string) => !ids.has(id));
+            for (let i = 0; i < foi.length; i += 100) await sb.from("banco_mov").update({ dados: { sumiu: true } }).in("tx_id", foi.slice(i, i + 100));
           }
           res.movimentos += rows.length;
         }
