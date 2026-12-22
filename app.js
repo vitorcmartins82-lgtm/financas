@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.44.0';
+  const VERSION = '2.45.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -638,7 +638,8 @@
       S.user = await api.session();
       api.onAuth((ev, user) => {
         if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderLogin(); return; }
-        if (ev === 'SIGNED_OUT') { S.user = null; S.ready = false; renderLogin(); }
+        // recarrega ao sair: nada de uma pessoa fica na memória para quem entrar depois no mesmo aparelho
+        if (ev === 'SIGNED_OUT') { const tinha = S.user; S.user = null; S.ready = false; if (tinha) { sessionStorage.removeItem('fin_fixas_ok'); location.reload(); return; } renderLogin(); }
       });
       if (!S.user) return renderLogin();
       await startApp();
@@ -1231,17 +1232,22 @@
   // guardado à parte (banco_mov) e só vira lançamento quando a pessoa confere e toca em Importar.
   // =====================================================================
   // O Pluggy pessoal chama todo banco de "MeuPluggy": o nome de verdade vem da conta corrente da mesma conexão
-  const bcNomeBanco = t => { const x = semAcento(t || ''); return /itau|passai/.test(x) ? 'Itaú' : /inter\b/.test(x) ? 'Inter' : /mercado ?pago/.test(x) ? 'Mercado Pago' : /nubank|nu pag/.test(x) ? 'Nubank' : /bradesco/.test(x) ? 'Bradesco' : /santander/.test(x) ? 'Santander' : /caixa/.test(x) ? 'Caixa' : /brasil|\bbb\b/.test(x) ? 'Banco do Brasil' : /c6/.test(x) ? 'C6' : /picpay/.test(x) ? 'PicPay' : null; };
-  const bcBanco = b => { if (b.banco && !/meu ?pluggy/i.test(b.banco)) return b.banco; const irm = ((S.bco && S.bco.contas) || []).filter(x => x.item_id === b.item_id); const base = irm.find(x => x.tipo !== 'CREDIT') || b; return bcNomeBanco(base.nome) || bcNomeBanco(b.nome) || base.nome || 'Banco'; };
-  const bcConta = b => b.conta_id && contaMap()[b.conta_id] ? b.conta_id : (S.contas.find(c => c.ativa && !/^cart/i.test(semAcento(c.nome)) && (semAcento(bcBanco(b)).includes(semAcento(c.nome)) || semAcento(c.nome).includes(semAcento(bcBanco(b))))) || {}).id || null;
+  const bcNomeBanco = t => { const x = semAcento(t || ''); return /itau|passai/.test(x) ? 'Itaú' : /inter\b/.test(x) ? 'Inter' : /mercado ?pago/.test(x) ? 'Mercado Pago' : /nubank|nu pag/.test(x) ? 'Nubank' : /bradesco/.test(x) ? 'Bradesco' : /santander/.test(x) ? 'Santander' : /picpay/.test(x) ? 'PicPay' : /caixa/.test(x) ? 'Caixa' : /brasil|\bbb\b/.test(x) ? 'Banco do Brasil' : /c6/.test(x) ? 'C6' : null; };
+  // e, quando o nome não diz (ex.: "Conta corrente"), pelo número do banco que vem junto da agência
+  const BC_COD = { '341': 'Itaú', '077': 'Inter', '323': 'Mercado Pago', '260': 'Nubank', '237': 'Bradesco', '033': 'Santander', '104': 'Caixa', '001': 'Banco do Brasil', '336': 'C6', '380': 'PicPay' };
+  const bcCod = b => BC_COD[String((b && b.dados && b.dados.agencia) || '').split('/')[0].trim()] || null;
+  const bcBanco = b => { if (b.banco && !/meu ?pluggy/i.test(b.banco)) return b.banco; const irm = ((S.bco && S.bco.contas) || []).filter(x => x.item_id === b.item_id); const base = irm.find(x => x.tipo !== 'CREDIT') || b; return bcCod(base) || bcNomeBanco(base.nome) || bcNomeBanco(b.nome) || irm.map(x => bcNomeBanco(x.nome)).find(Boolean) || base.nome || 'Banco'; };
+  // poupança ao lado da conta corrente não se liga sozinha: seriam dois extratos na mesma conta do app
+  const bcExtra = b => b.subtipo === 'SAVINGS_ACCOUNT' && ((S.bco && S.bco.contas) || []).some(x => x.item_id === b.item_id && x.tipo !== 'CREDIT' && x.subtipo !== 'SAVINGS_ACCOUNT');
+  const bcConta = b => b.conta_id && contaMap()[b.conta_id] ? b.conta_id : bcExtra(b) ? null : (S.contas.find(c => c.ativa && !/^cart/i.test(semAcento(c.nome)) && (semAcento(bcBanco(b)).includes(semAcento(c.nome)) || semAcento(c.nome).includes(semAcento(bcBanco(b))))) || {}).id || null;
   async function carregarBanco(sync = false) {
     if (!api.banco) return;
     S.bco = Object.assign(S.bco || {}, { busy: true }); if (sync) render();
     try {
       if (S.bco.pode == null) S.bco.pode = await api.banco.pode();
       if (!S.bco.pode) { S.bco.busy = false; return; }
-      if (sync) { const r = await api.banco.sync({}); S.bco.ult = r;
-        const msg = { sem_chaves: 'Ainda faltam as chaves do Pluggy no Supabase', chaves_erradas: 'O Pluggy não aceitou as chaves. Confira se copiou certinho', sem_itens: 'Não achei os bancos. No Pluggy, ligue o Acesso via API e marque os bancos', nao_liberado: 'Este login não está liberado para o banco conectado', login: 'Entre de novo no app' }[r && r.erro];
+      if (sync) { const itens = (await api.meta.get('banco_itens')) || []; const r = await api.banco.sync(itens.length ? { itens } : {}); S.bco.ult = r; S.bco.pedeItens = !!r && (r.erro === 'sem_itens' || (itens.length > 0 && (r.itens || []).some(x => /^4\d\d /.test(x.falha || ''))));
+        const msg = { sem_chaves: 'Ainda faltam as suas chaves do Pluggy no Supabase', chaves_erradas: 'O Pluggy não aceitou as chaves. Confira se copiou certinho', sem_itens: 'Falta dizer quais são os seus bancos: cole os códigos logo abaixo', nao_liberado: 'Este login não está liberado para o banco conectado', login: 'Entre de novo no app' }[r && r.erro];
         if (msg) toast(msg); else if (r && r.ok) { const f = (r.itens || []).filter(x => x.falha || x.erro_banco); toast(f.length ? `Alguns bancos não responderam: ${f.map(x => x.banco || 'banco').join(', ')}` : `Pronto: ${(r.itens || []).reduce((t, x) => t + (x.movimentos || 0), 0)} movimentos conferidos no banco`); }
         else toast('Não consegui falar com o banco agora'); }
       S.bco.contas = await api.banco.contas(); S.bco.movs = await api.banco.pendentes(addDays(hoje(), -60));
@@ -1274,9 +1280,17 @@
       <div class="card bc-card">
         ${banc.map(linhaB).join('')}${cLig.map(linhaC).join('')}${cSem.length ? `<details class="bc-cart"><summary>Outros cartões no banco (${cSem.length}) · não ligados ao app</summary>${cSem.map(linhaC).join('')}</details>` : ''}
         ${contas.length ? '' : '<p class="muted" style="margin:4px 2px 10px">Toque abaixo para trazer as contas e o extrato dos bancos que você ligou no Pluggy.</p>'}
+        ${B.pedeItens ? `<div class="bc-itens"><b>Falta só dizer quais são os bancos</b><small>No Pluggy, em <b>Acesso via API</b>, confira se cada banco está marcado. Copie o código de cada um (o <b>itemId</b>, com letras, números e traços) e cole aqui, um embaixo do outro.</small><textarea class="input" id="bc-itens" rows="4" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Códigos dos bancos no Pluggy" placeholder="Cole os códigos aqui"></textarea><small>Aqui não vão o Client ID nem o Client Secret.</small><button class="btn" data-action="bc-itens">Guardar e buscar</button></div>` : ''}
         <button class="btn ghost bc-sync" data-action="bc-sync" ${B.busy ? 'disabled' : ''}>${B.busy ? '⏳ Buscando no banco…' : '🔄 Buscar no banco agora'}</button>
         <small class="faint bc-nota">Nada entra sozinho: você vê o que é novo, o que já estava no app e escolhe o que importar. Pode desfazer depois.</small>
       </div>`;
+  }
+  // Códigos das conexões (itemId): sem as chaves, que ficam só no Supabase, eles não abrem nada
+  async function salvarItensBanco() {
+    const t = ($('#bc-itens') || {}).value || '', ids = [...new Set((t.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi) || []).map(x => x.toLowerCase()))];
+    if (!ids.length) { toast('Não achei nenhum código aí. Ele tem 5 blocos separados por traço'); return; }
+    if (ids.length > 10) { toast('São códigos demais. Cole só um por banco'); return; }
+    await api.meta.set('banco_itens', ids); await carregarBanco(true);
   }
   const bcLin = acc => ((S.bco && S.bco.movs) || []).filter(m => m.account_id === acc).map(m => ({ data: m.data, valor: m.tipo === 'saida' ? -Math.abs(+m.valor) : Math.abs(+m.valor), desc: m.descricao || '', tx: m.tx_id }));
   async function conferirBanco(acc) {
@@ -5767,6 +5781,7 @@
       case 'meta-abrir': metaAbrir(id); break;
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'bc-sync': carregarBanco(true); break;
+      case 'bc-itens': salvarItensBanco().catch(e => toast('Erro: ' + (e.message || e))); break;
       case 'bc-conferir': conferirBanco(a.dataset.acc); break;
       case 'bc-conferir-cartao': conferirCartao(a.dataset.acc).catch(e => toast('Erro: ' + (e.message || e))); break;
       case 'imp-cancelar': S.imp = null; render(); break;

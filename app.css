@@ -1356,6 +1356,9 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bc-acts{display:flex;gap:8px;margin-top:4px;flex-wrap:wrap}
 .bc-sel{flex:1;min-width:120px;padding:8px 10px;font-size:14px;height:auto}
 .bc-btn{width:auto;padding:8px 14px;font-size:14px;min-height:0}
+.bc-itens{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:12px;border:1.5px solid var(--line);border-radius:14px}
+.bc-itens small{font-size:12.5px;line-height:1.45;color:var(--muted)}
+.bc-itens textarea{font-size:14px;height:auto}
 .bc-sync{width:100%;margin-top:10px}
 .bc-nota{display:block;margin-top:8px;font-size:11.5px;line-height:1.45;text-align:center}
 .bc-cart{margin-top:6px}

@@ -1,8 +1,12 @@
 // Busca contas e movimentos no Pluggy (uso pessoal, Pluggy Passport) e guarda
 // em banco_contas / banco_mov para a pessoa CONFERIR no app.
 // Nunca cria lançamentos nem mexe em saldo.
-// Chaves: secrets PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET (painel Supabase → Edge Functions → Secrets).
-// Opcional: PLUGGY_ITEMS (itemIds separados por vírgula).
+// Cada pessoa usa SÓ as próprias chaves do Pluggy (painel Supabase → Edge Functions → Secrets):
+//   sem app_metadata.pluggy_chaves     → PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET
+//   com app_metadata.pluggy_chaves = X → PLUGGY_CLIENT_ID_X e PLUGGY_CLIENT_SECRET_X
+// app_metadata só o administrador muda (o app não consegue). Se faltar a chave da pessoa,
+// a busca para com "sem_chaves": nunca usa a chave de outra.
+// Opcional: PLUGGY_ITEMS ou PLUGGY_ITEMS_X (itemIds separados por vírgula).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -28,7 +32,10 @@ Deno.serve(async (req) => {
     // app_metadata.pluggy = true (definido pelo administrador, não pelo app) pode usar.
     if (u.user.app_metadata?.pluggy !== true) return json({ erro: "nao_liberado" });
 
-    const cid = Deno.env.get("PLUGGY_CLIENT_ID"), sec = Deno.env.get("PLUGGY_CLIENT_SECRET");
+    const dono = u.user.app_metadata?.pluggy_chaves ?? null;
+    if (dono !== null && !/^[A-Z0-9]{2,30}$/.test(String(dono))) return json({ erro: "sem_chaves" });
+    const suf = dono === null ? "" : `_${dono}`;
+    const cid = (Deno.env.get(`PLUGGY_CLIENT_ID${suf}`) || "").trim(), sec = (Deno.env.get(`PLUGGY_CLIENT_SECRET${suf}`) || "").trim();
     if (!cid || !sec) return json({ erro: "sem_chaves" });
 
     const body = await req.json().catch(() => ({}));
@@ -46,7 +53,7 @@ Deno.serve(async (req) => {
     // 1º: itens guardados pelo administrador (app_metadata.pluggy_itens), pedido ou secret; 2º: listar na API
     const diag: string[] = [];
     let itens: string[] = (Array.isArray(u.user.app_metadata?.pluggy_itens) ? u.user.app_metadata.pluggy_itens : [])
-      .concat(Array.isArray(body.itens) ? body.itens : [], (Deno.env.get("PLUGGY_ITEMS") || "").split(","));
+      .concat(Array.isArray(body.itens) ? body.itens : [], (Deno.env.get(`PLUGGY_ITEMS${suf}`) || "").split(","));
     itens = [...new Set(itens.map((s: string) => String(s).trim()).filter(Boolean))];
     for (const path of ["/v2/items", "/items"]) {
       if (itens.length) break;
@@ -95,7 +102,7 @@ Deno.serve(async (req) => {
             return {
               user_id: u.user.id, tx_id: t.id, account_id: c.id, data: diaBR(t.date), descricao: t.description,
               valor: Math.abs(v), tipo: saida ? "saida" : "entrada", situacao: t.status, categoria_banco: t.category,
-              dados: { parcela: t.creditCardMetadata?.installmentNumber || null, parcelas: t.creditCardMetadata?.totalInstallments || null, pagador: t.paymentData?.payer?.name || null, recebedor: t.paymentData?.receiver?.name || null,
+              dados: { parcela: t.creditCardMetadata?.installmentNumber || null, parcelas: t.creditCardMetadata?.totalInstallments || null, compra: t.creditCardMetadata?.purchaseDate ? diaBR(t.creditCardMetadata.purchaseDate) : null, pagador: t.paymentData?.payer?.name || null, recebedor: t.paymentData?.receiver?.name || null,
                 // compra em outra moeda: quanto deu em reais (sem o IOF, que vem em outra linha)
                 ...(t.currencyCode && t.currencyCode !== "BRL" ? { moeda: t.currencyCode, valor_real: t.amountInAccountCurrency != null ? Math.abs(Number(t.amountInAccountCurrency)) : null } : {}) },
             };
