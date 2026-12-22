@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.40.1';
+  const VERSION = '2.41.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2193,7 +2193,7 @@
   function itemFatura(g) {
     const late = g.data < hoje();
     return `<div class="item" role="button" tabindex="0" data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">
-      <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
+      ${avFatura(g.tag)}
       <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">vence ${fmtCurto(g.data)} · ${g.n} compra${g.n > 1 ? 's' : ''}${late ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
       <div class="right"><div class="amount num">− ${fmt(g.valor)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">Marcar paga</button></div></div>`;
   }
@@ -2666,7 +2666,7 @@
     return `<div class="section-title">Suas contas <button data-go="contas">Ver todas</button></div>
       <div class="ct-grid">${lista.map(c => { const v = S.saldos[c.id] || 0, ob = contaObra(c.id); return `
         <button class="ct-c ${ob ? 'obra' : ''}" data-action="ver-conta" data-id="${c.id}">
-          <span class="ct-n">${esc(c.icone)} ${esc(c.nome)}</span>
+          <span class="ct-n">${icConta(c)} ${esc(c.nome)}</span>
           <b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b>
           <small>${ob ? '🏗️ caixa da obra' : contaBenef(c) ? '🍔 benefício · fora do total' : c.incluir_no_total ? (TIPOS_CONTA[c.tipo] || '') : 'fora do total'}</small>
         </button>`; }).join('')}</div>`;
@@ -2730,11 +2730,11 @@
 
   const LOGOS = [[/ita[uú]/i, 'itaú', '#ec7000', '#fff'], [/inter/i, 'inter', '#ff7a00', '#fff'], [/mercado ?pago/i, 'mp', '#fff', '#1d2b8f'], [/ifood/i, 'iF', '#ea1d2c', '#fff'], [/nubank|nu\b/i, 'nu', '#820ad1', '#fff'], [/cart[aã]o obra|caixa/i, 'cx', '#1c60ab', '#fff'],
     [/passa[ií]/i, 'passaí', '#0b3b8f', '#fff'], [/pierre/i, 'pierre', '#1e293b', '#fff'], [/bradesco/i, 'b', '#cc092f', '#fff'], [/banco do brasil|\bbb\b/i, 'BB', '#fcf000', '#003da5'],
-    [/santander/i, 'S', '#ec0000', '#fff'], [/\bc6\b/i, 'C6', '#1a1a1a', '#fff'], [/picpay/i, 'pp', '#21c25e', '#fff'], [/\bxp\b/i, 'xp', '#111', '#fff'], [/neon/i, 'ne', '#00b7ff', '#fff'], [/sicoob/i, 'sc', '#003641', '#7db61c'], [/btg/i, 'btg', '#0b2341', '#fff']];
-  // v2.38: o itaú com letra azul, como no cartão
-  LOGOS[0][3] = '#0d2a7a';
-  // Mercado Pago (v2.36): oval azul com aperto de mãos, no fundo branco, como o ícone do app
-  const MP_SVG = '<svg viewBox="0 0 48 48" width="86%" height="86%" aria-hidden="true"><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="#5ab4f2"/><path d="M3.5 22.5c6-4.5 12.5-4 18.5-1.5s13 3.3 22.3-1.2v6.6c-8.5 4.6-16 3.2-22 1S10 25 3.6 28.4z" fill="#fff"/><ellipse cx="24" cy="24" rx="21.5" ry="15" fill="none" stroke="#1d2b8f" stroke-width="2.4"/><g fill="#fff" stroke="#1d2b8f" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M41 18.6l-7.6 1.2-6.4 2.4-5.2 3.2c-1 .7-.5 2 .7 1.8l5-1.4 2.4.6 5.8 4.6 5.5-4.4z"/><path d="M7.2 18.8l6.6 1.3 4.4 2.2-6 5.7z"/><path d="M12.2 28.1l1.8-1.9c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.7 1.9c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7-.1-2.4z"/><path d="M15.4 30.5l2.4-2.6c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2.4 2.6c-.7.7-1.8.7-2.4 0-.7-.7-.7-1.7 0-2.4z"/><path d="M19.2 32.3l2-2.2c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-2 2.1c-.7.7-1.8.7-2.4 0-.7-.6-.7-1.6 0-2.3z"/><path d="M23 33.6l1.4-1.5c.7-.7 1.8-.7 2.4 0 .7.7.6 1.7 0 2.4l-1.4 1.4c-.7.7-1.8.7-2.4 0-.6-.6-.6-1.6 0-2.3z"/><path d="M27.4 26.3l4.2 3.4c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-3.5-2.8M29.8 31.8l1 .8c.6.5.7 1.4.2 2-.5.6-1.4.7-2 .2l-1.6-1.3M28.9 34.6c.5.6.4 1.4-.2 1.9s-1.4.4-1.9-.2l-.8-.8" fill="none"/></g></svg>';
+    [/santander/i, 'S', '#ec0000', '#fff'], [/\bc6\b/i, 'C6', '#1a1a1a', '#fff'], [/picpay/i, 'pp', '#21c25e', '#fff'], [/\bxp\b/i, 'xp', '#111', '#fff'], [/neon/i, 'ne', '#00b7ff', '#fff'], [/sicoob/i, 'sc', '#003641', '#7db61c'], [/btg/i, 'btg', '#0b2341', '#fff'],
+    [/pagbank|pagseguro/i, 'pag', '#5fae46', '#fff'], [/binance/i, 'bin', '#0b0e11', '#f0b90b'], [/\bokx\b/i, 'okx', '#000', '#fff']];
+  // v2.41: ícone igual ao do app no celular (icons/bancos/). Só uso pessoal: na versão vendida, esvaziar esta lista volta às letras
+  const ICONES_BANCO = { 'itaú': 'itau.webp', inter: 'inter.svg', mp: 'mercadopago.webp', iF: 'ifood.svg', cx: 'caixa.webp', nu: 'nubank.svg', C6: 'c6.webp', pp: 'picpay.svg', btg: 'btg.webp', pag: 'pagbank.svg', bin: 'binance.webp', okx: 'okx.webp' };
+  const iconeBanco = (k, sz) => ICONES_BANCO[k] ? `<span class="lg lg-app" style="width:${sz}px;height:${sz}px;background-image:url('icons/bancos/${ICONES_BANCO[k]}')"></span>` : '';
   // v2.38: bandeiras (desenho simples) e marca de cada cartão
   const BANDEIRAS = {
     master: { n: 'Mastercard', svg: '<svg viewBox="0 0 40 24" aria-hidden="true"><circle cx="14" cy="12" r="10" fill="#eb001b"/><circle cx="26" cy="12" r="10" fill="#f79e1b"/><path d="M20 4A10 10 0 0 1 20 20A10 10 0 0 1 20 4Z" fill="#ff5f00"/></svg>' },
@@ -2743,7 +2743,7 @@
     amex: { n: 'American Express', svg: '<svg viewBox="0 0 44 24" aria-hidden="true"><rect width="44" height="24" rx="4" fill="#2e77bc"/><text x="22" y="16" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="10" fill="#fff">AMEX</text></svg>' },
     hiper: { n: 'Hipercard', svg: '<svg viewBox="0 0 50 22" aria-hidden="true"><rect width="50" height="22" rx="5" fill="#b3131b"/><text x="25" y="15.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-style="italic" font-size="12" fill="#fff">Hiper</text></svg>' }
   };
-  const BANCOS_CARTAO = ['Itaú', 'Nubank', 'Inter', 'Mercado Pago', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Santander', 'C6', 'PicPay', 'Passaí', 'Pierre', 'XP', 'BTG'];
+  const BANCOS_CARTAO = ['Itaú', 'Nubank', 'Inter', 'Mercado Pago', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Santander', 'C6', 'PicPay', 'Passaí', 'Pierre', 'XP', 'BTG', 'PagBank'];
   // banco do cartão: o escolhido no cartão; senão pelo nome (Passaí, Nubank…); senão o da conta que paga a fatura
   function bancoCartao(c) {
     if (!c) return null; if (c.banco) return c.banco === '-' ? null : c.banco;
@@ -2798,7 +2798,7 @@
     const d = desc || ''; if (!d) return '';
     if (/fatura/i.test(d)) { const L = LOGOS.find(x => x[0].test(d)) || (/platinu/i.test(d) ? LOGOS[0] : null); if (L) return logoConta({ nome: d.match(L[0])[0] }, sz); }
     const L = LOJAS.find(x => x[0].test(d)); if (!L) return '';
-    const [, bg, fg, c] = L, svg = c.startsWith('<svg');
+    const [, bg, fg, c] = L, svg = c.startsWith('<svg'), ic = iconeBanco({ iFood: 'iF', MP: 'mp' }[c], sz); if (ic) return ic;
     return `<span class="lg lj${bg === '#fff' ? ' lg-mp' : ''}" style="width:${sz}px;height:${sz}px;background:${bg};color:${fg};font-size:${Math.round(sz * (c.length > 3 ? .27 : c.length > 2 ? .32 : .42))}px">${svg ? c : esc(c)}</span>`;
   }
   // logo de verdade: a foto que você escolhe em Editar conta → Logo (fica na sua área privada)
@@ -2806,10 +2806,19 @@
   function logoConta(c, sz = 36) {
     const u = logoFoto(c);
     if (u) return `<span class="lg lg-img" style="width:${sz}px;height:${sz}px;background-image:url('${esc(u)}')"></span>`;
+    if (c.icone && !LOGOS.some(x => x[0].test(c.nome || ''))) return `<span class="lg lg-emo" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz * .55)}px">${esc(c.icone)}</span>`;
     const L = LOGOS.find(x => x[0].test(c.nome || '')) || [null, (c.nome || '?').slice(0, 2).toLowerCase(), c.cor || '#555', '#fff'];
-    const mp = L[1] === 'mp';
-    return `<span class="lg${mp ? ' lg-mp' : ''}" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${mp ? MP_SVG : esc(L[1])}</span>`;
+    const ic = L[0] && iconeBanco(L[1], sz); if (ic) return ic;
+    return `<span class="lg" style="width:${sz}px;height:${sz}px;background:${L[2]};color:${L[3]};font-size:${Math.round(sz * (L[1].length > 3 ? .3 : .36))}px">${esc(L[1])}</span>`;
   }
+
+  // v2.41: o mesmo ícone em toda tela que mostra conta ou cartão; sem banco conhecido, fica o emoji escolhido
+  const temLogo = c => !!logoFoto(c) || LOGOS.some(x => x[0].test(c.nome || ''));
+  const icConta = (c, sz = 18) => temLogo(c) ? logoConta(c, sz) : esc(c.icone || '');
+  const avLogo = (lg, cor, emoji) => lg ? `<div class="avatar lj-av">${lg}</div>` : `<div class="avatar" style="background:${cor}">${emoji}</div>`;
+  const avConta = c => avLogo(temLogo(c) && logoConta(c, 44), hexA(c.cor, .18), esc(c.icone));
+  const cartaoDaTag = tag => listaCartoes().find(c => c.etiqueta === tag);
+  const avFatura = tag => { const c = cartaoDaTag(tag); return avLogo(c && logoCartao(c, 44), hexA('#7c6cff', .16), '💳'); };
 
   // atalhos no topo do Painel (estilo app do banco): ícone simples + nome, rola para o lado
   const AT_SVG = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -3320,7 +3329,7 @@
           <div class="section-title">Contas <button data-go="contas">Gerenciar</button></div>
           ${S.contas.filter(c => c.ativa).length ? `<div class="list">${S.contas.filter(c => c.ativa).map(c => `
             <div class="item" role="button" data-action="ver-conta" data-id="${c.id}">
-              <div class="avatar" style="background:${hexA(c.cor, .18)}">${esc(c.icone)}</div>
+              ${avConta(c)}
               <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo] || ''}${contaBenef(c) ? ' · benefício, fora do total' : c.incluir_no_total ? '' : ' · fora do total'}</div></div>
               <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
             </div>`).join('')}</div>` : `<div class="card empty" style="padding:22px">Nenhuma conta ainda.</div>`}
@@ -3655,7 +3664,7 @@
       ? `<div class="item" role="button" data-action="editar-fixa" data-id="${l.fixa_id}"><div class="avatar" style="background:${hexA(catVisual(l.categoria_id, m).cor, .16)}">${catVisual(l.categoria_id, m).icone}</div><div class="main"><div class="title">${esc(l.descricao)}</div><div class="meta">${fmtCurto(l.data)} · prevista · ${esc(cm[l.conta_id]?.nome || '?')}</div></div><div class="right"><div class="amount num ${l.tipo === 'receita' ? 'pos' : ''}">${fmtSigned(l.valor, l.tipo)}</div><span class="badge" style="background:var(--card-2);color:var(--muted)">prevista</span></div></div>`
       : itemLanc(l, { m, cm, showDate: true, showPaid: true, payBtn: l.data <= addDays(h, 31) });
     const linhaFatura = g => `<div class="item" role="button" ${g.pagamento ? `data-action="editar" data-id="${g.id}"` : `data-action="ver-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}"`}>
-        <div class="avatar" style="background:${hexA('#7c6cff', .16)}">💳</div>
+        ${avFatura(g.tag)}
         <div class="main"><div class="title">Fatura ${esc(nomeCartao(g.tag))}</div><div class="meta">${g.pagamento ? `paga em ${fmtCurto(g.data)} · pelo extrato` : `vence ${fmtCurto(g.data)} · ${g.n} lançamento${g.n > 1 ? 's' : ''}`}</div></div>
         <div class="right"><div class="amount num">− ${fmt(g.tot)}</div>${g.pend ? (g.data < h ? '<span class="badge late">atrasada</span>' : `<span class="badge pend">a pagar</span><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(g.tag)}" data-data="${g.data}">Marcar paga</button>`) : '<span class="badge ok">✓ paga</span>'}</div></div>`;
     // 3) fechamento: gastos por categoria (mês atual e passados)
@@ -3763,7 +3772,7 @@
     return `<div class="section-title">Faturas dos cartões <button data-go="cartoes">Ver cartões</button></div>
       <div class="list">${cs.map(c => { const R = resumoCartao(c), f = R.atual; return `
         <div class="item" role="button" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
-          <div class="avatar" style="background:${hexA(c.cor, .2)}">💳</div>
+          ${avLogo(logoCartao(c, 44), hexA(c.cor, .2), '💳')}
           <div class="main"><div class="title">Fatura ${esc(c.nome)}</div><div class="meta">Dia ${pad(c.dia_vencimento)} · ${f ? `próxima ${fmtCurto(f.data)} · ${f.n} lanç.` : 'sem fatura em aberto'}${R.faturas.length > 1 ? ` · +${R.faturas.length - 1} fatura${R.faturas.length > 2 ? 's' : ''} futura${R.faturas.length > 2 ? 's' : ''}` : ''}</div></div>
           <div class="right"><div class="amount num">${fmt(f ? f.tot : 0)}</div>${f ? `<span class="badge ${f.atrasada ? 'late' : 'pend'}">${f.atrasada ? 'atrasada' : f.fechada ? 'fechada' : 'aberta'}</span>` : ''}</div>
         </div>`; }).join('')}</div>`;
@@ -3842,7 +3851,7 @@
     return `${topbar('Contas', `Total ${fmt(total)}`, `<button class="icon-btn" data-action="nova-conta" aria-label="Nova conta">${ICON.plus}</button>`, 'mais')}
       ${S.contas.length ? `<div class="list" style="margin-top:6px">${S.contas.map(c => `
         <div class="item" role="button" data-action="ver-conta" data-id="${c.id}" style="${c.ativa ? '' : 'opacity:.5'}">
-          <div class="avatar" style="background:${hexA(c.cor, .18)}">${esc(c.icone)}</div>
+          ${avConta(c)}
           <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo]}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}${c.ativa ? '' : ' · desativada'}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
           <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
         </div>`).join('')}</div>` : `<div class="card empty"><div class="e">🏦</div>Nenhuma conta. Toque no <b>+</b>.</div>`}
@@ -3875,9 +3884,9 @@
     const X = S.cx, c = X && S.contas.find(k => k.id === X.id);
     if (!c) { S.view = 'contas'; return viewContas(); }
     const saldo = S.saldos[c.id] || 0, h = hoje();
-    const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="icon-btn" data-action="cx-voltar" aria-label="Voltar">${ICON.back}</button><div style="min-width:0"><h1>${esc(c.icone)} ${esc(c.nome)}</h1><div class="sub">${TIPOS_CONTA[c.tipo] || ''}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}</div></div></div><button class="icon-btn" data-action="editar-conta" data-id="${c.id}" aria-label="Editar conta">✏️</button></header>`;
+    const head = `<header class="topbar"><div style="display:flex;align-items:center;gap:10px;min-width:0"><button class="icon-btn" data-action="cx-voltar" aria-label="Voltar">${ICON.back}</button><div style="min-width:0"><h1>${icConta(c, 28)} ${esc(c.nome)}</h1><div class="sub">${TIPOS_CONTA[c.tipo] || ''}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}</div></div></div><button class="icon-btn" data-action="editar-conta" data-id="${c.id}" aria-label="Editar conta">✏️</button></header>`;
     const outras = S.contas.filter(k => k.ativa || k.id === c.id);
-    const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${esc(k.icone)} ${esc(k.nome)}</button>`).join('')}<button class="chip" data-action="imp-conta" data-id="${c.id}">📥 Importar extrato</button></div>`;
+    const chips = `<div class="chips" style="margin-top:4px">${outras.map(k => `<button class="chip ${k.id === c.id ? 'on' : ''}" data-action="cx-conta" data-id="${k.id}">${icConta(k)} ${esc(k.nome)}</button>`).join('')}<button class="chip" data-action="imp-conta" data-id="${c.id}">📥 Importar extrato</button></div>`;
     const dupl = l => /^DUPLICADO:/i.test(l.observacao || '');
     const pendTodos = [...new Map([...(S.pend || []), ...(S.posPend || []), ...(X.lista || [])].filter(l => !l.pago && !dupl(l) && (l.conta_id === c.id || l.conta_destino_id === c.id)).map(l => [l.id, l])).values()];
     const pendSoma = pendTodos.reduce((t, l) => t + deltaConta(l, c.id), 0);
@@ -4179,7 +4188,7 @@
         catsHtml = `<div class="field-label"><span>Categoria</span></div><div class="catgrid">${lista.map(catBtn).join('')}<button class="cat" data-act="cats-all"><span class="e" style="background:var(--card-2)">⋯</span><span class="l">Todas</span></button></div>${subRow}`;
       }
     }
-    const contaChips = (sel, attr) => `<div class="chips" style="padding-top:0">${contas.map(c => `<button class="chip ${sel === c.id ? 'on' : ''}" ${attr}="${c.id}">${esc(c.icone)} ${esc(c.nome)}</button>`).join('')}</div>`;
+    const contaChips = (sel, attr) => `<div class="chips" style="padding-top:0">${contas.map(c => `<button class="chip ${sel === c.id ? 'on' : ''}" ${attr}="${c.id}">${icConta(c)} ${esc(c.nome)}</button>`).join('')}</div>`;
     const h = hoje();
     const dataChips = [[h, 'Hoje'], [addDays(h, -1), 'Ontem']];
     const tituloSheet = F.id ? (F.fixa_id ? 'Editar (conta fixa)' : 'Editar lançamento') : 'Novo lançamento';
@@ -4191,7 +4200,7 @@
       ${!F.id && F.dicaValor ? `<div class="dica-valor">💡 Os 2 últimos números são os <b>centavos</b>: R$ 4,50 = 4 5 0. Valor redondo? Use o <b>00</b>: 4 e 00 = R$ 4,00.</div>` : ''}
       ${catsHtml}
       <div class="field-label"><span>${F.tipo === 'transferencia' ? 'De' : 'Conta'}</span></div>
-      ${F.tipo === 'despesa' && listaCartoes().length ? contaChips(F.cartao ? null : F.conta_id, 'data-conta').replace('</div>', listaCartoes().map(c => `<button class="chip ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">💳 ${esc(c.nome)}</button>`).join('') + '</div>') : contaChips(F.conta_id, 'data-conta')}
+      ${F.tipo === 'despesa' && listaCartoes().length ? contaChips(F.cartao ? null : F.conta_id, 'data-conta').replace('</div>', listaCartoes().map(c => `<button class="chip ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">${logoCartao(c, 18) || '💳'} ${esc(c.nome)}</button>`).join('') + '</div>') : contaChips(F.conta_id, 'data-conta')}
       ${F.cartao ? `<div class="muted" style="font-size:12.5px;margin:-2px 2px 4px">${F.cartaoNovo ? `Compra no cartão: entra na fatura que vence em <b>${fmtCurto(vencDaCompra(listaCartoes().find(c => c.etiqueta === F.cartao), F.data))}</b>.` : `Compra no cartão ${esc(nomeCartao(F.cartao))}. A data abaixo é o vencimento da fatura.`}</div>` : ''}
       ${F.tipo === 'transferencia' ? `<div class="field-label"><span>Para</span></div>${contaChips(F.conta_destino_id, 'data-destino')}` : ''}
       <div class="field-label"><span>${F.cartao ? (F.cartaoNovo ? 'Data da compra' : 'Vencimento da fatura') : 'Data'}</span></div>
@@ -4555,7 +4564,7 @@
       <div class="ct-logo">${logoEnv ? '<div class="spinner"></div>' : logoPrev()}
         <label class="btn ghost ct-logo-b">${logoP ? 'Trocar foto' : 'Usar foto do logo'}<input id="c-logo" type="file" accept="image/*" hidden></label>
         ${logoP ? '<button class="btn-link" data-act="sem-logo" type="button">Tirar</button>' : ''}</div>
-      <div class="faint" style="font-size:12px;margin:4px 2px 0;line-height:1.45">Dica: tire um print do logo no app do banco e recorte só o logo. O meio da foto vira o círculo.</div>
+      <div class="faint" style="font-size:12px;margin:4px 2px 0;line-height:1.45">Dica: tire um print do logo no app do banco e recorte só o logo. O meio da foto vira o ícone.</div>
       <div class="field-label">Ícone</div><div class="swatches">${ICONES_CONTA.map(i => `<button class="swatch ${icone === i ? 'on' : ''}" data-icone="${i}" type="button" style="width:38px;height:38px;font-size:19px;background:var(--card)">${i}</button>`).join('')}</div>
       <div class="field-label">Cor</div><div class="swatches">${CORES.map(k => `<button class="swatch ${cor === k ? 'on' : ''}" data-cor="${k}" type="button" style="background:${k}"></button>`).join('')}</div>
       ${switchRow('c-total', 'Somar no saldo total', c.incluir_no_total, 'Desligue para investimentos ou contas de terceiros')}
@@ -4940,7 +4949,7 @@
       const real = F.real[c.id] != null ? F.real[c.id] : (salvo ? salvo.real : calc);
       const dif = Math.round((real - calc) * 100) / 100;
       return `<div class="fe-row" data-conta="${c.id}">
-        <div class="fe-n"><span>${esc(c.icone || '')} ${esc(c.nome)}</span><small>pelo app: ${fmt(calc)}</small></div>
+        <div class="fe-n"><span>${icConta(c)} ${esc(c.nome)}</span><small>pelo app: ${fmt(calc)}</small></div>
         <input class="fe-in num" inputmode="decimal" data-conta="${c.id}" data-calc="${calc}" value="${String(real.toFixed(2)).replace('.', ',')}" aria-label="Saldo real ${esc(c.nome)}">
         <div class="fe-d num ${Math.abs(dif) < 0.005 ? 'ok' : 'neg'}" data-dif="${c.id}">${Math.abs(dif) < 0.005 ? '✓ bateu' : (dif > 0 ? '+ ' : '− ') + fmt(Math.abs(dif))}</div>
       </div>`;
@@ -5162,7 +5171,7 @@
       </div>
       ${prox.length ? `<div class="section-title">Vencimentos</div><div class="list">${prox.map(x => `
         <div class="item" role="button" data-action="ver-fatura" data-tag="${esc(x.c.etiqueta)}" data-data="${x.f.data}">
-          <div class="avatar" style="background:${hexA(x.c.cor, .22)}">💳</div>
+          ${avLogo(logoCartao(x.c, 44), hexA(x.c.cor, .22), '💳')}
           <div class="main"><div class="title">${esc(x.c.nome)}${x.c.final ? ` <span class="faint">•${esc(x.c.final)}</span>` : ''}</div><div class="meta">vence ${fmtCurto(x.f.data)} · ${x.f.fechada ? 'fechada' : `fecha ${fmtCurto(x.f.fech)}`} · ${x.f.n} compra${x.f.n > 1 ? 's' : ''}${x.f.atrasada ? ' · <span class="neg">atrasada</span>' : ''}</div></div>
           <div class="right"><div class="amount num">${fmt(x.f.tot)}</div><button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(x.c.etiqueta)}" data-data="${x.f.data}">Marcar paga</button></div></div>`).join('')}</div>` : ''}
       <div class="section-title">Custo dos cartões por mês</div>
