@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.39.0';
+  const VERSION = '2.39.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -390,8 +390,8 @@
       [[-1, 'PIX ENVIADO PADARIA PAO QUENTE', 18.5, 'saida'], [-5, 'NETFLIX.COM', 44.9, 'saida'], [-6, 'RENDIMENTO POUPANCA', 0.42, 'entrada'], [-9, 'PAG FATURA PLATINUM', 584.2, 'saida']]
         .forEach(([d, t, v, k], i) => movs.push({ tx_id: 'd-n' + i, account_id: 'demo-itau', data: addDays(h, d), descricao: t, valor: v, tipo: k }));
       return { contas: [
-        { account_id: 'demo-itau', item_id: 'demo', banco: 'Itaú', nome: 'Conta corrente', tipo: 'BANK', final: '4521', saldo: 412.63, conta_id: null, atualizado_em: new Date().toISOString() },
-        { account_id: 'demo-plat', item_id: 'demo', banco: 'Itaú', nome: 'Platinum', tipo: 'CREDIT', final: '9927', saldo: 584.2, dados: { limite: 6000, disponivel: 5415.8, vence: addDays(h, 5) }, conta_id: null, atualizado_em: new Date().toISOString() }
+        { account_id: 'demo-itau', item_id: 'demo', banco: 'MeuPluggy', nome: 'itau', tipo: 'BANK', final: '4521', saldo: 412.63, conta_id: null, atualizado_em: new Date().toISOString() },
+        { account_id: 'demo-plat', item_id: 'demo', banco: 'MeuPluggy', nome: 'ITAU MASTERCARD PLATINUM', tipo: 'CREDIT', final: '9927', saldo: 584.2, dados: { limite: 6000, disponivel: 5415.8, vence: addDays(h, 5) }, conta_id: null, atualizado_em: new Date().toISOString() }
       ], movs };
     }
   }
@@ -1035,7 +1035,10 @@
   // v2.39 DIRETO DO BANCO (Open Finance pelo Pluggy, uso pessoal). O que vem do banco fica
   // guardado à parte (banco_mov) e só vira lançamento quando a pessoa confere e toca em Importar.
   // =====================================================================
-  const bcConta = b => b.conta_id && contaMap()[b.conta_id] ? b.conta_id : (S.contas.find(c => c.ativa && !/^cart/i.test(semAcento(c.nome)) && (semAcento(b.banco || '').includes(semAcento(c.nome)) || semAcento(c.nome).includes(semAcento(b.banco || '-')))) || {}).id || null;
+  // O Pluggy pessoal chama todo banco de "MeuPluggy": o nome de verdade vem da conta corrente da mesma conexão
+  const bcNomeBanco = t => { const x = semAcento(t || ''); return /itau|passai/.test(x) ? 'Itaú' : /inter\b/.test(x) ? 'Inter' : /mercado ?pago/.test(x) ? 'Mercado Pago' : /nubank|nu pag/.test(x) ? 'Nubank' : /bradesco/.test(x) ? 'Bradesco' : /santander/.test(x) ? 'Santander' : /caixa/.test(x) ? 'Caixa' : /brasil|\bbb\b/.test(x) ? 'Banco do Brasil' : /c6/.test(x) ? 'C6' : /picpay/.test(x) ? 'PicPay' : null; };
+  const bcBanco = b => { if (b.banco && !/meu ?pluggy/i.test(b.banco)) return b.banco; const irm = ((S.bco && S.bco.contas) || []).filter(x => x.item_id === b.item_id); const base = irm.find(x => x.tipo !== 'CREDIT') || b; return bcNomeBanco(base.nome) || bcNomeBanco(b.nome) || base.nome || 'Banco'; };
+  const bcConta = b => b.conta_id && contaMap()[b.conta_id] ? b.conta_id : (S.contas.find(c => c.ativa && !/^cart/i.test(semAcento(c.nome)) && (semAcento(bcBanco(b)).includes(semAcento(c.nome)) || semAcento(c.nome).includes(semAcento(bcBanco(b))))) || {}).id || null;
   async function carregarBanco(sync = false) {
     if (!api.banco) return;
     S.bco = Object.assign(S.bco || {}, { busy: true }); if (sync) render();
@@ -1056,11 +1059,11 @@
     const quando = contas.length ? contas.map(c => c.atualizado_em).sort().pop() : null;
     const opts = sel => `<option value="">Não ligar</option>${S.contas.filter(c => c.ativa && !/^cart/i.test(semAcento(c.nome))).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}`;
     const linhaB = b => { const cid = bcConta(b), n = (B.movs || []).filter(m => m.account_id === b.account_id).length, app = cid ? (S.saldos[cid] || 0) : null, dif = app == null || b.saldo == null ? null : Math.round((+b.saldo - app) * 100) / 100;
-      return `<div class="bc-l">${logoConta({ nome: b.banco || b.nome }, 38)}<div class="bc-m"><div class="or-t"><b>${esc(b.banco || b.nome)}${b.final ? ` <small class="muted">•${esc(b.final)}</small>` : ''}</b><b class="num">${b.saldo == null ? '' : fmt(+b.saldo)}</b></div>
+      return `<div class="bc-l">${logoConta({ nome: bcBanco(b) }, 38)}<div class="bc-m"><div class="or-t"><b>${esc(bcBanco(b))}${b.final ? ` <small class="muted">•${esc(b.final)}</small>` : ''}</b><b class="num">${b.saldo == null ? '' : fmt(+b.saldo)}</b></div>
         <small>${cid ? (dif === 0 ? '✅ bate com o app' : `no app ${fmt(app)} · <span class="${dif ? 'warn' : ''}">diferença ${fmt(dif)}</span>`) : 'Escolha a conta do app abaixo'}</small>
         <div class="bc-acts"><select class="input bc-sel" data-bcl="${esc(b.account_id)}">${opts(cid)}</select>${cid ? `<button class="btn ${n ? '' : 'ghost'} bc-btn" data-action="bc-conferir" data-acc="${esc(b.account_id)}" ${n ? '' : 'disabled'}>${n ? `Conferir ${n} novo${n > 1 ? 's' : ''}` : 'Nada novo'}</button>` : ''}</div>
         ${cid && contaObra(cid) ? '<small class="faint">Esta conta é do controle separado: o que entrar daqui já vai sugerido para ele.</small>' : ''}</div></div>`; };
-    const linhaC = c => { const d = c.dados || {}; return `<div class="bc-l">${logoConta({ nome: c.banco || c.nome }, 38)}<div class="bc-m"><div class="or-t"><b>💳 ${esc(c.nome || 'Cartão')}${c.final ? ` <small class="muted">•${esc(c.final)}</small>` : ''}</b><b class="num">${c.saldo == null ? '' : fmt(+c.saldo)}</b></div>
+    const linhaC = c => { const d = c.dados || {}; return `<div class="bc-l">${logoConta({ nome: bcBanco(c) }, 38)}<div class="bc-m"><div class="or-t"><b>💳 ${esc(c.nome || 'Cartão')}${c.final ? ` <small class="muted">•${esc(c.final)}</small>` : ''}</b><b class="num">${c.saldo == null ? '' : fmt(+c.saldo)}</b></div>
         <small>fatura no banco${d.vence ? ` · vence ${fmtCurto(String(d.vence).slice(0, 10))}` : ''}${d.disponivel != null ? ` · livre ${fmt(+d.disponivel)}` : ''}</small></div></div>`; };
     return `<div class="section-title">🔗 Direto do banco<small>${B.busy ? 'Buscando…' : quando ? `Atualizado ${fmtCurto(quando.slice(0, 10))} às ${quando.slice(11, 16) ? new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}` : 'Ainda não buscou'}</small></div>
       <div class="card bc-card">
@@ -1074,7 +1077,7 @@
     const b = (S.bco.contas || []).find(x => x.account_id === acc), conta = b && bcConta(b); if (!conta) return;
     const lin = (S.bco.movs || []).filter(m => m.account_id === acc).map(m => ({ data: m.data, valor: m.tipo === 'saida' ? -Math.abs(+m.valor) : Math.abs(+m.valor), desc: m.descricao || '', tx: m.tx_id }));
     if (!lin.length) return;
-    await montarImp(conta, lin, `${b.banco || 'Banco'} (direto do banco)`, 'banco'); S.imp.banco = true; render(); window.scrollTo(0, 0);
+    await montarImp(conta, lin, `${bcBanco(b)} (direto do banco)`, 'banco'); S.imp.banco = true; render(); window.scrollTo(0, 0);
   }
   function mountImportar() {
     if (!S.imp && api.banco && !(S.bco && (S.bco.ok || S.bco.busy))) carregarBanco();
