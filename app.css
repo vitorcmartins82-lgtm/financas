@@ -718,7 +718,7 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .pl-cn { flex: 1; display: flex; flex-direction: column; font-size: 15.5px; font-weight: 600; }
 .pl-cn small { font-weight: 400; color: var(--muted); font-size: 13px; }
 .pl-conta b { font-size: 15.5px; }
-.lg { display: inline-grid; place-items: center; border-radius: 50%; font-weight: 800; letter-spacing: -.03em; flex: none; }
+.lg { display: inline-grid; place-items: center; border-radius: 23%; font-weight: 800; letter-spacing: -.03em; flex: none; }
 .pl-aviso { width: 100%; display: flex; justify-content: space-between; margin-top: 10px; background: rgba(227,25,44,.14); border: 1px solid rgba(227,25,44,.4); color: var(--text); border-radius: 16px; padding: 12px 14px; font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
 .pl-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .pl-card { color: var(--text); font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 16px; }
@@ -921,8 +921,8 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 .pr-hb { width: 100%; display: block; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 18px 18px 16px; cursor: pointer; }
 .pr-hero .pl-big { margin-bottom: 10px; }
 .pr-logos { display: flex; align-items: center; }
-.pr-logos .lg { margin-right: -7px; box-shadow: 0 0 0 2px #000; font-size: 9px !important; }
-.pr-logos em { font-style: normal; font-size: 13px; color: rgba(255,255,255,.65); margin-left: 16px; }
+.pr-logos .lg { margin-right: 6px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2); font-size: 9px !important; }
+.pr-logos em { font-style: normal; font-size: 13px; color: rgba(255,255,255,.65); margin-left: 6px; white-space: nowrap; }
 .pr-hero .pl-contas { margin: 0 18px 10px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 4px; }
 .pr-hero .pl-conta { color: #fff; }
 .pr-hero .pl-cn small { color: rgba(255,255,255,.65); }
@@ -1088,7 +1088,6 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .pl-saldo.vasco .pl-k, :root[data-marca="merreis"] .pl-saldo.vasco .pl-cn small, :root[data-marca="merreis"] .pr-logos em { color: rgba(255,255,255,.85); }
 :root[data-marca="merreis"] .pl-saldo.vasco .pl-contas, :root[data-marca="merreis"] .pr-hero .pl-contas { border-top-color: rgba(255,255,255,.25); }
 :root[data-marca="merreis"] .pl-saldo.vasco .pl-conta b.neg, :root[data-marca="merreis"] .hero .neg { color: #fff; }
-:root[data-marca="merreis"] .pr-logos .lg { box-shadow: 0 0 0 2px #e64f75; }
 :root[data-marca="merreis"] .hero .forecast, :root[data-marca="merreis"] .hero .placar, :root[data-marca="merreis"] .hero .pill { background: rgba(255,255,255,.16); border-color: transparent; }
 :root[data-marca="merreis"] .or-bar.big { background: rgba(255,255,255,.25); }
 :root[data-marca="merreis"] .or-hero .or-bar i.ok { background: #fff; }
@@ -1116,7 +1115,6 @@ i.out { background: #f5a524; } i.in { background: var(--green); } i.late { backg
 :root[data-marca="merreis"] .pl-saldo.vasco, :root[data-marca="merreis"] .hero, :root[data-marca="merreis"] .cc-resumo { border: 3px solid var(--stk); box-shadow: 5px 5px 0 var(--sh); border-radius: 20px; }
 :root[data-marca="merreis"] .pr-hero { transform: rotate(-1deg); margin: 4px 4px 14px; }
 :root[data-marca="merreis"] .pl-big, :root[data-marca="merreis"] .or-hero .num { font-family: 'Bowlby One', Fredoka, sans-serif; font-weight: 400; letter-spacing: -.01em; }
-:root[data-marca="merreis"] .pr-logos .lg { box-shadow: 0 0 0 2px var(--stk); }
 :root[data-marca="merreis"] .at-i { border: 2.5px solid var(--stk); box-shadow: 3px 3px 0 var(--sh); background: var(--card); }
 
 :root[data-marca="merreis"] .recado { background: var(--card); margin: 12px 2px 14px; }
@@ -1280,8 +1278,14 @@ b.warn { color: #b45309; }
 .ct-partes { display: flex; flex-wrap: wrap; gap: 6px; } .ct-partes span { background: var(--card-2); border-radius: 10px; padding: 4px 9px; font-size: 13px; }
 .or-sem { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; } .or-sem small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
-.ccard-n .lg { vertical-align: -6px; margin-right: 2px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); } .pr-cards .lg { margin-left: -4px; box-shadow: 0 0 0 1.5px var(--card); }
+.ccard-n .lg { vertical-align: -6px; margin-right: 2px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); } .pr-cards .lg { margin-left: 4px; box-shadow: 0 0 0 1.5px var(--card); }
 .lg-mp { box-shadow: inset 0 0 0 1px #d5dbe8; }
+/* v2.41: ícones dos bancos iguais aos do celular, sem anel em volta */
+.lg-app { background: center/cover no-repeat; }
+.lg-emo { background: #fff; }
+.pr-logos .lg-emo { font-size: 15px !important; }
+h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
+.lg.lg-app, .cc-marca .lg-app, .pb-ccm .lg-app, .pr-cards .lg-app { box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.28); }
 
 /* v2.38 cartão com cara de cartão */
 .cc-face { position: relative; overflow: hidden; background: var(--cc); background: linear-gradient(135deg, var(--cc) 0%, color-mix(in srgb, var(--cc) 62%, #000) 100%); }
