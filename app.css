@@ -387,11 +387,6 @@ textarea.input { height: 70px; padding: 10px 12px; resize: vertical; }
 .det-tot { margin: 6px 4px 4px; }
 .det-v { font-size: 36px; font-weight: 800; letter-spacing: -.03em; }
 .det-tot .muted { font-size: 14px; }
-.mbars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 190px; margin: 16px 0 18px; }
-.mbar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; height: 100%; padding: 0; }
-.mbar i { display: block; width: 100%; max-width: 44px; border-radius: 999px; background: var(--card-2); min-height: 10px; transition: height .25s; }
-.mbar b { font-size: 11.5px; font-weight: 650; color: var(--muted); letter-spacing: .04em; }
-.mbar.on b { color: var(--text); }
 .ghost-btn { box-shadow: none; margin-top: 12px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; }
 
 /* ---- Cartões ---- */
@@ -1416,3 +1411,39 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .cs-conv .cs-cod { font-size: 30px; font-weight: 800; letter-spacing: 6px; margin: 12px 0; }
 .cs-conv .btn, .sheet-body a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .cs-chip-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; }
+
+/* v2.46 gráficos de categoria */
+.gr { padding: 16px; }
+.gr-f { font-size: 14px; line-height: 1.45; color: var(--muted); } .gr-f b { color: var(--text); }
+.gr-nota { font-size: 12px; line-height: 1.45; margin-top: 12px; }
+.ring-wrap.ro { width: min(270px, 74vw); margin: 0 auto 14px; }
+.ro .ring-c { pointer-events: none; padding: 0 25%; } .ro .ring-v { font-size: 21px; } .ro .ring-c .muted { font-size: 13px; }
+.ro-n { font-size: 13px; font-weight: 700; line-height: 1.2; margin-bottom: 2px; }
+.ro circle[data-action] { cursor: pointer; pointer-events: stroke; transition: opacity .15s; outline: none; }
+.ro-e text { font-size: 15px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.ro-leg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+.ro-leg button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 4px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.ro-leg button.on { background: var(--card-2); }
+.ro-leg i, .gr-leg i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ro-leg span { flex: 1; min-width: 0; line-height: 1.2; } .ro-leg b { font-size: 12px; color: var(--muted); }
+.co { position: relative; display: grid; gap: 8px; align-items: end; height: 194px; margin-top: 12px; }
+.co-c { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 194px; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--muted); cursor: pointer; }
+.co-c em { position: relative; z-index: 2; padding: 0 2px; border-radius: 4px; background: var(--card); font-style: normal; font-size: 11px; line-height: 16px; white-space: nowrap; } .co-c b { height: 24px; line-height: 28px; font-size: 12px; font-weight: 600; }
+.co-c.on em, .co-c.on b { color: var(--text); font-weight: 800; }
+.co-p { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 34px; border-radius: 5px 5px 0 0; overflow: hidden; opacity: .5; }
+.co-c.on .co-p { opacity: 1; } .co-p i { display: block; min-height: 0; }
+.co-md { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--text); opacity: .55; pointer-events: none; z-index: 1; }
+.gr-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12.5px; color: var(--muted); } .gr-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.gr-leg i.md { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--text); opacity: .7; }
+.dv-v { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.bh { display: flex; flex-direction: column; gap: 12px; } .bh-l { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; } button.bh-l { cursor: pointer; }
+.bh-t { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; } .bh-t > span { min-width: 0; overflow-wrap: anywhere; } .bh-t small { color: var(--muted); font-size: 12px; white-space: nowrap; } .bh-t b { white-space: nowrap; }
+.bh-b { display: block; height: 9px; margin-top: 5px; border-radius: 4px; background: var(--card-2); overflow: hidden; } .bh-b i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.mu-l, .mu-h { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .9fr) 82px; gap: 6px; align-items: center; }
+.mu-l { width: 100%; min-height: 42px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.mu-l > b { text-align: right; font-size: 13px; white-space: nowrap; } .mu-n { display: flex; align-items: center; gap: 5px; min-width: 0; line-height: 1.2; } .mu-n i { font-style: normal; flex: none; } .mu-n span { min-width: 0; overflow-wrap: anywhere; }
+.mu-h { margin: 10px 0 2px; } .mu-h span { display: flex; justify-content: space-between; gap: 6px; } .mu-h em { font-style: normal; font-size: 10.5px; line-height: 1.15; color: var(--muted); } .mu-h em + em { text-align: right; }
+.mu-b { position: relative; height: 14px; } .mu-b::before { content: ''; position: absolute; left: 50%; top: -14px; bottom: -14px; border-left: 1px solid var(--line); }
+.mu-b i { position: absolute; top: 0; height: 100%; min-width: 2px; } .mu-b i.up { left: 50%; background: var(--red); border-radius: 0 4px 4px 0; } .mu-b i.dn { right: 50%; background: var(--green); border-radius: 4px 0 0 4px; }
+.gbar { height: 6px; margin: 5px 0 4px; border-radius: 99px; background: var(--card-2); overflow: hidden; } .gbar i { display: block; height: 100%; border-radius: 99px; }
+@media (max-width: 370px) { .ro-leg { grid-template-columns: 1fr; } .gr { padding: 14px; } .mu-l { font-size: 12px; } .mu-l > b { font-size: 12px; } }
