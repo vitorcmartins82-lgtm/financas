@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.47.0';
+  const VERSION = '2.48.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
