@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.46.0';
+  const VERSION = '2.47.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2850,19 +2850,20 @@
   ];
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
   // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
-  const PAINEL_ESSENCIAL = ['saldo', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
-  const PAINEL_PADRAO = { v: 2, ordem: [...PAINEL_ESSENCIAL, ...BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k))], off: BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k)), jeito: 'resumo' };
+  const PAINEL_ESSENCIAL = ['saldo', 'categorias', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
+  const PAINEL_PADRAO = { v: 3, ordem: [...PAINEL_ESSENCIAL, ...BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k))], off: BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k)), jeito: 'resumo' };
   function cfgPainel() {
     let c = S.painelCfg || store.get('fin_painel', null) || PAINEL_PADRAO;
     if (!(c.v >= 2)) c = { ...PAINEL_PADRAO, jeito: c.jeito || 'resumo' }; // quem tinha o Painel cheio passa para o enxuto (dá para religar tudo)
     const ordem = (c.ordem || []).filter(k => BLOCO[k]);
     const off = (c.off || []).filter(k => BLOCO[k]);
     if (!ordem.includes('areceber') && ordem.includes('apagar')) { ordem.splice(ordem.indexOf('apagar') + 1, 0, 'areceber'); if (off.includes('apagar')) off.push('areceber'); } // v2.43: entra logo depois de A pagar
+    if (c.v < 3) { [ordem, off].forEach(x => { const i = x.indexOf('categorias'); if (i >= 0) x.splice(i, 1); }); ordem.splice(ordem.indexOf('saldo') + 1, 0, 'categorias'); } // v2.47: categorias passam a ficar logo depois do saldo (dá para tirar)
     BLOCOS.forEach(b => { if (!ordem.includes(b.k)) ordem.push(b.k); }); // bloco novo entra no fim
     return { ordem, off, jeito: c.jeito || 'resumo' };
   }
   async function salvarPainel(c) {
-    c = { jeito: cfgPainel().jeito, ...c, v: 2 };
+    c = { jeito: cfgPainel().jeito, ...c, v: 3 };
     S.painelCfg = c; store.set('fin_painel', c); render();
     try { await api.meta.set('painel', c); } catch (e) { /* fica salvo neste aparelho */ }
   }
@@ -3402,8 +3403,9 @@
           ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') : ''}
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
+      const onde = blocosOn().includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
       const tiles = [];
-      blocosOn().filter(k => k !== 'saldo').forEach(k => {
+      blocosOn().filter(k => k !== 'saldo' && !(k === 'categorias' && P.modo !== 'obra')).forEach(k => {
         let t = null; try { t = T[k] && T[k](); } catch (e) { console.warn('resumo', k, e); }
         if (!t) return;
         const b = BLOCO[k];
@@ -3412,7 +3414,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}<div class="pr-lista">${tiles.join('')}</div>
+      return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
 
@@ -3592,6 +3594,7 @@
     if (S.lancPer && S.lancPer.key === key) { S.lancPer.lista = lista; if (S.view === 'lancamentos') renderLancList(); }
   }
 
+  const abasLanc = on => `<div class="seg abas-lc">${[['lista', '📋 Lista', 'data-go="lancamentos"'], ['cat', '📊 Categorias', 'data-action="abas-cat"']].map(([k, n, a]) => `<button class="${on === k ? 'on' : ''}" aria-pressed="${on === k}" ${a}>${n}</button>`).join('')}</div>`;
   function viewLancamentos() {
     const cm = contaMap();
     const filtros = [['todos', 'Tudo'], ['receita', 'Entradas'], ['despesa', 'Saídas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar e receber'], ['classificar', 'A classificar']];
@@ -3601,8 +3604,9 @@
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
     const fcPai = fc && fc.pai_id ? catMap()[fc.pai_id] : null;
-    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${fcPai ? esc(fcPai.nome) + ' › ' : ''}${esc(fc.nome)} ✕</button><button class="chip" data-action="editar-cat-atual">✏️</button>` : `<button class="chip" data-action="ver-cat" data-id="">📊 Por categoria</button>`;
+    const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${fcPai ? esc(fcPai.nome) + ' › ' : ''}${esc(fc.nome)} ✕</button><button class="chip" data-action="editar-cat-atual">✏️</button>` : '';
     return `${topbar('Lançamentos')}
+      ${S.filtroCat ? '' : abasLanc('lista')}
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
@@ -5135,7 +5139,7 @@
     return [...xs.slice(0, max - 1), { key: '_outras', nome: 'Outras', icone: '•••', cor: '#8b93a1', tot: resto.reduce((t, g) => t + g.tot, 0), n: resto.length }];
   }
   // rosca tocável: uma fatia por categoria; tocar mostra o valor no meio. g = de qual tela é a escolha (S.fatia[g])
-  function rosca(arr, g, rotulo, extra = '') {
+  function rosca(arr, g, rotulo, extra = '', legenda = true) {
     const fs = fatiasDe(arr), tot = fs.reduce((t, x) => t + x.tot, 0), sel = fs.find(x => x.key === (S.fatia || {})[g]);
     const r = 80, C = 2 * Math.PI * r, gap = fs.length > 1 ? 2.5 : 0; let off = 0, segs = '', emo = '';
     fs.forEach(x => {
@@ -5148,14 +5152,14 @@
     const meio = sel ? `<div class="ro-n">${esc(sel.nome)}</div><div class="num ring-v">${fmtCompacto(sel.tot)}</div><div class="muted">${pct(sel.tot, tot)}${sel.n && sel.key === '_outras' ? ` · ${sel.n} categorias` : ''}</div>`
       : `<div class="num ring-v">${fmtCompacto(tot)}</div><div class="muted">${rotulo}</div>${extra ? `<div class="faint ring-p">${extra}</div>` : ''}`;
     return `<div class="ring-wrap ro"><svg viewBox="0 0 200 200" class="anel" role="group" aria-label="${esc(rotulo)}"><g transform="rotate(-90 100 100)">${segs}</g><g class="ro-e" aria-hidden="true">${emo}</g></svg><div class="ring-c" aria-live="polite">${meio}</div></div>
-      <div class="ro-leg">${fs.map(x => `<button class="${sel === x ? 'on' : ''}" aria-pressed="${sel === x}" data-action="fatia" data-g="${g}" data-k="${esc(x.key)}"><i style="background:${x.cor}"></i><span>${esc(x.nome)}</span><b class="num">${pct(x.tot, tot)}</b></button>`).join('')}</div>`;
+      ${!legenda ? '' : `<div class="ro-leg">${fs.map(x => `<button class="${sel === x ? 'on' : ''}" aria-pressed="${sel === x}" data-action="fatia" data-g="${g}" data-k="${esc(x.key)}"><i style="background:${x.cor}"></i><span>${esc(x.nome)}</span><b class="num">${pct(x.tot, tot)}</b></button>`).join('')}</div>`}`;
   }
-  // os 7 meses até "ate"; busca mês a mês porque o banco devolve no máximo 1.000 linhas por vez
+  // os 7 meses até "ate" + 2 à frente (compras que já estão nas próximas faturas); busca mês a mês porque o banco devolve no máximo 1.000 linhas por vez
   async function carregarHist(ate) {
     if (S.pcHist && S.pcHist.ate === ate) return S.pcHist.p;
     const H = S.pcHist = { ate, lista: null };
     H.p = (async () => {
-      try { H.lista = (await Promise.all(Array.from({ length: 7 }, (_, i) => { const { ini, fim } = mesRange(addMeses(ate, i - 6)); return api.lanc.range(ini, fim); }))).flat(); }
+      try { H.lista = (await Promise.all(Array.from({ length: 9 }, (_, i) => { const { ini, fim } = mesRange(addMeses(ate, i - 6)); return api.lanc.range(ini, fim); }))).flat(); }
       catch (e) { H.lista = []; toast('Erro ao carregar: ' + e.message); }
       return H.lista;
     })();
@@ -5175,7 +5179,7 @@
   // os até 3 meses anteriores ao escolhido em que o app já era usado (mês sem gasto na categoria conta como zero)
   const antesDe = (ms, sel, usado) => ms.filter(m => m < sel && usado(m)).slice(-3);
   // nome do lugar sem o que o banco e o app põem em volta ("Cartão Platinum: Tiptop Bar (2/3)" → "Tiptop Bar")
-  const lugarDe = l => String(l.descricao || '').replace(/^cart[aã]o [^:]{2,20}:\s*/i, '').replace(/^(compra )?(no )?(d[eé]bito|cr[eé]dito)\s*-?\s*/i, '').replace(/\s*\([^)]*\)\s*$/g, '').replace(/\s+(parcela\s*)?\d{1,2}\s*\/\s*\d{1,2}$/i, '').trim();
+  const lugarDe = l => { const n = String(l.descricao || '').replace(/^cart[aã]o [^:]{2,20}:\s*/i, '').replace(/^(compra )?(no )?(d[eé]bito|cr[eé]dito)\s*-?\s*/i, '').replace(/\s*\([^)]*\)\s*$/g, '').replace(/\s+(parcela\s*)?\d{1,2}\s*\/\s*\d{1,2}$/i, '').trim(); return /[a-zà-ú]/.test(n) ? n : n.split(' ').map((w, i) => i && /^(DE|DO|DA|DOS|DAS|E)$/.test(w) ? w.toLowerCase() : w[0] ? w[0] + w.slice(1).toLowerCase() : w).join(' '); };
   function lugares(lista) {
     const m = catMap(), g = {};
     lista.forEach(l => { const n = lugarDe(l) || catLabel(l.categoria_id, m), k = semAcento(n), x = g[k] || (g[k] = { nome: n, v: 0, n: 0 }); x.v += +l.valor; x.n++; });
@@ -5215,52 +5219,72 @@
       <div class="mu-h" aria-hidden="true"><span></span><span><em>gastou menos</em><em>gastou mais</em></span><span></span></div>${up.map(lin).join('')}${dn.map(lin).join('')}
       ${semDet ? '<div class="faint gr-nota">Nos meses em que a fatura do cartão foi lançada em um valor só (“Fatura sem detalhe”), não dá para saber a categoria. Por isso esta comparação ainda é aproximada.</div>' : ''}</div>`;
   }
-  // diversão: quanto foi, como vem vindo e em quais lugares
+  // compra no cartão conta no mês em que a fatura vence: avisa o que já está nas próximas, para ninguém achar que sumiu
+  function proximas(xs, sel) {
+    const g = {}; xs.filter(l => mesDe(l.data) > sel).forEach(l => { const k = mesDe(l.data); g[k] = (g[k] || 0) + +l.valor; });
+    const ks = Object.keys(g).sort().filter(k => g[k] > 0.004), k = ks[0]; if (!k) return '';
+    return `<button class="px" data-action="ir-mes" data-m="${k}"><span>💳</span><span><b>Mais ${fmt(g[k])} já ${k > mesDe(hoje()) ? 'marcados para' : 'em'} ${nomeMes(k).split(' ')[0]}</b><small>Compra no cartão conta no mês em que a fatura vence.</small></span><em>Ver ›</em></button>`;
+  }
+  // diversão: quanto foi, como vem vindo e cada saída, também as que caem em outra fatura
   function graficoDiversao(ms, lista, sel, totMes) {
     const m = catMap(), ids = obraIds(), t = S.cats.find(c => !c.pai_id && ehDiversao(c, m)); if (!t) return '';
-    const xs = lista.filter(l => l.tipo === 'despesa' && !isAjuste(l) && noCaixa(l, ids) && ehDiversao(m[l.categoria_id], m)), doMes = xs.filter(l => mesDe(l.data) === sel);
-    const val = k => xs.filter(l => mesDe(l.data) === k).reduce((s, l) => s + +l.valor, 0), v = val(sel), p = totMes ? v / totMes * 100 : 0, lg = lugares(doMes).slice(0, 5);
+    const xs = lista.filter(l => l.tipo === 'despesa' && !isAjuste(l) && noCaixa(l, ids) && ehDiversao(m[l.categoria_id], m)), nm = k => nomeMes(k).split(' ')[0];
+    const val = k => xs.filter(l => mesDe(l.data) === k).reduce((s, l) => s + +l.valor, 0), v = val(sel), p = totMes ? v / totMes * 100 : 0, cor = corCat(t);
     if (!xs.length) return `<div class="section-title">🎉 Diversão</div><div class="card gr"><div class="gr-f">Nada em ${esc(t.nome)} ainda. Bares, passeios e viagens lançados nessa categoria aparecem aqui.</div></div>`;
-    const cor = corCat(t);
-    return `<div class="section-title">🎉 Diversão</div><div class="card gr"><div class="dv-v num">${fmt(v)}</div>
-      <div class="gr-f">${v ? `De cada R$ 100 gastos em ${nomeMes(sel).split(' ')[0]}, <b>R$ ${p < 1 ? 'menos de 1' : Math.round(p)}</b> ${Math.round(p) <= 1 ? 'foi' : 'foram'} para se divertir.` : `Nada em ${nomeMes(sel).split(' ')[0]}.`}</div>
-      ${ms.length > 1 ? colunas(ms, k => [{ cor, v: val(k), nome: 'Diversão' }], sel, 0) : ''}
-      ${lg.length ? `<div class="field-label" style="margin-top:14px">Onde foi</div>${barrasH(lg.map(x => ({ ...x, det: vezes(x.n) })), cor)}` : ''}
-      <button class="verdet" data-action="abrir-det" data-kind="cat" data-id="${t.id}">Ver detalhes</button></div>`;
+    const px = addMeses(ms[ms.length - 1], 1), mx = val(px) > 0.004 ? [...ms, px].slice(-7) : ms;
+    const quando = l => compraDe(l) || l.data, idas = [...xs].sort((x, y) => quando(y).localeCompare(quando(x))), vis = S.dvTodas ? idas : idas.slice(0, 5);
+    const linha = l => { const k = mesDe(l.data), v2 = catVisual(l.categoria_id, m), fora = k !== sel;
+      return `<button class="dv-l" data-action="${fora ? 'ir-mes' : 'abrir-det'}" data-m="${k}" data-kind="cat" data-id="${esc(l.categoria_id)}"><span class="dv-i" style="background:${hexA(cor, .2)}">${esc(v2.icone)}</span><span class="dv-m"><b>${esc(lugarDe(l) || v2.nome || 'Diversão')}</b><small>${fmtCurto(quando(l))}${fora ? ` · <u>conta em ${nm(k)}</u>` : ''}</small></span><b class="num">${fmt(+l.valor)}</b></button>`; };
+    return `<div class="section-title">🎉 Diversão</div><div class="card gr dv" style="--dv:${cor}"><div class="dv-top"><small>Em ${nm(sel)}</small><div class="dv-v num">${fmt(v)}</div>
+      <div>${v ? `De cada R$ 100 gastos, <b>R$ ${p < 1 ? 'menos de 1' : Math.round(p)}</b> ${Math.round(p) <= 1 ? 'foi' : 'foram'} para se divertir.` : 'Nenhuma saída contada neste mês.'}</div></div>
+      ${proximas(xs, sel)}
+      ${mx.length > 1 ? colunas(mx, k => [{ cor, v: val(k), nome: 'Diversão' }], sel, 0) : ''}
+      <div class="field-label" style="margin-top:16px">Suas últimas saídas</div>${vis.map(linha).join('')}
+      ${idas.length > 5 ? `<button class="verdet" data-action="dv-todas">${S.dvTodas ? 'Mostrar menos' : `Mostrar as ${idas.length}`}</button>` : ''}
+      <button class="btn ghost" data-action="abrir-det" data-kind="cat" data-id="${t.id}" style="margin-top:10px">Abrir Diversão</button></div>`;
+  }
+
+  // cartão grande do Painel: para onde o dinheiro foi, só com desenho e porcentagem (o valor aparece ao tocar)
+  function cardOnde() {
+    const R = agregarCategorias(S.atual || [], 'despesa', 'cats'), fs = fatiasDe(R.arr, 6), r = 40, C = 2 * Math.PI * r; let off = 0;
+    if (!R.tot) return `<button class="pq" data-action="ver-cat" data-id=""><span class="pq-t">📊 Para onde vai o dinheiro</span><small>Os gastos do mês aparecem aqui por categoria.</small></button>`;
+    const segs = fs.map(x => { const L = x.tot / R.tot * C, el = `<circle r="${r}" cx="50" cy="50" fill="none" stroke="${x.cor}" stroke-width="18" stroke-dasharray="${Math.max(L - 1.6, .8).toFixed(2)} ${(C - Math.max(L - 1.6, .8)).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`; off += L; return el; }).join('');
+    const top = R.arr.filter(x => x.tot > 0.004).slice(0, 4);
+    return `<button class="pq" data-action="ver-cat" data-id=""><span class="pq-t">📊 Para onde vai o dinheiro</span>
+      <span class="pq-c"><span class="pq-r"><svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(-90 50 50)">${segs}</g></svg><i>${esc(top[0].icone)}</i></span>
+      <span class="pq-l">${top.map(x => `<span><i style="background:${x.cor}">${esc(x.icone)}</i><span>${esc(x.nome)}</span><b class="num">${pct(x.tot, R.tot)}</b></span>`).join('')}</span></span>
+      <span class="pq-b">Ver todas as categorias ›</span></button>`;
+  }
+
+  // categorias em figurinhas: uma por categoria, toque abre
+  function figCats(arr, tot, cmp, tipo) {
+    return `<div class="fg">${arr.map(g => {
+      const d = cmp && cmp(g), at = g.kind ? `data-action="abrir-det" data-kind="${g.kind}" data-id="${esc(g.id)}"` : '', T = at ? 'button' : 'div';
+      const st = d == null || Math.abs(d) < 20 ? '' : `<small class="${(d > 0) === (tipo === 'receita') ? 'ok' : 'bad'}">${d > 0 ? '▲' : '▼'} R$ ${Math.round(Math.abs(d)).toLocaleString('pt-BR')} ${d > 0 ? 'a mais' : 'a menos'}</small>`;
+      return `<${T} class="fg-c" ${at} style="--c:${g.cor}"><span class="fg-h"><i>${esc(g.icone)}</i><em class="num">${pct(g.tot, tot)}</em></span><span class="fg-n">${esc(g.nome)}</span><b class="num">${fmt(g.tot)}</b><span class="fg-b"><i style="width:${Math.max(g.tot / (tot || 1) * 100, 2).toFixed(1)}%"></i></span>${g.prev ? `<small>${fmt(g.prev)} ${tipo === 'receita' ? 'a receber' : 'a pagar'}</small>` : st}</${T}>`; }).join('')}</div>`;
   }
 
   function viewPorCategoria() {
     const tipo = S.pcTipo || 'despesa';
     const modo = tipo === 'receita' ? 'cats' : (S.pcModo || 'cats');
     const R = agregarCategorias(S.lancMes || [], tipo, modo);
-    S.expand = S.expand || new Set();
-    const unico = R.arr.length === 1;
-    const cardHtml = (g, totRef, unico, nota) => {
-      const aberto = unico || S.expand.has(g.key);
-      const subs = aberto ? `<div class="gsubs">${g.subs.map(x => `<div class="gsub ${x.kind ? 'click' : ''}" ${x.kind ? `role="button" data-action="abrir-det" data-kind="${x.kind}" data-id="${esc(x.id)}"` : ''}>
-            <div class="gsub-i">${esc(x.icone)}</div><div class="gsub-n">${esc(x.nome)}${x.prev ? `<small>${tipo === 'receita' ? 'a receber' : 'a pagar'} ${fmt(x.prev)}</small>` : ''}</div><div class="num">${fmt(x.tot)}</div></div>`).join('')}
-          ${g.kind ? `<button class="verdet" data-action="abrir-det" data-kind="${g.kind}" data-id="${esc(g.id)}">Ver detalhes</button>` : ''}</div>` : '';
-      return `<div class="gcard ${aberto ? 'open' : ''}">
-        <div class="gcard-h" role="button" data-action="expandir" data-k="${esc(g.key)}">
-          <div class="gicon" style="background:${g.cor}">${esc(g.icone)}</div>
-          <div class="gname"><div>${esc(g.nome)}</div><div class="gbar"><i style="width:${(totRef ? g.tot / totRef * 100 : 0).toFixed(1)}%;background:${g.cor}"></i></div><div class="muted">${nota || pct(g.tot, totRef)}${g.prev ? ` · ${fmt(g.prev)} ${tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
-          <div class="num gval ${tipo === 'receita' ? 'pos' : ''}">${fmt(g.tot)}</div><div class="chev">${aberto ? '▴' : '▾'}</div>
-        </div>${subs}</div>`;
-    };
-    const cards = R.arr.map(g => cardHtml(g, R.tot, unico)).join('');
     // Pessoal: o Caixa da obra aparece à parte (não soma no gasto pessoal)
     const O = S.caixa === 'pessoal' ? agregarCategorias(S.lancMes || [], tipo, 'cats', { soObra: true }) : null;
-    const obraCards = O && O.arr.length ? `<div class="section-title">${esc(CX())} · fora do pessoal</div><div class="gcards">${O.arr.map(g => cardHtml({ ...g, key: 'obra:' + g.key }, O.tot, false, '🏗️ obra')).join('')}</div>` : '';
+    const obraCards = O && O.arr.length ? `<div class="section-title">${esc(CX())} · fora do pessoal</div>${figCats(O.arr, O.tot, null, tipo)}` : '';
     const rotulo = tipo === 'receita' ? 'entradas no mês' : 'gastos no mês';
     const H = S.pcHist && S.pcHist.ate === histAte() ? S.pcHist.lista : null;
-    let graf = '<div class="loading" style="height:120px"><div class="spinner"></div></div>';
+    let graf = '<div class="loading" style="height:120px"><div class="spinner"></div></div>', cmp = null;
     if (H) {
       const todos = mesesHist(histAte()), A = {}; todos.forEach(x => { A[x] = agregarCategorias(H.filter(l => mesDe(l.data) === x), tipo, modo); });
       const ms = semVazios(todos, x => A[x].tot > 0.004 || x === S.mes);
-      graf = graficoMeses(ms, A, R.arr, S.mes, tipo) + (tipo === 'despesa' && S.caixa !== 'obra' ? graficoDiversao(ms, H, S.mes, R.tot) + graficoMudou(ms, A, S.mes) : '');
+      const gasto = tipo === 'despesa' && S.caixa !== 'obra', ant = antesDe(ms, S.mes, x => A[x].tot > 0.004);
+      if (ant.length) cmp = g => g.kind ? g.tot - ant.reduce((t, x) => t + ((A[x].arr.find(y => y.key === g.key) || {}).tot || 0), 0) / ant.length : null;
+      graf = (gasto ? graficoDiversao(ms, H, S.mes, R.tot) : '') + graficoMeses(ms, A, R.arr, S.mes, tipo) + (gasto ? graficoMudou(ms, A, S.mes) : '');
     }
     const lm = S.lancMes || [], cmN = contaMap(), idsN = obraIds(), inclui = tipo !== 'despesa' || S.caixa === 'obra' ? [] : [lm.some(l => l.tipo === 'despesa' && contaBenef(cmN[l.conta_id]) && noCaixa(l, idsN)) && 'o que foi pago com iFood/benefício', lm.some(l => l.tipo === 'despesa' && (l.etiquetas || []).includes('holerite')) && 'os descontos do salário'].filter(Boolean);
-    return `${topbar('Por categoria', 'Para onde o dinheiro foi', '', S.pcVolta || 'lancamentos')}
+    const sel = R.arr.find(g => g.key === (S.fatia || {}).pc), um = R.arr[0];
+    return `${topbar('Categorias', 'Para onde o dinheiro foi', '', S.pcVolta || 'lancamentos')}
+      ${abasLanc('cat')}
       ${caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
@@ -5268,14 +5292,14 @@
         <button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button>
       </div>
       <div class="chips" style="justify-content:center;margin-top:10px">${[['despesa', 'Saídas'], ['receita', 'Entradas']].map(([k, n]) => `<button class="chip ${tipo === k ? 'on' : ''}" data-action="pc-tipo" data-t="${k}">${n}</button>`).join('')}</div>
-      ${tipo === 'despesa' ? `<div class="seg pill-seg">${[['cats', 'Categorias'], ['grupos', 'Grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
-      <div class="card gr" style="margin-top:14px">${rosca(R.arr, 'pc', rotulo, R.prev ? `${fmt(R.prev)} ainda ${tipo === 'receita' ? 'vai entrar' : 'a pagar'}` : '')}
-        ${inclui.length ? `<div class="faint gr-nota">Aqui entra também ${inclui.join(' e ')}, por isso o total pode ser maior que o do Resumo do mês.</div>` : ''}</div>
-      ${graf}
+      <div class="card gr ro-card">${rosca(R.arr, 'pc', rotulo, R.prev ? `${fmt(R.prev)} ainda ${tipo === 'receita' ? 'vai entrar' : 'a pagar'}` : '', false)}
+        ${sel && sel.kind ? `<button class="btn" data-action="abrir-det" data-kind="${sel.kind}" data-id="${esc(sel.id)}">Abrir ${esc(sel.nome)} ›</button>` : um && tipo === 'despesa' ? `<div class="ro-fr">${esc(um.icone)} <b>${esc(um.nome)}</b> foi o que mais pesou: ${pct(um.tot, R.tot)} do mês.<br><small>Toque nas cores para ver cada uma.</small></div>` : ''}</div>
       <div class="section-title">${tipo === 'receita' ? 'Todas as entradas' : modo === 'grupos' ? 'Todos os grupos' : 'Todas as categorias'}</div>
-      <div class="gcards">${cards || `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}</div>
+      ${tipo === 'despesa' ? `<div class="seg pill-seg" style="margin-bottom:12px">${[['cats', 'Uma por uma'], ['grupos', 'Em grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
+      ${R.arr.length ? figCats(R.arr, R.tot, cmp, tipo) : `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}
+      ${graf}
       ${obraCards}
-      <div class="faint" style="font-size:12px;margin:12px 4px">Toque para abrir; toque numa subcategoria ou em "Ver detalhes" para ver os lançamentos e o histórico. ${S.caixa === 'pessoal' ? `Em Pessoal, ${esc(CX())} aparece à parte e não soma no total; "Não é gasto" fica de fora.` : ''}</div>`;
+      <div class="faint" style="font-size:12px;line-height:1.5;margin:14px 4px">Toque numa categoria para ver as subcategorias, os lugares e cada gasto. As setas comparam com a média dos 3 meses anteriores.${inclui.length ? ` Aqui entra também ${inclui.join(' e ')}, por isso o total pode ser maior que o do Resumo do mês.` : ''}${S.caixa === 'pessoal' && O && O.arr.length ? ` ${esc(CX())} aparece à parte e não soma no total.` : ''}</div>`;
   }
 
   // ---------- Tela de detalhe da categoria / grupo ----------
@@ -5337,6 +5361,7 @@
     return `${head}
       <div class="det-tot"><div class="num det-v">${fmt(tot)}</div><div class="muted">${R.tipo === 'receita' ? 'Entradas' : 'Gastos'} em ${nomeMes(sel)}${prev ? ` · ${fmt(prev)} ${R.tipo === 'receita' ? 'a receber' : 'a pagar'}` : ''}</div></div>
       <div class="card gr" style="margin-top:12px">${frase}${colunas(ms, x => [{ cor: R.cor, v: porMes[x], nome: R.nome }], sel, md)}${md ? '<div class="gr-leg"><span><i class="md"></i>média</span></div>' : ''}</div>
+      ${proximas(doTipo, sel)}
       ${subs}${onde}
       <div class="section-title">Lançamentos</div>${corpo}`;
   }
@@ -5794,6 +5819,9 @@
       case 'editar-cartao': abrirCartao(listaCartoes().find(c => c.etiqueta === a.dataset.tag)); break;
       case 'nova-compra': abrirLancamento(null, { cartao: a.dataset.tag }); break;
       case 'pc-tipo': S.pcTipo = a.dataset.t; S.fatia = { ...S.fatia, pc: null }; render(); break;
+      case 'abas-cat': if (S.view !== 'porcat') { if ((S.per || 'mes') !== 'mes' || !S.lancMes) { S.mes = mesDe(hoje()); S.lancMes = S.atual; } S.filtroCat = null; go('porcat'); } break;
+      case 'dv-todas': S.dvTodas = !S.dvTodas; render(); break;
+      case 'ir-mes': { S.mes = a.dataset.m; if (S.view === 'catdet' && S.det) { S.det.ate = S.mes > S.det.ate ? S.mes : S.det.ate; S.det.hist = null; S.det.all = false; } render(); const mm = S.mes, { ini, fim } = mesRange(mm); const xs = mm === mesDe(hoje()) ? S.atual : await api.lanc.range(ini, fim); if (S.mes === mm) S.lancMes = xs; if (S.view === 'catdet') await carregarDetalhe(); render(); window.scrollTo(0, 0); break; }
       case 'fatia': { const { g, k } = a.dataset; S.fatia = { ...S.fatia, [g]: (S.fatia || {})[g] === k ? null : k }; render(); break; }
       case 'pc-modo': S.pcModo = a.dataset.m; S.fatia = { ...S.fatia, pc: null }; render(); break;
       case 'lc-fut': S.lcFut = !S.lcFut; renderLancList(); break;
