@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.48.0';
+  const VERSION = '2.48.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -128,6 +128,38 @@
     });
     const q = async p => { const { data, error } = await p; if (error) throw error; return data; };
     let uid = null;
+    // v2.48.1 configurações na tabela "preferencias" (supabase/005_preferencias.sql), não mais dentro do login:
+    // o que está no login viaja em todo pedido e, grande demais, faz o servidor recusar a busca no banco e as fotos.
+    const NO_LOGIN = ['nome', 'senha_ok', 'email', 'email_verified', 'phone_verified', 'sub']; // pequenos, continuam no login
+    const semTabela = e => !!e && (e.code === 'PGRST205' || e.code === '42P01');
+    let prefP = null, renovou = false;
+    async function lerPrefs() {
+      const linhas = async () => { const { data, error } = await sb.from('preferencias').select('chave,valor'); if (error) throw error; return Object.fromEntries(data.map(x => [x.chave, x.valor])); };
+      const { data: u, error } = await sb.auth.getUser(); if (error) throw error;
+      const login = (u.user && u.user.user_metadata) || {};
+      let tab; try { tab = await linhas(); } catch (e) { if (semTabela(e)) return { tab: null, login }; throw e; }
+      const velhas = Object.keys(login).filter(k => !NO_LOGIN.includes(k) && login[k] != null);
+      if (velhas.length) {
+        const faltam = velhas.filter(k => !(k in tab));
+        if (faltam.length) { await q(sb.from('preferencias').upsert(faltam.map(k => ({ chave: k, valor: login[k] })), { onConflict: 'user_id,chave', ignoreDuplicates: true })); tab = await linhas(); }
+        // só limpa o login depois de ver tudo guardado na tabela
+        if (velhas.every(k => k in tab)) { try { await q(sb.auth.updateUser({ data: Object.fromEntries(velhas.map(k => [k, null])) })); } catch (e) { /* tenta de novo na próxima abertura */ } }
+      }
+      // o acesso guardado no aparelho ainda carrega os dados antigos: troca por um novo, pequeno
+      if (!renovou) { const { data: s } = await sb.auth.getSession(); if (((s.session && s.session.access_token) || '').length > 6000) { renovou = true; try { await sb.auth.refreshSession(); } catch (e) {} } }
+      return { tab, login };
+    }
+    // as telas pedem várias configurações seguidas: uma leitura serve para todas por 2 segundos
+    const prefs = () => { if (!prefP) { const p = prefP = lerPrefs(); const solta = () => { if (prefP === p) prefP = null; }; p.then(() => setTimeout(solta, 2000), solta); } return prefP; };
+    const prefGet = async k => { const { tab, login } = await prefs(); const v = tab && !NO_LOGIN.includes(k) ? tab[k] : login[k]; return v == null ? null : JSON.parse(JSON.stringify(v)); };
+    const prefSet = async (k, v) => {
+      const { tab } = await prefs();
+      try {
+        if (!tab || NO_LOGIN.includes(k)) return await q(sb.auth.updateUser({ data: { [k]: v } }));
+        if (v == null) return await q(sb.from('preferencias').delete().eq('chave', k));
+        return await q(sb.from('preferencias').upsert({ chave: k, valor: v, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id,chave' }));
+      } finally { prefP = null; }
+    };
     const crud = (table, order) => ({
       list: () => q(sb.from(table).select('*').order(order[0], { ascending: true }).order(order[1] || 'criado_em', { ascending: true })),
       save: async o => {
@@ -140,7 +172,7 @@
     return {
       demo: false,
       async session() { const { data } = await sb.auth.getSession(); uid = data.session?.user?.id || null; return data.session?.user || null; },
-      onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => { uid = s?.user?.id || null; cb(ev, s?.user || null); }); },
+      onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => { const antes = uid; uid = s?.user?.id || null; if (uid !== antes) { prefP = null; renovou = false; } cb(ev, s?.user || null); }); },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; uid = data.user.id; return data.user; },
       signOut: () => sb.auth.signOut(),
       resetPw: email => q(sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })),
@@ -150,12 +182,12 @@
       contas: crud('contas', ['ordem', 'nome']),
       cats: crud('categorias', ['ordem', 'nome']),
       fixas: crud('fixas', ['dia_vencimento', 'descricao']),
-      // cartões: usa a tabela "cartoes" se existir; senão guarda nos dados do próprio usuário (sem mudar o banco)
+      // cartões: usa a tabela "cartoes" se existir; senão guarda nas preferências da pessoa
       cartoes: (() => {
         const tabela = crud('cartoes', ['ordem', 'nome']);
         let meta = null;
-        const ler = async () => { const { data } = await sb.auth.getUser(); return (data.user && data.user.user_metadata && data.user.user_metadata.cartoes) || []; };
-        const gravar = list => q(sb.auth.updateUser({ data: { cartoes: list } }));
+        const ler = async () => (await prefGet('cartoes')) || [];
+        const gravar = list => prefSet('cartoes', list);
         const ord = l => l.sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(b.nome));
         return {
           async list() { try { const r = await tabela.list(); meta = false; return r; } catch (e) { meta = true; return ord(await ler()); } },
@@ -172,10 +204,7 @@
         };
       })(),
       async saldos() { const r = await q(sb.from('saldos').select('*')); return Object.fromEntries(r.map(x => [x.conta_id, Number(x.saldo)])); },
-      meta: {
-        async get(k) { const { data } = await sb.auth.getUser(); return (data.user && data.user.user_metadata && data.user.user_metadata[k]) ?? null; },
-        set: (k, v) => q(sb.auth.updateUser({ data: { [k]: v } }))
-      },
+      meta: { get: prefGet, set: prefSet },
       lanc: {
         range: (ini, fim) => q(sb.from('lancamentos').select('*').gte('data', ini).lte('data', fim).order('data', { ascending: false }).order('criado_em', { ascending: false })),
         pendentes: ate => q(sb.from('lancamentos').select('*').eq('pago', false).lte('data', ate).order('data')),
