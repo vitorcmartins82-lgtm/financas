@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.48.1';
+  const VERSION = '2.50.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -595,6 +595,9 @@
     try { S.metas = (await api.meta.get('metas')) || []; } catch (e) { S.metas = S.metas || []; }
     try { S.recursos = (await api.meta.get('recursos')) || null; } catch (e) { S.recursos = S.recursos || null; }
     try { S.controle = (await api.meta.get('controle')) || null; } catch (e) { S.controle = S.controle || null; }
+    try { S.jeito = (await api.meta.get('jeito')) || 'atual'; } catch (e) { S.jeito = S.jeito || 'atual'; }
+    try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
+    if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
     if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
@@ -707,7 +710,7 @@
     if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
-    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle'].includes(v)) S.view = v;
+    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo'].includes(v)) S.view = v;
     render();
   }
 
@@ -775,12 +778,14 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras };
+    navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = VIEWS_PROJ.includes(S.view) || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : S.view === 'jogo' && jeitoNovo() ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas');
+    if (S.view === 'projeto' && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
@@ -804,6 +809,322 @@
     render();
     window.scrollTo(0, 0);
   }
+
+  // =====================================================================
+  // v2.50 JEITO NOVO (meta "jeito" = 'novo'): Início simples com o Bichim no papel principal + PROJETOS.
+  // Desligado para todo mundo até a pessoa ligar em Mais; voltar é um toque. Nenhum lançamento, saldo ou a Casa muda.
+  // PROJETOS (meta "projetos"): nome, quanto planejou, partes, guardado (só anotação) e extras.
+  // O gasto do projeto É um lançamento normal, com as etiquetas proj:<id> e parte:<id>. Marcar ou tirar nunca mexe no valor nem no saldo.
+  // =====================================================================
+  const ART = window.BICHIM_ART;
+  const jeitoNovo = () => BICHIM && S.jeito === 'novo';
+  const VIEWS_PROJ = ['projetos', 'proj-novo', 'proj-montar', 'projeto', 'proj-extras'];
+  const r2 = v => Math.round((+v || 0) * 100) / 100;
+  const fmtP = v => { const n = r2(v); return n % 1 ? fmt(n) : fmt(n).replace(/,00$/, ''); }; // nos projetos, valor redondo sem centavos
+  const pjTag = (l, k) => { const t = (l.etiquetas || []).find(x => x.startsWith(k + ':')); return t ? t.slice(k.length + 1) : null; };
+  const semTagProj = ts => (ts || []).filter(t => !/^(proj|parte):/.test(t));
+  const pjPor = id => (S.projetos || []).find(p => p.id === id) || null;
+  const pjAtivos = () => (S.projetos || []).filter(p => !p.fim_em);
+  const pjModelo = p => ART.MD[p.mod] || ART.MD.zero;
+  const pjLancs = p => (S.pjLanc || {})[p.id] || [];
+  const pjValor = l => l.tipo === 'despesa' ? +l.valor : l.tipo === 'receita' ? -l.valor : 0;
+  const pjGasto = (p, parte) => r2(pjLancs(p).filter(l => parte === undefined || (p.partes.some(x => x.id === pjTag(l, 'parte')) ? pjTag(l, 'parte') : null) === parte).reduce((t, l) => t + pjValor(l), 0));
+  function pjConta(p) {
+    const h = hoje(), total = +p.total || 0, sv = r2((p.guardado || []).reduce((t, g) => t + +g.v, 0)), sp = pjGasto(p), apagar = r2(pjLancs(p).filter(l => !l.pago).reduce((t, l) => t + pjValor(l), 0));
+    const base = sv > 0 ? sv : total, tem = r2(base - sp), falta = Math.max(0, r2(total - sv)), dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+    const rolando = !!(p.ini && p.fim && p.ini <= h && h <= p.fim), resta = rolando ? dias(h, p.fim) + 1 : 0;
+    return { total, sv, sp, apagar, tem, falta, rolando, dia: rolando ? Math.max(0, Math.floor(tem / resta)) : 0, nDia: rolando ? dias(p.ini, h) + 1 : 0, nDias: rolando ? dias(p.ini, p.fim) + 1 : 0, meses: p.ini && p.ini > h ? Math.max(1, mesesAte(p.ini.slice(0, 7))) : 0 };
+  }
+  async function carregarProjLanc(ids) {
+    const novo = { ...(S.pjLanc || {}) };
+    await Promise.all(ids.map(async id => { try { novo[id] = await api.lanc.porEtiqueta('proj:' + id); } catch (e) { console.warn('projeto', e); } }));
+    S.pjLanc = novo;
+  }
+  // sempre parte da lista que está no servidor: outro aparelho pode ter mudado o projeto. Se a leitura falhar, não grava nada.
+  async function pjMudar(fn, msg, desfazer) {
+    try { const lista = (await api.meta.get('projetos')) || [], nova = fn(lista) || lista; await api.meta.set('projetos', nova); S.projetos = nova; }
+    catch (e) { console.error(e); toast('Não consegui salvar o projeto: ' + (e.message || e)); return false; }
+    render(); if (msg) toast(msg, desfazer && 'Desfazer', desfazer); return true;
+  }
+  const pjEditar = (id, fn, msg, desfazer) => pjMudar(l => { const p = l.find(x => x.id === id); if (!p) throw new Error('ele não existe mais'); fn(p); return l; }, msg, desfazer);
+
+  // ---------- o Bichim: cena, fala com dica e versão pequena ----------
+  // fala = { m: humor, q: frase, d: dica, go, a: acessório, t: objeto }. Regras: toda piada vem com dica útil; no aperto, sem piada.
+  const bxCena = (cena, placa, x, f) => `<div class="bx-cena">${cena}<span class="bx-placa">${placa}</span><div class="bx-bi" style="left:calc(${x.toFixed(3)} * (100% - 156px))">${ART.bich(f.m, f.m === 'calmo' ? '' : f.a || '', f.m === 'calmo' ? '' : f.t || '')}</div></div>`;
+  const bxFala = (f, x, mais) => `<div class="bx-fala" style="--x:clamp(24px,calc(${x.toFixed(3)} * (100% - 156px) + 62px),calc(100% - 50px))"><q>${f.q}</q><p><b>Dica:</b> ${f.d}</p>${mais || f.go ? `<div class="bx-fb">${mais ? '<button data-action="bx-mais">Fala mais, Bichim</button>' : ''}${f.go ? `<button ${jogoGo(f.go)}>Ver isso ›</button>` : ''}</div>` : ''}</div>`;
+  const bxMini = (m, a, t, q, d = '') => `<div class="bx-mini">${ART.bich(m, a, t)}<div><q>${q}</q>${d ? `<p>${d}</p>` : ''}</div></div>`;
+  const bxVez = fs => fs[(S.bxLn || 0) % fs.length];
+
+  function falasInicio(P) {
+    const h = hoje(), { fim } = mesRange(mesDe(h)), falta = +fim.slice(8) - +h.slice(8), at = (P.atrasadas || []).length, md = h.slice(5), out = [], m = catMap(), ids = obraIds();
+    if (at) out.push({ m: 'calmo', q: 'Tem conta que passou do dia.', d: `${at === 1 ? 'É uma conta atrasada' : `São ${at} contas atrasadas`}. Veja se já foi paga e só falta marcar.`, go: 'act:ver-pendentes' });
+    if (P.saldoTotal < -0.004) out.push({ m: 'calmo', q: 'A conta está no vermelho.', d: 'O cheque especial cobra juros por dia. Se tiver dinheiro em outra conta, cubra primeiro.', go: 'contas' });
+    if (P.previsao < -0.004) out.push({ m: 'calmo', q: 'Vamos com calma até o fim do mês.', d: `A previsão é fechar no vermelho e ${falta > 1 ? `faltam ${falta} dias` : 'o mês está acabando'}. Veja o que dá para adiar.`, go: 'previsao' });
+    if (out.length) return out;
+    let o = []; try { o = orcStatus().filter(x => x.pct >= 1); } catch (e) {}
+    if (o.length) out.push({ m: 'susto', q: `${esc(o[0].nome)} passou do limite. Desta vez não fui eu.`, d: `Passou ${fmt(o[0].gasto - o[0].lim)}. Dá para segurar o resto do mês ou rever o limite.`, go: 'orcamento' });
+    const prox = agruparFaturas((S.pend || []).filter(l => l.tipo === 'despesa' && noCaixa(l, ids) && l.data >= h && l.data <= addDays(h, 3))).sort((a, b) => a.data.localeCompare(b.data))[0];
+    if (prox) out.push({ m: 'maroto', q: '“Depois eu pago”, disse você. Eu anotei.', d: `${esc(prox.fatura ? 'Fatura ' + nomeCartao(prox.tag) : prox.descricao || catLabel(prox.categoria_id, m))}, ${fmt(+prox.valor)}, vence ${fmtDia(prox.data).toLowerCase()}.`, go: 'act:ver-pendentes' });
+    if (md >= '12-18' && md <= '12-26') out.push({ m: 'come', t: 'goiaba', q: 'Uva-passa no arroz divide famílias. Goiabada une.', d: 'Anote os presentes no dia da compra. A fatura de janeiro lembra de todos.', go: 'act:novo' });
+    if (md >= '12-27' || md <= '01-10') out.push({ m: 'maroto', q: 'Ano novo, folha nova. A minha eu já mordi.', d: 'IPVA, IPTU e material escolar chegam em janeiro. Separe um pouco para eles.' });
+    const pj = pjAtivos().map(p => ({ p, k: pjConta(p) })).find(x => x.k.falta > 0 && x.p.mod !== 'casa');
+    if (pj) out.push({ m: 'maroto', t: pjModelo(pj.p).t, q: `Estou de olho em “${esc(pj.p.nome)}”. De olho, não de boca.`, d: `Faltam ${fmtP(pj.k.falta)} para o que você planejou.${pj.k.meses ? ` Guardando ${fmtP(Math.ceil(pj.k.falta / pj.k.meses))} por mês, chega no dia.` : ''}`, go: 'pj:' + pj.p.id });
+    else if (!pjAtivos().length) out.push({ m: 'maroto', t: 'mala', q: 'Viagem, reforma, festa: inventa que eu levo a fome.', d: 'Em Projetos você diz quanto quer gastar e vê quanto já foi.', go: 'projetos' });
+    const ass = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
+    if (ass.length > 1) out.push({ m: 'maroto', q: 'Assinatura é igual a mim: pequena, quietinha e come todo mês.', d: `Você tem ${ass.length}, que somam ${fmt(ass.reduce((t, f) => t + +f.valor, 0))} por mês. Cancele a que não usa.`, go: 'fixas' });
+    let rep = null; try { rep = bichinhos().find(x => x.k === 'rep'); } catch (e) {}
+    if (rep) out.push({ m: 'come', t: 'goiaba', q: `${esc(rep.n)}, ${rep.vezes} vezes no mês? Isso é banquete.`, d: `Já somou ${fmt(rep.v)}. Pequeno e repetido é o que mais passa sem a gente ver.` });
+    out.push({ m: 'oculos', q: 'Hoje eu estou quietinho. Aproveita.', d: `A previsão é fechar o mês no azul, com ${fmt(P.previsao)}.`, go: 'previsao' });
+    return out;
+  }
+  function inicioBichim(P) {
+    if (P.modo === 'obra') return '';
+    const h = hoje(), d = +h.slice(8), dm = +mesRange(mesDe(h)).fim.slice(8), x = (d - 1) / (dm - 1), fs = falasInicio(P), f = bxVez(fs);
+    return bxCena(ART.scn.casa(), `Dia ${d} de ${dm}`, x, f) + bxFala(f, x, fs.length > 1);
+  }
+  function pjCard(p) {
+    const k = pjConta(p), mx = Math.max(k.total, k.sv, k.sp, 1);
+    return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.sv ? `ainda tenho ${fmtP(k.tem)}` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.sv ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
+  }
+  function inicioProjetos() {
+    const ps = pjAtivos();
+    return `<div class="section-title">Projetos <button data-go="projetos">${ps.length ? 'Ver todos' : 'Conhecer'}</button></div><div class="bx-lista">${ps.slice(0, 3).map(pjCard).join('')}${ps.length < 3 ? `<button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>${ps.length ? 'Outro projeto' : 'Criar meu primeiro projeto'}</span></button>` : ''}</div>`;
+  }
+
+  // ---------- lista e criação ----------
+  function viewProjetos() {
+    const at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
+    return `${topbar('Projetos', 'Junte antes, gaste sem susto', `<button class="icon-btn" data-go="proj-novo" aria-label="Novo projeto">${ICON.plus}</button>`, jeitoNovo() ? '' : 'mais')}
+      ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? E eu aqui de mala pronta.', 'Escolha um modelo, diga quanto quer gastar e pronto.')}
+      <div class="bx-lista">${at.map(pjCard).join('')}
+        ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Casa do casal'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
+        <button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>Novo projeto</span></button></div>
+      ${enc.length ? `<div class="section-title">Encerrados</div><div class="bx-lista bx-enc">${enc.map(pjCard).join('')}</div>` : ''}
+      ${(S.metas || []).length ? `<button class="pl-link" data-go="metas">🏆 Suas metas continuam em Metas ›</button>` : ''}`;
+  }
+  function viewProjNovo() {
+    return `${topbar('Novo projeto', '', '', 'projetos')}${bxMini('maroto', '', '', 'O que vamos aprontar desta vez?', 'Escolha um modelo. Ele já vem com o básico, e dá para mudar tudo.')}
+      <div class="bx-lista">${Object.entries(ART.MD).map(([k, m]) => `<button class="bx-pj" ${k === 'casa' ? 'data-go="casa"' : `data-action="pj-modelo" data-k="${k}"`}><span class="bx-pj-c">${ART.scn[k]().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${m.n}</b><small>${m.d}</small></span></button>`).join('')}</div>
+      <p class="faint bx-nota">Vale qualquer projeto que seja dentro da lei.</p>`;
+  }
+  const pjPasso = v => v >= 50000 ? 5000 : v >= 10000 ? 1000 : 250;
+  const pjNum = v => v ? r2(v).toLocaleString('pt-BR', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '';
+  function viewProjMontar() {
+    const D = S.pjD; if (!D) return viewProjNovo();
+    const M = ART.MD[D.mod], v = parseMoney(D.total) || 0;
+    return `${topbar(D.id ? 'Mudar o projeto' : M.n, '', '', D.id ? 'projeto' : 'proj-novo')}
+      ${D.id ? '' : bxMini(M.a === 'capacete' ? 'susto' : 'maroto', M.a, M.t, M.q)}
+      <label class="field-label" for="pj-nome">Nome do projeto</label><input class="input" id="pj-nome" data-pjf="nome" maxlength="40" autocomplete="off" placeholder="Ex.: formatura da Ana" value="${esc(D.nome)}">
+      <div class="card bx-c"><label for="pj-total"><b>Quero gastar no total</b></label><div class="bx-tot"><span>R$</span><input id="pj-total" data-pjf="total" inputmode="decimal" autocomplete="off" maxlength="13" placeholder="0" value="${esc(D.total)}"></div>
+        <small class="muted">Toque no valor para digitar o total.</small>
+        <div class="btn-row"><button class="btn ghost" data-action="pj-passo" data-n="-1">Menos ${pjNum(pjPasso(v))}</button><button class="btn ghost" data-action="pj-passo" data-n="1">Mais ${pjNum(pjPasso(v))}</button></div></div>
+      <div class="card bx-c"><b>Para onde vai o dinheiro</b><p class="muted">${D.partes.length ? 'Toque para tirar o que não usa.' : 'Escreva a primeira parte. Ex.: inscrição, uniforme.'}</p>
+        <div class="chips wrap">${D.partes.map((x, i) => `<button class="chip ${x.off ? '' : 'on'}" aria-pressed="${!x.off}" data-action="pj-parte-on" data-i="${i}">${esc(x.n)}</button>`).join('')}</div>
+        <div class="bx-add"><input class="input" id="pj-nova" data-pjf="nova" maxlength="24" autocomplete="off" placeholder="Outra parte" aria-label="Outra parte" value="${esc(D.nova || '')}"><button class="btn ghost" data-action="pj-parte-nova">Incluir</button></div></div>
+      <div class="card bx-c"><b>Quando vai ser</b><p class="muted">Se quiser. Com a data eu calculo quanto guardar por mês e quanto dá para gastar por dia.</p>
+        <div class="bx-datas"><label>Começa<input class="input" type="date" data-pjf="ini" value="${D.ini || ''}"></label><label>Termina<input class="input" type="date" data-pjf="fim" value="${D.fim || ''}"></label></div></div>
+      <button class="btn bx-cheio" data-action="pj-criar">${D.id ? 'Salvar' : 'Criar projeto'}</button>
+      ${D.id ? `<div class="btn-row"><button class="btn ghost" data-action="pj-encerrar">${pjPor(D.id) && pjPor(D.id).fim_em ? 'Reabrir projeto' : 'Encerrar projeto'}</button><button class="btn danger" data-action="pj-apagar">${S.pjApagar ? 'Toque para confirmar' : 'Apagar'}</button></div><p class="faint bx-nota">Encerrar guarda o projeto como histórico. Apagar tira só o projeto: os gastos continuam nos seus lançamentos.</p>` : ''}`;
+  }
+  async function pjCriar(btn) {
+    const D = S.pjD, nome = D.nome.trim(), total = r2(parseMoney(D.total));
+    if (!nome) return toast('Dê um nome para o projeto');
+    if (!(total > 0)) return toast('Digite quanto quer gastar no total');
+    if (D.ini && D.fim && D.fim < D.ini) return toast('A data do fim está antes do começo');
+    const dados = { nome, total, partes: D.partes.filter(x => !x.off).map(({ off, ...x }) => x), ini: D.ini || null, fim: D.fim || null };
+    btn.disabled = true;
+    const novo = !D.id, id = D.id || uuid().slice(0, 8);
+    const ok = await pjMudar(l => novo ? [{ id, mod: D.mod, criado: hoje(), guardado: [], ex: { on: [], it: {} }, ...dados }, ...l] : l.map(p => p.id === id ? { ...p, ...dados } : p), novo ? '' : 'Projeto salvo');
+    if (!ok) { btn.disabled = false; return; }
+    S.pjD = null; S.pjId = id; S.bxLn = 0; go('projeto'); if (novo) festa();
+  }
+
+  // ---------- a tela do projeto ----------
+  function falasProjeto(p, k) {
+    const M = pjModelo(p), base = { a: M.a, t: M.t };
+    if (S.bxMsg && S.bxMsg.id === p.id && k.tem >= 0) return [S.bxMsg, ...falasProjeto2(p, k, M, base)];
+    return falasProjeto2(p, k, M, base);
+  }
+  function falasProjeto2(p, k, M, base) {
+    if (k.tem < 0) return [{ m: 'calmo', q: `Passou um pouco do que você ${k.sv ? 'guardou' : 'planejou'}. Acontece.`, d: k.sv ? `Faltam ${fmtP(-k.tem)}. Dá para guardar esse valor ou cortar algo que ainda não foi pago.` : `Passou ${fmtP(-k.tem)}. Dá para cortar algo que ainda não foi pago ou aumentar o total em Mudar.` }];
+    if (k.rolando) { const f = { ...base, m: 'oculos', q: 'Chegou o dia! Eu só vim pela comida.', d: `Dá para gastar até ${fmtP(k.dia)} por dia, de hoje até ${fmtCurto(p.fim)}, sem passar.` };
+      if (k.dia < k.total / k.nDias * 0.4) return [{ ...f, m: 'calmo', q: 'Vamos com calma nos próximos dias.' }];
+      return [f, ...M.l.map(([m, q, d]) => ({ ...base, m, q, d }))]; }
+    const guardar = k.meses && k.falta ? ` Guardando ${fmtP(Math.ceil(k.falta / k.meses))} por mês, fecha até ${fmtCurto(p.ini)}.` : '';
+    const f = !k.falta ? { ...base, m: 'come', q: 'Fechou! Vou fingir que eu ajudei.', d: 'Você guardou tudo que planejou. O que entrar a mais vira folga.' }
+      : k.sv ? { ...base, m: 'maroto', q: `Estou de olho nesses ${fmtP(k.tem)}. De olho, não de boca.`, d: `Faltam ${fmtP(k.falta)}.${guardar}` }
+      : { ...base, m: 'maroto', q: 'Projeto novinho e nem uma moeda para eu morder.', d: `${guardar.trim() || 'Comece com qualquer valor. Até R$ 20 já tira o projeto da conversa.'}` };
+    return [f, ...M.l.map(([m, q, d]) => ({ ...base, m, q, d }))];
+  }
+  function viewProjeto() {
+    const p = pjPor(S.pjId); if (!p) return viewProjetos();
+    const k = pjConta(p), fs = falasProjeto(p, k), f = bxVez(fs), pr = Math.min(1, k.total ? k.sv / k.total : 0), x = k.rolando ? 0.5 : pr * 0.92, mx = Math.max(k.total, k.sv, k.sp, 1), pc = v => Math.max(0, Math.min(100, v / mx * 100));
+    const placa = p.fim_em ? 'Encerrado' : k.rolando ? `Dia ${k.nDia} de ${k.nDias}` : pr >= 1 ? 'Tudo guardado!' : k.sv ? `${Math.floor(pr * 100)}% guardado` : k.sp ? `${Math.round(k.sp / (k.total || 1) * 100)}% gasto` : 'Vamos começar';
+    const partes = p.partes.map((c, i) => ({ c, i, v: pjGasto(p, c.id) })), solto = pjGasto(p, null), ls = pjLancs(p), m = catMap(), cm = contaMap(), n = S.pjTodos ? ls.length : 5;
+    const temSolto = ls.some(l => !p.partes.some(q => q.id === pjTag(l, 'parte')));
+    return `${topbar(esc(p.nome), '', `<button class="icon-btn" data-action="pj-mudar" aria-label="Mudar o projeto">✏️</button>`, 'projetos')}
+      ${bxCena(ART.scn[ART.scn[p.mod] ? p.mod : 'zero'](), placa, x, f)}${bxFala(f, x, fs.length > 1)}
+      <div class="card bx-c"><span>${k.sv ? 'Ainda tenho' : 'Ainda posso gastar'}</span><div class="bx-big num ${k.tem < 0 ? 'neg' : 'pos'}">${k.tem < 0 ? '−' : ''}${fmtP(Math.abs(k.tem))}</div>
+        <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.sv ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
+        <div class="bx-tri"><div><span>Planejei</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">Guardei</span><b class="num">${fmtP(k.sv)}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(k.sp)}</b></div></div>
+        ${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>
+      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-guardar">Guardei</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
+      <div class="section-title">Para onde vai</div>
+      <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} planejados` : `de ${fmtP(c.v)} planejados`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>
+      ${ls.length ? `<div class="section-title">Gastos do projeto</div><div class="list">${ls.slice(0, n).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar os ${ls.length} gastos`}</button>` : ''}` : ''}
+      ${p.ex.on.map(e => pjExtra(p, e)).join('')}
+      <button class="btn ghost bx-cheio" data-go="proj-extras">${p.ex.on.length ? 'Mudar os extras' : 'Quero mais coisas neste projeto'}</button>`;
+  }
+  // ---------- extras: a pessoa liga só o que usa; desligar esconde, não apaga ----------
+  function pjExtra(p, e) {
+    const x = pjModelo(p).x.find(y => y[0] === e), its = p.ex.it[e] || [], C = ART.CAMPOS[e] || 'n', url = S.pjUrl || {}; if (!x) return '';
+    const soma = C.includes('v') ? its.reduce((t, i) => t + (+i.v || 0), 0) : 0;
+    return `<div class="section-title">${esc(e)}${soma ? ` <small class="num muted">${fmtP(soma)}</small>` : ''}<button data-action="pj-item" data-e="${esc(e)}" data-i="">+ Incluir</button></div>
+      ${its.length ? `<div class="${C.includes('f') ? 'bx-fotos' : 'list'}">${its.map((i, n) => C.includes('f')
+        ? `<button class="bx-foto" data-action="pj-item" data-e="${esc(e)}" data-i="${n}">${i.f ? (url[i.f] ? `<img src="${esc(url[i.f])}" alt="">` : '<span class="bx-sf">carregando…</span>') : '<span class="bx-sf">sem foto</span>'}<b>${esc(i.t)}</b>${i.v ? `<span class="num">${fmtP(i.v)}</span>` : ''}${i.n ? `<small>${esc(i.n)}</small>` : ''}</button>`
+        : `<div class="bx-it">${C.includes('k') ? `<button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-feito" data-e="${esc(e)}" data-i="${n}">${i.k ? '✓' : ''}</button>` : ''}<button class="bx-itm" data-action="pj-item" data-e="${esc(e)}" data-i="${n}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b>${i.v ? `<span class="num">${fmtP(i.v)}</span>` : ''}${i.n || i.p ? `<small>${esc(i.n || '')}${i.p ? `${i.n ? ' · ' : ''}paguei ${fmtP(i.p)}${i.v > i.p ? `, falta ${fmtP(i.v - i.p)}` : ''}` : ''}</small>` : ''}</button></div>`).join('')}</div>`
+        : `<div class="card empty" style="padding:14px">${esc(x[1])}. Exemplo: ${esc(x[2][0].toLowerCase())}.</div>`}`;
+  }
+  function viewProjExtras() {
+    const p = pjPor(S.pjId); if (!p) return viewProjetos();
+    return `${topbar('Extras', esc(p.nome), '', 'projeto')}${bxMini('maroto', '', '', 'Quer simples? Deixa tudo desligado. Eu também adoro não fazer nada.', 'Ligue só o que for usar. Desligar esconde, mas o que você escreveu fica guardado.')}
+      <div class="list">${pjModelo(p).x.map(x => `<div class="item" role="switch" tabindex="0" aria-checked="${p.ex.on.includes(x[0])}" data-action="pj-extra" data-e="${esc(x[0])}"><div class="main"><div class="title">${esc(x[0])}</div><div class="meta">${esc(x[1])}</div></div><div class="right" style="flex:none"><span class="switch ${p.ex.on.includes(x[0]) ? 'on' : ''}"></span></div></div>`).join('')}</div>
+      <button class="btn bx-cheio" data-go="projeto">Ver como ficou</button>`;
+  }
+  async function carregarPjFotos(p) {
+    if (S.pjUrlEm && Date.now() - S.pjUrlEm > 45 * 6e4) S.pjUrl = {};
+    const u = S.pjUrl = S.pjUrl || {}, faltam = p.ex.on.flatMap(e => p.ex.it[e] || []).map(i => i.f).filter(f => f && !(f in u)); if (!faltam.length) return;
+    faltam.forEach(f => { u[f] = ''; }); // não pede duas vezes
+    try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto') render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
+  }
+  const shTit = t => `<h2><span>${t}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
+  function pjItemSheet(p, e, idx) {
+    const C = ART.CAMPOS[e] || 'n', novo = idx === '', i = novo ? {} : (p.ex.it[e] || [])[+idx] || {}, x = pjModelo(p).x.find(y => y[0] === e); let file = null, tirar = false;
+    openSheet(`${shTit(esc(e))}<label class="field-label" for="pi-t">O que é</label><input class="input" id="pi-t" maxlength="80" placeholder="${esc(x[2][0])}" value="${esc(i.t || '')}">
+      ${C.includes('n') ? `<label class="field-label" for="pi-n">Anotação</label><textarea class="input" id="pi-n" maxlength="400">${esc(i.n || '')}</textarea>` : ''}
+      ${C.includes('v') ? `<label class="field-label" for="pi-v">${C.includes('p') ? 'Valor combinado' : 'Quanto custa'}</label><input class="input num" id="pi-v" inputmode="decimal" placeholder="0,00" value="${i.v ? moneyInput(i.v) : ''}">` : ''}
+      ${C.includes('p') ? `<label class="field-label" for="pi-p">Já paguei</label><input class="input num" id="pi-p" inputmode="decimal" placeholder="0,00" value="${i.p ? moneyInput(i.p) : ''}"><p class="faint bx-nota">É só o combinado. Para contar no projeto, lance o pagamento em Gastei.</p>` : ''}
+      ${C.includes('f') ? `<div class="bx-ff"><label class="chip" style="cursor:pointer">${ICON.cam} ${i.f ? 'Trocar foto' : 'Escolher foto'}<input type="file" id="pi-f" accept="image/*" hidden></label><span id="pi-fn" class="muted">${i.f ? 'Tem foto' : ''}</span></div>` : ''}
+      <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
+      const fi = $('#pi-f', body); if (fi) fi.onchange = () => { file = fi.files[0] || null; $('#pi-fn', body).textContent = file ? 'Foto escolhida' : ''; };
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; }
+          b.disabled = true; if (await pjEditar(p.id, q => { q.ex.it[e] = (q.ex.it[e] || []).filter(y => y.id !== i.id); }, 'Tirado do projeto')) { closeSheet(); if (i.f) api.figurinha.remove(i.f).catch?.(() => {}); } else b.disabled = false; return; }
+        const val = s => { const el = $(s, body); return el ? el.value.trim() : ''; }, din = s => { const v = parseMoney(val(s)); return v > 0 ? r2(v) : 0; };
+        const n = { ...i, id: i.id || uuid().slice(0, 8), t: val('#pi-t'), n: val('#pi-n'), v: din('#pi-v'), p: din('#pi-p') };
+        if (!n.t) return toast('Escreva o que é');
+        b.disabled = true; b.textContent = 'Salvando…';
+        try { if (file) n.f = await api.figurinha.upload(await comprimirFoto(file, 1200), 'projetos'); } catch (er) { toast('A foto não subiu: ' + (er.message || er)); b.disabled = false; b.textContent = 'Salvar'; return; }
+        const ok = await pjEditar(p.id, q => { const l = q.ex.it[e] = q.ex.it[e] || [], k = l.findIndex(y => y.id === n.id); if (k >= 0) l[k] = n; else l.push(n); }, 'Salvo no projeto');
+        if (ok) { closeSheet(); if (file && i.f) api.figurinha.remove(i.f).catch?.(() => {}); } else { b.disabled = false; b.textContent = 'Salvar'; }
+      };
+    });
+  }
+
+  // ---------- guardar e gastar ----------
+  function pjGuardarSheet(p) {
+    const gs = (p.guardado || []).slice().reverse();
+    openSheet(`${shTit('Guardei para o projeto')}<label class="field-label" for="pg-v">Quanto você guardou?</label><input class="input num bx-in" id="pg-v" inputmode="decimal" autocomplete="off" placeholder="0">
+      <p class="faint bx-nota">Aqui é só a anotação. O dinheiro continua na sua conta e nenhum saldo muda.</p><button class="btn bx-cheio" data-act="ok">Anotar</button>
+      ${gs.length ? `<div class="field-label">Já anotado</div><div class="list">${gs.map(g => `<div class="bx-it"><span class="bx-itm"><b>${fmtCurto(g.data)}</b><span class="num pos">+ ${fmtP(g.v)}</span></span><button class="chip" data-act="tirar" data-id="${g.id}">Tirar</button></div>`).join('')}</div>` : ''}`, body => {
+      $('#pg-v', body).focus();
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'tirar') { const g = p.guardado.find(y => y.id === b.dataset.id); b.disabled = true; if (await pjEditar(p.id, q => { q.guardado = q.guardado.filter(y => y.id !== g.id); }, `Tirei ${fmtP(g.v)} do guardado`, () => pjEditar(p.id, q => { q.guardado.push(g); }))) closeSheet(); return; }
+        const v = r2(parseMoney($('#pg-v', body).value)); if (!(v > 0)) return toast('Digite um valor maior que zero');
+        b.disabled = true; const antes = pjConta(p).falta;
+        S.bxLn = 0; S.bxMsg = { id: p.id, m: 'come', a: pjModelo(p).a, t: pjModelo(p).t, q: `Mais ${fmtP(v)}! Eu vi passar e nem mordi.`, d: 'Deixe esse dinheiro separado da conta do dia a dia. Fica mais difícil gastar sem querer.' };
+        if (await pjEditar(p.id, q => { q.guardado = [...(q.guardado || []), { id: uuid().slice(0, 8), v, data: hoje() }]; })) { closeSheet(); if (antes > 0 && !pjConta(pjPor(p.id)).falta) festa(); } else b.disabled = false; };
+    });
+  }
+  function pjGastarSheet(p) {
+    openSheet(`${shTit('Gastei no projeto')}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Lançar um gasto novo</b><small>Entra nos seus lançamentos e já conta no projeto.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Marcar um gasto que veio do banco ou que você já lançou.</small></button></div>`, body => {
+      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'novo') abrirLancamento(null, { proj: p.id }); else if (b.dataset.act === 'marcar') pjMarcarSheet(p); else closeSheet(); };
+    });
+  }
+  async function pjMarcar(id, proj, parte) { // troca só as etiquetas do projeto; o resto do lançamento fica como está
+    const l = await api.lanc.get(id), et = [...semTagProj(l.etiquetas), ...(proj ? ['proj:' + proj] : []), ...(proj && parte ? ['parte:' + parte] : [])];
+    await api.lanc.save({ id, etiquetas: et });
+    [S.hist, S.atual, S.pend, S.lancMes, S.cartAbertos, S.buscaRes].forEach(xs => (xs || []).forEach(x => { if (x.id === id) x.etiquetas = et; }));
+  }
+  function pjMarcarSheet(p) {
+    const h = hoje(), idsN = new Map(); [...(S.cartAbertos || []), ...(S.hist || []), ...(S.atual || [])].forEach(l => idsN.set(l.id, l));
+    const compra = l => { const d = tagCartao(l) && compraDe(l); return d || l.data; };
+    const todos = [...idsN.values()].filter(l => l.tipo === 'despesa' && !isAjuste(l) && !(l.etiquetas || []).includes('fatura-paga') && compra(l) <= h).sort((a, b) => compra(b).localeCompare(compra(a)));
+    let parte = p.partes[0] ? p.partes[0].id : null, q = '', mudou = false; const m = catMap(), cm = contaMap();
+    openSheet(`${shTit('Marcar gastos')}<div class="field-label">Em qual parte?</div><div class="chips wrap" id="pm-p" style="padding-top:0"></div><input class="input" id="pm-q" placeholder="Procurar pelo nome" aria-label="Procurar" autocomplete="off" style="margin:10px 0"><div class="list" id="pm-l"></div><div class="btn-row"><button class="btn" data-act="fechar">Pronto</button></div>`, body => {
+      const des = () => {
+        $('#pm-p', body).innerHTML = [...p.partes, { id: '', n: 'Sem parte' }].map(x => `<button class="chip ${(parte || '') === x.id ? 'on' : ''}" data-p="${x.id}">${esc(x.n)}</button>`).join('');
+        const xs = todos.filter(l => { const o = pjTag(l, 'proj'); return (!o || o === p.id || !pjPor(o)) && (!q || semAcento(`${l.descricao || ''} ${catLabel(l.categoria_id, m)}`).includes(q)); }).slice(0, 40);
+        $('#pm-l', body).innerHTML = xs.map(l => { const on = pjTag(l, 'proj') === p.id, pt = on && p.partes.find(x => x.id === pjTag(l, 'parte')); return `<button class="bx-ln av ${on ? 'on' : ''}" aria-pressed="${on}" data-l="${l.id}">${avLanc(l, m, cm)}<b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><span class="num">${fmt(l.valor)}</span><small>${fmtCurto(compra(l))}${on ? ` · ✓ ${esc(pt ? pt.n : 'no projeto')}` : ''}</small></button>`; }).join('') || '<div class="empty" style="padding:16px">Nada encontrado nos últimos 4 meses.</div>';
+      };
+      des(); $('#pm-q', body).oninput = ev => { q = semAcento(ev.target.value.trim()); des(); };
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act) return closeSheet();
+        if (b.dataset.p !== undefined) { parte = b.dataset.p || null; return des(); }
+        const l = todos.find(x => x.id === b.dataset.l); if (!l) return; b.disabled = true;
+        const on = pjTag(l, 'proj') === p.id && (pjTag(l, 'parte') || '') === (parte || '');
+        try { await pjMarcar(l.id, on ? null : p.id, parte); l.etiquetas = [...semTagProj(l.etiquetas), ...(on ? [] : ['proj:' + p.id, ...(parte ? ['parte:' + parte] : [])])]; mudou = true; des(); } catch (e) { toast('Não consegui marcar: ' + (e.message || e)); b.disabled = false; } };
+    }, () => { if (mudou) carregarProjLanc([p.id]).then(() => { S.bxLn = 0; render(); }); });
+  }
+  function pjParteSheet(p, pid) {
+    const c = p.partes.find(x => x.id === pid), ls = pjLancs(p).filter(l => { const t = pjTag(l, 'parte'); return c ? t === pid : !p.partes.some(x => x.id === t); }), m = catMap(), cm = contaMap();
+    openSheet(`${shTit(c ? esc(c.n) : 'Sem parte')}${c ? `<label class="field-label" for="pp-v">Quanto quero gastar com isso (se quiser)</label><div class="bx-add"><input class="input num" id="pp-v" inputmode="decimal" placeholder="0,00" value="${c.v ? moneyInput(c.v) : ''}"><button class="btn" data-act="ok">Salvar</button></div>` : '<p class="faint bx-nota">Toque num gasto para escolher a parte dele.</p>'}
+      <div class="field-label">Gastos</div><div class="list">${ls.map(l => itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>`, body => {
+      body.onclick = async ev => { const it = ev.target.closest('.item'); if (it) return editarPorId(it.dataset.id); const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        const v = parseMoney($('#pp-v', body).value); b.disabled = true;
+        if (await pjEditar(p.id, q => { const y = q.partes.find(x => x.id === pid); if (y) y.v = v > 0 ? r2(v) : 0; }, 'Valor salvo')) closeSheet(); else b.disabled = false; };
+    });
+  }
+  // linha "É de um projeto?" no lançamento
+  function projLancHtml() {
+    if (F.tipo !== 'despesa') return ''; const ps = (S.projetos || []).filter(p => !p.fim_em || p.id === F.proj); if (!ps.length) return '';
+    const p = ps.find(x => x.id === F.proj);
+    return `<div class="field-label"><span>É de um projeto?</span></div><div class="chips" style="padding-top:0">${ps.map(x => `<button class="chip ${x === p ? 'on' : ''}" data-proj="${x.id}">${esc(x.nome)}</button>`).join('')}</div>${p && p.partes.length ? `<div class="chips" style="padding-top:6px">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}`;
+  }
+
+  // ---------- ligar e desligar o jeito novo ----------
+  async function trocarJeito() {
+    const novo = S.jeito !== 'novo' || !BICHIM;
+    try { await api.meta.set('jeito', novo ? 'novo' : 'atual'); } catch (e) { return toast('Não consegui trocar: ' + (e.message || e)); }
+    S.jeito = novo ? 'novo' : 'atual'; S.pbAberto = null; S.bxLn = 0;
+    if (novo && !BICHIM) { store.set('fin_marca', 'bichim'); location.hash = 'painel'; location.reload(); return; }
+    go('painel'); toast(novo ? 'Jeito novo ligado. Para voltar: fim do Início ou Mais.' : 'Voltei para o jeito de antes. Seus projetos continuam em Mais.');
+  }
+  function navJeito() {
+    if (!MER) return; const nv = jeitoNovo(), b = $('#nav [data-go="jogo"], #nav [data-go="projetos"]'), pn = $('#nav [data-go="painel"]'); if (!b || !pn) return;
+    if (!S._navMapa) S._navMapa = b.innerHTML;
+    const alvo = nv ? 'projetos' : 'jogo'; if (b.dataset.go === alvo) return;
+    b.dataset.go = alvo; b.innerHTML = nv ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="2.5"/><path d="M9 8V5.500a1.500 1.500 0 0 1 1.500-1.500h3a1.500 1.500 0 0 1 1.500 1.500V8M3 13h18"/></svg>Projetos' : S._navMapa;
+    pn.lastChild.textContent = nv ? 'Início' : 'Painel';
+  }
+  async function pjAcao(a) {
+    const k = a.dataset.action, p = pjPor(S.pjId), D = S.pjD;
+    switch (k) {
+      case 'jeito': return trocarJeito();
+      case 'bx-mais': S.bxLn = (S.bxLn || 0) + 1; return render();
+      case 'pj-abrir': S.pjId = a.dataset.id; S.bxLn = 0; S.bxMsg = null; S.pjTodos = false; go('projeto'); if (!(S.pjLanc || {})[S.pjId]) { await carregarProjLanc([S.pjId]); render(); } return;
+      case 'pj-modelo': { const M = ART.MD[a.dataset.k]; S.pjD = { mod: a.dataset.k, nome: M.nm, total: pjNum(M.v), partes: M.c.map(n => ({ id: uuid().slice(0, 8), n, v: 0 })), ini: '', fim: '', nova: '' }; return go('proj-montar'); }
+      case 'pj-mudar': S.pjApagar = false; S.pjD = { id: p.id, mod: p.mod, nome: p.nome, total: pjNum(p.total), partes: p.partes.map(x => ({ ...x })), ini: p.ini || '', fim: p.fim || '', nova: '' }; return go('proj-montar');
+      case 'pj-passo': { const v = parseMoney(D.total) || 0; D.total = pjNum(Math.max(0, v + +a.dataset.n * pjPasso(v))); return render(); }
+      case 'pj-parte-on': { const x = D.partes[+a.dataset.i]; x.off = !x.off; return render(); }
+      case 'pj-parte-nova': { const n = (D.nova || '').trim(); if (!n) return toast('Escreva o nome da parte'); if (D.partes.some(x => semAcento(x.n) === semAcento(n))) return toast('Essa parte já existe'); D.partes.push({ id: uuid().slice(0, 8), n, v: 0 }); D.nova = ''; return render(); }
+      case 'pj-criar': return pjCriar(a);
+      case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto')) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
+      case 'pj-apagar': { if (!S.pjApagar) { S.pjApagar = true; return render(); } S.pjApagar = false;
+        if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', () => pjMudar(l => [p, ...l.filter(x => x.id !== p.id)], 'Projeto de volta'))) { S.pjD = null; go('projetos'); } return; }
+      case 'pj-guardar': return pjGuardarSheet(p);
+      case 'pj-gastar': return pjGastarSheet(p);
+      case 'pj-parte': return pjParteSheet(p, a.dataset.id);
+      case 'pj-todos': S.pjTodos = !S.pjTodos; return render();
+      case 'pj-extra': return pjEditar(p.id, q => { const e = a.dataset.e; q.ex.on = q.ex.on.includes(e) ? q.ex.on.filter(x => x !== e) : pjModelo(q).x.map(x => x[0]).filter(x => x === e || q.ex.on.includes(x)); });
+      case 'pj-item': return pjItemSheet(p, a.dataset.e, a.dataset.i);
+      case 'pj-feito': return pjEditar(p.id, q => { const i = (q.ex.it[a.dataset.e] || [])[+a.dataset.i]; if (i) i.k = !i.k; });
+    }
+  }
+  document.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.pjf; if (f && S.pjD) S.pjD[f] = ev.target.value; });
 
   // =====================================================================
   // METAS (meta "metas") e PATRIMÔNIO (contas + FGTS + consórcio − dívidas). Guardar numa meta não mexe nos lançamentos.
@@ -901,8 +1222,8 @@
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   }
   function viewCasa() {
-    if (S.casaOff) return `${topbar('Casa do casal', '', '', 'mais')}<div class="card or-intro"><div class="e">🏠</div><b>Ainda não está ligada</b><br><span class="muted">A Casa do casal precisa de uma atualização no banco de dados que ainda não foi feita. Quando ela entrar, este espaço aparece aqui.</span></div>`;
-    if (!S.casa) return `${topbar('Casa do casal', 'Os custos da casa, juntos', '', 'mais')}
+    if (S.casaOff) return `${topbar('Casa do casal', '', '', jeitoNovo() ? 'projetos' : 'mais')}<div class="card or-intro"><div class="e">🏠</div><b>Ainda não está ligada</b><br><span class="muted">A Casa do casal precisa de uma atualização no banco de dados que ainda não foi feita. Quando ela entrar, este espaço aparece aqui.</span></div>`;
+    if (!S.casa) return `${topbar('Casa do casal', 'Os custos da casa, juntos', '', jeitoNovo() ? 'projetos' : 'mais')}
       <div class="card or-intro"><div class="e">🏠</div><b>Uma casa para vocês dois</b><br><span class="muted">Cada um continua lançando no próprio app, do jeito de sempre. O que for da casa (condomínio, luz, mercado…) aparece aqui para os dois: quanto a casa custou no mês e quem pagou o quê.<br><br>🔒 Saldo, contas, cartões e o resto dos seus gastos continuam só seus.</span>
         <button class="btn" data-action="casa-criar" style="margin-top:14px">Criar a nossa casa</button>
         <button class="btn ghost" data-action="casa-entrar" style="margin-top:8px">Tenho um código</button></div>`;
@@ -922,7 +1243,7 @@
     const lista = itens.map(linha).join('');
     const aberta = S.casaCatAberta;
     const sozinho = c.membros.length < 2;
-    return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, 'mais')}
+    return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, jeitoNovo() ? 'projetos' : 'mais')}
       ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Mais → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
       ${nav}
       <div class="card cs-top"><div class="muted">A casa custou</div><div class="cs-v num">${cache && cache.load ? '…' : fmt(tot)}</div>
@@ -1097,7 +1418,7 @@
     if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) { try { await navigator.share({ files: [file], title: nome }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
     const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
   }
-  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos'];
+  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos', 'projetos', 'jeito'];
   async function juntarTudo() {
     const lanc = await api.lanc.todos(), meta = {};
     for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
@@ -2469,7 +2790,7 @@
       meta = `${esc(catLabel(l.categoria_id, m))} · ${cn ? '💳 ' + esc(cn) : esc(cm[l.conta_id]?.nome || '?')}`;
     }
     if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
-    const tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
+    const pj = pjPor(pjTag(l, 'proj')), tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (pj && S.view !== 'projeto' ? `<span class="tag">📁 ${esc(pj.nome)}</span>` : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|proj:|parte:|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = l._o ? (l._o.pago ? '' : `<span class="badge ${l.venc < h ? 'late' : 'pend'}">fatura ${fmtCurto(l.venc)}</span>`) : !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
@@ -2907,6 +3228,7 @@
     { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto previu e quanto já gastou, com o ritmo do mês e a comida em casa x fora', go: 'orcamento' },
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
+  const BLOCOS_INICIO = ['saldo', 'apagar', 'cartoes', 'categorias', 'previsao', 'ultimos']; // v2.50: Início do jeito novo
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
   // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
   const PAINEL_ESSENCIAL = ['saldo', 'categorias', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
@@ -3199,7 +3521,7 @@
     ];
     return { P, streak, paradas, vencidas: paradas.filter(p => p.st === 'ok').length, trofeus, arte, bich, totBich, mordidas, goiaba, ultimo };
   }
-  const jogoGo = g => !g ? '' : g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
+  const jogoGo = g => !g ? '' : g.startsWith('pj:') ? `data-action="pj-abrir" data-id="${g.slice(3)}"` : g.startsWith('act:') ? `data-action="${g.slice(4)}"` : `data-go="${g}"`;
   // v2.38: confete e a figurinha grande ao tocar
   function festa() {
     const el = document.createElement('div'); el.className = 'confete'; const cores = ['#ffd23f', '#ff5c8a', '#7ad3a8', '#9bc6ff', '#ff9f1c', '#fff'];
@@ -3412,7 +3734,8 @@
       ${caixaSeg()}`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
-    if (cfgPainel().jeito !== 'completo') {
+    const NV = jeitoNovo(), bOn = NV ? BLOCOS_INICIO : blocosOn();
+    if (NV || cfgPainel().jeito !== 'completo') {
       const ids = obraIds(), { fim } = mesRange(mesDe(h));
       // cada setor numa linha só: ícone + nome + um desenho/frase curta, sem valor em R$ (o valor aparece ao tocar)
       const bol = (cor, ic, t = '') => `<span class="pr-bol" style="background:${cor}22" ${t ? `title="${esc(t)}"` : ''}>${ic}</span>`;
@@ -3454,7 +3777,7 @@
       const abertoS = S.pbAberto === 'saldo';
       const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
       let hero = '';
-      if (blocosOn().includes('saldo')) {
+      if (bOn.includes('saldo')) {
         const dv = P.modo === 'pessoal' && !api.demo ? dividaObra() : 0;
         hero = `<section class="pl-saldo vasco pr-hero ${P.modo === 'obra' ? 'obra' : ''}">
           <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>
@@ -3462,9 +3785,9 @@
           ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') : ''}
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
-      const onde = blocosOn().includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
+      const onde = !NV && bOn.includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
       const tiles = [];
-      blocosOn().filter(k => k !== 'saldo' && !(k === 'categorias' && P.modo !== 'obra')).forEach(k => {
+      bOn.filter(k => k !== 'saldo' && !(k === 'categorias' && P.modo !== 'obra' && !NV)).forEach(k => {
         let t = null; try { t = T[k] && T[k](); } catch (e) { console.warn('resumo', k, e); }
         if (!t) return;
         const b = BLOCO[k];
@@ -3473,6 +3796,8 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
+      if (NV) return `${topo}${inicioBichim(P)}${atras}${hero}${P.modo === 'obra' ? '' : inicioProjetos() + '<div class="section-title">Seu mês</div>'}<div class="pr-lista">${tiles.join('')}</div>
+        <button class="pb-montar" data-action="jeito">Voltar para o jeito de antes</button>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
@@ -3520,7 +3845,7 @@
     const hr = new Date().getHours();
     const saud = hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
     const mes = nomeMes(mesDe(hoje()));
-    if (store.get('fin_visual', 'limpo') === 'limpo') return painelLimpo(P, saud);
+    if (jeitoNovo() || store.get('fin_visual', 'limpo') === 'limpo') return painelLimpo(P, saud);
     const alerts = [];
     if (P.atrasadas.length) alerts.push(`<button class="alert red" data-action="ver-pendentes"><span class="ico">⏰</span><span class="t"><b>${P.atrasadas.length} ${P.atrasadas.length > 1 ? 'contas atrasadas' : 'conta atrasada'}</b> · ${fmt(P.atrasadas.reduce((s, l) => s + (l.tipo === 'receita' ? 0 : +l.valor), 0))}</span>${ICON.next}</button>`);
     P.negativas.forEach(c => alerts.push(`<button class="alert red" data-action="ver-conta" data-id="${c.id}"><span class="ico">🚨</span><span class="t"><b>${esc(c.nome)}</b> está negativa em ${fmt(Math.abs(S.saldos[c.id]))}</span>${ICON.next}</button>`));
@@ -4216,6 +4541,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
+      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês e Troféus', 'O que o Bichim comeu e o que você conquistou', 'data-go="jogo"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
@@ -4456,6 +4782,7 @@
     F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
     // casa: null = segue a categoria ("sempre da casa"); true/false = escolhido neste gasto
     { const t = l ? (l.etiquetas || []) : []; F.casa = t.includes('casa') ? true : t.includes('nao-casa') ? false : null; F.casaTags = t.filter(x => x === 'casa' || x === 'nao-casa'); F.etiquetas = t.filter(x => x !== 'casa' && x !== 'nao-casa').join(', '); }
+    F.proj = l ? pjTag(l, 'proj') : (opts && opts.proj) || null; F.parte = l ? pjTag(l, 'parte') : null; F.etiquetas = semTagProj(F.etiquetas.split(',').map(x => x.trim()).filter(Boolean)).join(', ');
     F.orig = l ? { pago: !!l.pago, origem: l.origem || null } : null;
     if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
@@ -4598,6 +4925,7 @@
         <input type="date" id="f-data" class="input" value="${F.data}" style="height:34px;width:auto;border-radius:99px;font-size:13.5px;padding:0 12px;${dataChips.some(([d]) => d === F.data) ? '' : 'border-color:var(--accent)'}">
         <button class="chip ${F.pago ? 'on' : ''}" data-act="pago" style="margin-left:auto;${F.cartao ? 'display:none' : ''}">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button></div>
       ${S.casa && F.tipo === 'despesa' ? (() => { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; return `<div class="cs-chip-row"><button class="chip ${on ? 'on' : ''}" data-act="casa">🏠 ${on ? 'Da casa' : 'É da casa?'}</button><span class="muted">${on ? `Aparece na casa para ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>`; })() : ''}
+      ${projLancHtml()}
       <input class="input" id="f-desc" placeholder="Descrição (ex.: ifood, posto, pedreiro)" value="${esc(F.descricao)}" style="margin-top:10px" autocomplete="off">
       <div id="f-sug" class="sug">${F.sugInfo || ''}</div>
       ${F.showMore ? `
@@ -4723,6 +5051,8 @@
     if (t.dataset.destino) { F.conta_destino_id = t.dataset.destino; $$('[data-destino]', body).forEach(b => b.classList.toggle('on', b.dataset.destino === F.conta_destino_id)); return; }
     syncForm(body);
     if (t.dataset.tipo) { F.tipo = t.dataset.tipo; if (F.categoria_id) { const c = catMap()[F.categoria_id]; const tt = c && topCat(c).tipo; if (F.tipo === 'transferencia' || (F.tipo === 'receita') !== (tt === 'receita')) F.categoria_id = null; } renderLancSheet(body); return; }
+    if (t.dataset.proj) { F.proj = F.proj === t.dataset.proj ? null : t.dataset.proj; F.parte = null; renderLancSheet(body); return; }
+    if (t.dataset.parte) { F.parte = F.parte === t.dataset.parte ? null : t.dataset.parte; renderLancSheet(body); return; }
     if (t.dataset.data) { F.data = t.dataset.data; F.pago = F.data <= hoje() ? F.pago : false; renderLancSheet(body); return; }
     switch (t.dataset.act) {
       case 'fechar': closeSheet(); break;
@@ -4769,6 +5099,7 @@
       // casa: sem casa ligada, mantém o que já estava; com casa, grava só se a escolha for diferente da categoria
       if (!S.casa || F.tipo !== 'despesa') payload.etiquetas.push(...(F.casaTags || []));
       else if (F.casa !== null) { const auto = casaAuto(categoria_id); if (F.casa && !auto) payload.etiquetas.push('casa'); else if (!F.casa && auto) payload.etiquetas.push('nao-casa'); }
+      if (F.proj) payload.etiquetas.push('proj:' + F.proj, ...(F.parte ? ['parte:' + F.parte] : []));
       if (F.tipo === 'despesa' && F.cartao) {
         const c = listaCartoes().find(x => x.etiqueta === F.cartao);
         if (c) {
@@ -5838,6 +6169,7 @@
     if (goEl) { go(goEl.dataset.go); return; }
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
+    if (/^(pj-|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
       case 'editar': editarPorId(id); break;
