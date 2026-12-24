@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.52.1';
+  const VERSION = '2.53.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -598,6 +598,7 @@
     try { S.jeito = (await api.meta.get('jeito')) || 'atual'; } catch (e) { S.jeito = S.jeito || 'atual'; }
     try { S.oiVisto = !!(await api.meta.get('apresentado')); } catch (e) { S.oiVisto = S.oiVisto !== false; } // se a leitura falhar, não mostra
     try { S.goiabal = (await api.meta.get('goiabal')) || {}; } catch (e) { S.goiabal = S.goiabal || null; }
+    try { S.ess = (await api.meta.get('essenciais')) || {}; } catch (e) { S.ess = S.ess || {}; }
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
@@ -780,12 +781,12 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, oi: viewOi };
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = VIEWS_PROJ.includes(S.view) || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : S.view === 'jogo' && jeitoNovo() ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = VIEWS_PROJ.includes(S.view) || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     if (S.view === 'projeto' && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
@@ -799,6 +800,7 @@
     if (S.view === 'mes') { const mm = S.rmMes || mesDe(hoje()); if (!(S.rmCache && S.rmCache[mm])) carregarResumoMes(mm); }
     if (S.view === 'porcat' && !(S.pcHist && S.pcHist.ate === histAte())) carregarHist(histAte()).then(() => { if (S.view === 'porcat') render(); });
     if (S.view === 'fixas' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'fixas') render(); });
+    if (S.view === 'gordura' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'gordura') render(); });
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
     if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
     if (S.view === 'fixas' && S.fxMes && S.fxMes !== mesDe(hoje()) && !(S.fxCache && S.fxCache[S.fxMes])) carregarFxMes(S.fxMes);
@@ -807,8 +809,9 @@
 
   function go(view) {
     if (view === 'porcat' && !['porcat', 'catdet'].includes(S.view)) { S.pcVolta = S.view === 'fixas' || S.view === 'categorias' || S.view === 'painel' || S.view === 'mais' || S.view === 'mes' ? S.view : 'lancamentos'; S.fatia = { ...S.fatia, pc: null }; }
+    if (view === 'gordura' && S.view !== 'lancamentos') S.goVolta = 'mais';
     S.view = view;
-    if (view !== 'lancamentos') { S.busca = ''; S.buscaRes = null; }
+    if (view !== 'lancamentos') { S.lnBusca = false; S.busca = ''; S.buscaRes = null; }
     history.replaceState(null, '', '#' + view);
     render();
     window.scrollTo(0, 0);
@@ -893,11 +896,6 @@
     const k = pjConta(p), mx = Math.max(k.total, k.sv, k.sp, 1);
     return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.sv ? `ainda tenho ${fmtP(k.tem)}` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.sv ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
   }
-  function inicioProjetos() {
-    const ps = pjAtivos();
-    return `<div class="section-title">Projetos <button data-go="projetos">${ps.length ? 'Ver todos' : 'Conhecer'}</button></div><div class="bx-lista">${ps.slice(0, 3).map(pjCard).join('')}${ps.length < 3 ? `<button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>${ps.length ? 'Outro projeto' : 'Criar meu primeiro projeto'}</span></button>` : ''}</div>`;
-  }
-
   // ---------- colchão: é a meta de reserva que já existe em Metas, com lugar próprio em Projetos ----------
   const metaReserva = () => (S.metas || []).find(x => /reserva|emerg|colch/i.test(x.nome));
   function cartaoColchao() {
@@ -1594,7 +1592,7 @@
     if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) { try { await navigator.share({ files: [file], title: nome }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
     const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
   }
-  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos', 'projetos', 'jeito', 'goiabal'];
+  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos', 'projetos', 'jeito', 'goiabal', 'essenciais'];
   async function juntarTudo() {
     const lanc = await api.lanc.todos(), meta = {};
     for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
@@ -3978,7 +3976,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      if (NV) return `${topo}${inicioBichim(P)}${atras}${hero}${P.modo === 'obra' ? '' : inicioProjetos() + '<div class="section-title">Seu mês</div>' + notaLinha()}<div class="pr-lista">${tiles.join('')}</div>
+      if (NV) return `${topo}${inicioBichim(P)}${atras}${hero}${P.modo === 'obra' ? lnInicioObra() : '<div class="section-title">Seu mês</div>' + notaLinha() + `<div class="pr-lista">${tiles.join('')}</div>`}
         <button class="pb-montar" data-action="jeito">Voltar para o jeito de antes</button>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
@@ -4160,19 +4158,247 @@
     if (S.lancPer && S.lancPer.key === key) { S.lancPer.lista = lista; if (S.view === 'lancamentos') renderLancList(); }
   }
 
+  // =====================================================================
+  // v2.53 LANÇAMENTOS DO JEITO NOVO: Entradas | Saídas do mês lado a lado; tocar abre a lista com as datas.
+  // O que já aconteceu e o que ainda vai acontecer nunca se misturam. Com filtro de categoria/conta, abre a lista de antes.
+  // =====================================================================
+  const lnNovo = () => {
+    if (!jeitoNovo() || S.filtroCat || S.filtroConta || S.filtro === 'classificar') return false;
+    if (S.filtro === 'pendentes') { // quem vem de "a pagar"/"a receber" cai direto no lado certo
+      const mm = apMes(); S.lnLado = S.apLado || 'pagar'; S.filtro = 'todos';
+      if (S.mes !== mm || !S.lancMes) { S.mes = mm; S.lancMes = mm === mesDe(hoje()) ? S.atual : null; }
+    }
+    return true;
+  };
+  async function lnMes(mm) {
+    S.mes = mm; S.busca = ''; S.buscaRes = null;
+    const { ini, fim } = mesRange(mm);
+    S.lancMes = mm === mesDe(hoje()) ? S.atual : null; render();
+    if (S.lancMes) return;
+    let xs; try { xs = await api.lanc.range(ini, fim); } catch (e) { xs = []; toast('Erro ao carregar: ' + e.message); }
+    if (S.mes === mm) { S.lancMes = xs; if (S.view === 'lancamentos') render(); }
+  }
+  // as compras de uma fatura já paga também viram uma linha só
+  function lnFaturas(itens) {
+    const abertas = agruparFaturas(itens.filter(l => !l.pago)), g = {}, out = [];
+    itens.filter(l => l.pago).forEach(l => {
+      const tag = l.tipo !== 'transferencia' && tagCartao(l); if (!tag) return out.push(l);
+      const k = tag + '|' + l.data; if (!g[k]) out.push(g[k] = { fatura: true, pago: true, tag, data: l.data, valor: 0, n: 0, tipo: 'despesa' });
+      g[k].valor += l.tipo === 'receita' ? -l.valor : +l.valor; g[k].n++;
+    });
+    return [...abertas, ...out];
+  }
+  function lnDados(mm) {
+    const m0 = mesDe(hoje()), { ini, fim } = mesRange(mm); if (!S.lancMes) return null;
+    const pend = mm >= m0 ? apItens(mm) : S.lancMes.filter(l => !l.pago); if (!pend) { apCarregar(mm); return null; }
+    const pagos = S.lancMes.filter(l => l.pago && l.data >= ini && l.data <= fim), acertos = pagos.filter(isAjuste);
+    const F = apSepara(apLiquida(pagos.filter(l => !isAjuste(l)))), A = apSepara(mm >= m0 ? pend.filter(l => apDoMes(l, mm)) : apLiquida(pend)), X = apSepara(acertos);
+    const soma = xs => r2(xs.reduce((t, x) => t + +x.valor, 0)), R = {};
+    ['receber', 'pagar'].forEach(k => {
+      const fe = lnFaturas(F[k].itens).sort((a, b) => b.data.localeCompare(a.data)), fa = A[k].itens.sort((a, b) => a.data.localeCompare(b.data)), extra = {};
+      [F[k].extra, A[k].extra].forEach(E => Object.keys(E).forEach(e => { extra[e] = (extra[e] || []).concat(E[e]); }));
+      const ac = X[k].itens; if (ac.length) extra.acerto = ac;
+      R[k] = { feito: fe, falta: fa, extra, tFeito: soma(fe), tFalta: soma(fa), atr: fa.filter(x => x.data < hoje()).length };
+    });
+    return R;
+  }
+
+  // ---------- nomes: a mesma pessoa ou lugar escrita de jeitos diferentes pelo banco ----------
+  const lnNome = l => {
+    let n = String(l.descricao || '').replace(/^(pix\s*(enviado|recebido|qr)?|pagamento de (boleto|t[ií]tulo)|(ted|doc|transfer[eê]ncia) (enviad[ao]|recebid[ao]))\s*[-–:]?\s+/i, '').replace(/^\d[\d.\/-]{6,}\s+/, '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+\d{1,2}\s*\/\s*\d{1,2}\s*$/, '').replace(/-\s*code$/i, '').trim();
+    return lugarDe({ descricao: n || l.descricao });
+  };
+  const lnChave = l => semAcento(lnNome(l)).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+(s a|sa|ltda|me|epp)\s*$/, '').replace(/\s+/g, ' ').trim();
+  function lnVezes() {
+    const H = S.pcHist && S.pcHist.lista; if (!H) return {};
+    if (S.lnVz && S.lnVz.H === H) return S.lnVz.v;
+    const v = {}; H.forEach(l => { if (l.tipo === 'transferencia' || isAjuste(l)) return; const k = lnChave(l); if (k) v[k] = (v[k] || 0) + 1; });
+    S.lnVz = { H, v }; return v;
+  }
+  async function lnPessoa(id) {
+    const base = findLanc(id) || await api.lanc.get(id).catch(() => null); if (!base) return toast('Não achei esse lançamento. Atualize a tela.');
+    const k = lnChave(base), nome = lnNome(base), H = (await carregarHist(mesDe(hoje()))).map(l => l._o || l);
+    let mais = []; try { mais = await api.lanc.busca(nome.split(' ').slice(0, 2).join(' ')); } catch (e) {}
+    const xs = [...new Map([base, ...H, ...mais].filter(l => l.tipo !== 'transferencia' && lnChave(l) === k).map(l => [l.id, l])).values()].sort((a, b) => b.data.localeCompare(a.data));
+    S.extra = xs;
+    const soma = f => xs.filter(f).reduce((t, l) => t + +l.valor, 0), pg = soma(l => l.tipo === 'despesa' && l.pago), rc = soma(l => l.tipo === 'receita' && l.pago), ap = soma(l => l.tipo === 'despesa' && !l.pago), ar = soma(l => l.tipo === 'receita' && !l.pago);
+    const cx = (t, v, c = '') => v > 0.004 ? `<span><small>${t}</small><b class="num ${c}">${fmt(v)}</b></span>` : '';
+    openSheet(`<h2><span>${esc(nome)}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="ln-soma">${cx('Já paguei', pg)}${cx('Já recebi', rc, 'pos')}${cx('Ainda vou pagar', ap)}${cx('Ainda vou receber', ar, 'pos')}</div>
+      <div class="muted" style="font-size:13.5px;margin:0 2px 6px">${xs.length} lançamento${xs.length !== 1 ? 's' : ''}. Toque em um para abrir.</div>
+      <div class="ln-lista">${xs.map(l => lnItem(l, { ano: true, edita: true })).join('')}</div>`, body => {
+      body.onclick = ev => {
+        const it = ev.target.closest('[data-action="editar"]');
+        if (it) { ev.stopPropagation(); closeSheet(true); editarPorId(it.dataset.id); return; }
+        if (ev.target.closest('[data-act="fechar"]')) closeSheet();
+      };
+    });
+  }
+
+  // ---------- tela ----------
+  const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  function lnItem(x, o = {}) {
+    const m = catMap(), cm = contaMap(), h = hoje(), ent = o.lado ? o.lado === 'receber' : x.tipo === 'receita', atr = !x.pago && x.data < h;
+    const dia = `<span class="ln-dia"><b>${o.ano ? fmtCurto(x.data) : +x.data.slice(8)}</b><small>${o.ano ? x.data.slice(0, 4) : mesDe(x.data) !== S.mes ? mesCurto(mesDe(x.data)).slice(0, 3) : SEM[parseYmd(x.data).getDay()]}</small></span>`;
+    let nome, sub, ac, vz = 0;
+    if (x.fatura) { nome = 'Fatura ' + nomeCartao(x.tag); sub = `${x.n} compra${x.n > 1 ? 's' : ''}`; ac = `data-action="ver-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}"`; }
+    else {
+      nome = x.tipo === 'transferencia' ? x.descricao || 'Transferência' : lnNome(x) || catLabel(x.categoria_id, m);
+      sub = x.tipo === 'transferencia' ? `${esc(cm[x.conta_id]?.nome || '?')} → ${esc(cm[x.conta_destino_id]?.nome || '?')}` : x.virtual ? 'conta fixa' : isObra(x) ? (o.edita ? esc(cm[x.conta_id]?.nome || '') : '') : esc((m[x.categoria_id] || {}).nome || 'A classificar');
+      vz = o.edita || x.virtual || x.tipo === 'transferencia' ? 0 : lnVezes()[lnChave(x)] || 0;
+      ac = x.virtual ? `data-action="editar-fixa" data-id="${x.fixa_id}"` : vz > 1 ? `data-action="ln-pessoa" data-id="${x.id}"` : `data-action="editar" data-id="${x.id}"`;
+    }
+    const pagar = !x.pago && !o.edita && !x.virtual && x.data <= addDays(h, 31) ? (x.fatura ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}">Marcar paga</button>` : `<button class="pay-btn" data-action="pagar" data-id="${x.id}">${ent ? 'Marcar recebido' : 'Marcar pago'}</button>`) : '';
+    const metas = [atr ? '<span class="neg">atrasada</span>' : o.edita && !x.pago ? 'ainda não aconteceu' : '', sub].filter(Boolean).join(' · ');
+    return `<div class="ln-i" role="button" tabindex="0" ${ac}>${dia}<span class="ln-m"><b>${esc(nome)}${vz > 1 ? `<em>${vz}×</em>` : ''}</b>${metas ? `<small>${metas}</small>` : ''}</span><span class="ln-v"><b class="num ${ent ? 'pos' : ''}">${ent ? '+' : '−'} ${fmt(+x.valor)}</b>${pagar}</span></div>`;
+  }
+  const lnBloco = (t, tot, xs, lado) => xs.length ? `<div class="ln-sec"><span>${t}</span><b class="num">${fmt(tot)}</b></div><div class="ln-lista">${xs.map(x => lnItem(x, { lado })).join('')}</div>` : '';
+  function lnExtras(E, lado) {
+    const T = { obra: [`${CX()}`, 'Só passa pela sua conta. Não soma no seu total.'], benef: ['Benefício', 'Só para comida. Não soma no seu total.'], fora: S.caixa === 'obra' ? ['Pago por outra conta', `Não mexe no dinheiro de ${esc(CX())}.`] : ['Entre contas ou fora do total', 'Não soma no total.'], acerto: ['Acerto de saldo', 'Só para o app bater com o banco. Não soma no total.'] };
+    return ['obra', 'benef', 'fora', 'acerto'].filter(k => E[k]).map(k => { const xs = lnFaturas(E[k]).sort((a, b) => a.data.localeCompare(b.data));
+      return `<details class="ln-ex"><summary><span>${esc(T[k][0])}</span><b class="num">${fmt(xs.reduce((t, x) => t + +x.valor, 0))}</b></summary><small>${T[k][1]}</small><div class="ln-lista">${xs.map(x => lnItem(x, { lado })).join('')}</div></details>`; }).join('');
+  }
+  function lnDuo(R, ir) {
+    const obra = S.caixa === 'obra', b = (k, ic, t, ja, vai) => { const L = R[k], on = !ir && S.lnLado === k;
+      if (S.mes > mesDe(hoje()) && !ir) return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" aria-expanded="${on}"><span>${ic} ${t}</span><b class="num">${fmt(L.tFalta + L.tFeito)}</b><small>${k === 'receber' ? 'previsto para entrar' : 'previsto para sair'}</small></button>`;
+      return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" ${ir ? 'data-ir="1"' : `aria-expanded="${on}"`}><span>${ic} ${t}</span><b class="num">${fmt(L.tFeito)}</b><small>${ja}</small>${L.tFalta > 0.004 ? `<i>${vai} <b class="num">${fmt(L.tFalta)}</b></i>` : obra || S.mes < mesDe(hoje()) ? '' : '<i>nada mais neste mês</i>'}${L.atr ? `<i class="neg">${L.atr} atrasada${L.atr > 1 ? 's' : ''}</i>` : ''}</button>`; };
+    return `<div class="ln-duo">${b('receber', '↓', 'Entradas', 'já entrou', 'ainda vai entrar')}${b('pagar', '↑', 'Saídas', 'já saiu', 'ainda vai sair')}</div>`;
+  }
+  const lnCaixa = () => { const dv = dividaObra(); return `<div class="ln-cx"><span>${CXi()} ${esc(CX())} tem hoje</span><b class="num">${fmt(saldoObra())}</b>${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}</div>`; };
+  function lnInicioObra() { // no Início, o controle separado mostra só entrou, saiu e quanto tem
+    const mm = mesDe(hoje()); if (S.mes !== mm || !S.lancMes) { S.mes = mm; S.lancMes = S.atual; }
+    const R = lnDados(mm); return `<div class="section-title">Neste mês</div>${R ? lnDuo(R, true) : ''}`;
+  }
+  function viewLn() {
+    const mm = S.mes, R = lnDados(mm), lado = S.lnLado, obra = S.caixa === 'obra', nm = mesCurto(mm), m = catMap();
+    const busca = S.lnBusca || S.busca;
+    const cab = `${topbar('Lançamentos', '', `<button class="icon-btn" data-action="ln-busca" aria-label="Buscar" aria-pressed="${!!busca}">${busca ? ICON.x : ICON.search}</button>`)}
+      ${busca ? `<label class="search">${ICON.search}<input id="busca" type="search" placeholder="Nome, lugar ou #etiqueta, em todos os meses" value="${esc(S.busca)}" autocomplete="off"></label><div id="ln-res">${lnResultado()}</div>` : ''}`;
+    if (busca) return cab;
+    const nav = `${caixaSeg()}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    if (!R) return cab + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    let corpo;
+    if (lado) {
+      const L = R[lado], e = lado === 'receber', nEx = Object.keys(L.extra).length;
+      corpo = `${!e && !obra ? '<button class="ln-link" data-action="go-abrir"><span>✂️ Onde dá para cortar?</span><em>ver ›</em></button>' : ''}
+        ${lnBloco(e ? '⏳ Ainda vai entrar' : '⏳ Ainda vai sair', L.tFalta, L.falta, lado)}${lnBloco(e ? '✅ Já entrou' : '✅ Já saiu', L.tFeito, L.feito, lado)}
+        ${L.feito.length || L.falta.length ? '' : `<div class="empty">Nenhuma ${e ? 'entrada' : 'saída'} em ${nm}.</div>`}${nEx ? `<div class="ln-sec"><span>À parte</span></div>${lnExtras(L.extra, lado)}` : ''}`;
+    } else {
+      const nc = obra ? 0 : S.atual.filter(l => noCaixa(l) && isAClassificar(l, m)).length;
+      corpo = `<p class="ln-dica">Toque em Entradas ou Saídas para ver a lista com as datas.</p>
+        ${obra ? '' : `${mm >= mesDe(hoje()) ? cardAPagar(apItens(mm), mm) : ''}<button class="ln-link" data-action="abas-cat"><span>📊 Gastos por categoria</span><em>ver ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
+    }
+    return `${cab}${nav}${obra ? lnCaixa() : ''}${lnDuo(R)}${corpo}`;
+  }
+  function lnResultado() {
+    if (S.busca.length < 2) return '<div class="empty">Escreva pelo menos 2 letras.</div>';
+    if (!S.buscaRes) return '<div class="loading" style="height:20vh"><div class="spinner"></div></div>';
+    const xs = [...S.buscaRes].sort((a, b) => b.data.localeCompare(a.data));
+    return xs.length ? `<div class="ln-sec"><span>${xs.length} resultado${xs.length !== 1 ? 's' : ''}</span></div><div class="ln-lista">${xs.map(l => lnItem(l, { ano: true, edita: true })).join('')}</div>` : '<div class="empty">Nada com esse nome.</div>';
+  }
+  function mountLn() {
+    if (!S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'lancamentos' && lnNovo() && S.lnLado && !S.lnBusca) render(); });
+    if (!S.lancMes && !S.lnCarga) { S.lnCarga = true; lnMes(S.mes).finally(() => { S.lnCarga = false; }); }
+    const inp = $('#busca'); if (!inp) return; let tmr;
+    inp.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(async () => {
+      const q = S.busca = inp.value.trim(); S.buscaRes = null; $('#ln-res').innerHTML = lnResultado(); if (q.length < 2) return;
+      let r = []; try { r = await runSearch(q); } catch (e) { toast(e.message); }
+      const kq = semAcento(q).toLowerCase(), H = q[0] === '#' ? [] : (await carregarHist(mesDe(hoje()))).map(l => l._o || l).filter(l => semAcento(l.descricao || '').toLowerCase().includes(kq)); // acha também sem o acento
+      r = [...new Map([...r, ...H].map(l => [l.id, l])).values()];
+      if (S.busca === q && $('#ln-res')) { S.buscaRes = r; $('#ln-res').innerHTML = lnResultado(); }
+    }, 280); });
+  }
+
+  // =====================================================================
+  // ONDE DÁ PARA CORTAR (preferência "essenciais"): Essenciais | Fixas que não são essenciais | Demais, com o valor do mês.
+  // O app sugere o que é essencial pelo tipo de gasto; o que a pessoa marcar vale para todos os meses. Não mexe em lançamento nem em saldo.
+  // =====================================================================
+  const GORD = {
+    e: { n: 'Essenciais', d: 'Não tem como fugir: é o custo do mês mesmo apertando o cinto.' },
+    f: { n: 'Fixas que não são essenciais', d: 'Chegam todo mês. Dá para renegociar, trocar ou cancelar.' },
+    d: { n: 'Demais', d: 'O resto do mês. É aqui que costuma dar para segurar.' }
+  };
+  const goEssencial = txt => /moradia|aluguel|condominio|eletric|energia|luz\b|agua\b|gas\b|internet|celular|telefone|telecom|supermercado|mercado em casa|acougue|hortifr|saude|farmacia|medic|consulta|dentista|imposto|ipva|iptu|licenci|posto|gasolina|combustivel|onibus|metro\b|escola|faculdade|pensao/.test(semAcento(txt).toLowerCase()) && !/academia/i.test(txt);
+  function goItens(mm) {
+    const H = S.pcHist && S.pcHist.lista; if (!H) return null;
+    const m = catMap(), ids = obraIds(), cm = contaMap(), g = {}, porNome = {};
+    S.fixas.filter(f => f.tipo === 'despesa').forEach(f => { porNome[lnChave(f)] = f.id; });
+    H.forEach(l => {
+      const x = mesDe(l.data); if (l.tipo !== 'despesa' || x > mm || x < addMeses(mm, -3) || classeMes(l, m, ids, cm).lado !== 'sai') return;
+      const fx = l.fixa_id || porNome[lnChave(l)], k = fx ? 'f:' + fx : 'c:' + (l.categoria_id || '');
+      const i = g[k] || (g[k] = { k, fx, v: 0, vem: 0, n: 0, ant: {}, itens: [] });
+      if (x !== mm) { i.ant[x] = (i.ant[x] || 0) + +l.valor; return; }
+      i.v += +l.valor; i.n++; i.itens.push({ ...(l._o || l), dUso: l.data }); if (!l.pago) i.vem += +l.valor;
+    });
+    return Object.values(g).filter(i => i.n).map(i => {
+      const l = i.itens[0], fx = i.fx && S.fixas.find(f => f.id === i.fx), c = m[l.categoria_id], nome = i.fx ? (fx ? fx.descricao : lnNome(l)) : c ? c.nome : 'Sem categoria';
+      const dele = (S.ess || {})[i.k], ess = dele ? dele === 's' : goEssencial(c ? catLabel(l.categoria_id, m) : nome), an = Object.values(i.ant);
+      return { ...i, nome, cat: l.categoria_id, ess, dele: !!dele, g: ess ? 'e' : i.fx ? 'f' : 'd', media: an.length ? an.reduce((t, v) => t + v, 0) / an.length : null };
+    }).sort((a, b) => b.v - a.v);
+  }
+  function viewGordura() {
+    const m0 = mesDe(hoje()); if (!S.goMes || S.goMes > m0 || S.goMes < addMeses(m0, -5)) S.goMes = m0;
+    const mm = S.goMes, xs = goItens(mm), nm = mesCurto(mm), m = catMap(), soma = l => l.reduce((t, x) => t + x.v, 0);
+    const cab = `${topbar('Onde dá para cortar', '', '', S.goVolta === 'lancamentos' ? 'lancamentos' : 'mais')}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="go-mes" data-n="-1" aria-label="Mês anterior" ${mm <= addMeses(m0, -5) ? 'disabled' : ''} style="border:0;background:var(--card-2)">${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="go-mes" data-n="1" aria-label="Próximo mês" ${mm >= m0 ? 'disabled' : ''} style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
+    if (!xs) return cab + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    if (!xs.length) return cab + `<div class="empty">Nenhum gasto em ${nm}.</div>`;
+    const tot = soma(xs), por = k => xs.filter(x => x.g === k), vem = xs.reduce((t, x) => t + x.vem, 0), KS = ['e', 'f', 'd'].filter(k => por(k).length);
+    const linha = x => { const v = catVisual(x.cat, m), mais = x.media != null && x.v - x.media > Math.max(20, x.media * 0.15) ? x.v - x.media : 0;
+      return `<button class="go-i" data-action="go-item" data-k="${esc(x.k)}"><span class="go-ic">${v.icone}</span><span class="ln-m"><b>${esc(x.nome)}</b>${mais ? `<small class="neg">${fmt(mais)} acima da sua média</small>` : ''}</span><b class="num">${fmt(x.v)}</b></button>`; };
+    return `${cab}
+      <div class="go-topo"><span>Gastos de ${nm}</span><b class="num">${fmt(tot)}</b>${vem > 0.004 ? `<small>${fmt(tot - vem)} já aconteceu e ${fmt(vem)} ainda vai vencer</small>` : ''}
+        <div class="go-bar" role="img" aria-label="${KS.map(k => `${GORD[k].n} ${Math.round(soma(por(k)) / tot * 100)}%`).join(', ')}">${KS.map(k => `<i class="g-${k}" style="flex:${soma(por(k)).toFixed(2)}"></i>`).join('')}</div></div>
+      ${KS.map(k => { const ys = por(k), on = S.goAb === k;
+        return `<div class="go-g ${on ? 'on' : ''}"><button class="go-h" data-action="go-ab" data-k="${k}" aria-expanded="${on}"><i class="g-${k}"></i><span>${GORD[k].n}</span><b class="num">${fmt(soma(ys))}</b><em>${on ? '▴' : '▾'}</em></button>${on ? `<p>${GORD[k].d}</p>${ys.map(linha).join('')}` : ''}</div>`; }).join('')}
+      <p class="ln-dica">Toque em um grupo para vasculhar e em um gasto para dizer se é essencial. A compra no cartão conta no mês em que foi feita.</p>`;
+  }
+  function goAbrirItem(k) {
+    const x = (goItens(S.goMes) || []).find(i => i.k === k); if (!x) return;
+    S.extra = x.itens; const itens = [...x.itens].sort((a, b) => b.dUso.localeCompare(a.dUso));
+    openSheet(`<h2><span>${esc(x.nome)}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <div class="go-op">${[['s', 'É essencial'], ['n', 'Não é essencial']].map(([g, t]) => `<button data-g="${g}" class="${x.ess === (g === 's') ? 'on' : ''}" aria-pressed="${x.ess === (g === 's')}">${t}</button>`).join('')}</div><p class="muted" style="font-size:13.5px;margin:8px 2px 12px">Vale para todos os meses.${x.dele ? '' : ' Por enquanto é sugestão do app.'}</p>
+      <div class="ln-lista">${itens.map(l => lnItem({ ...l, data: l.dUso, pago: true }, { ano: true, edita: true })).join('')}</div>`, body => {
+      body.onclick = async ev => {
+        const it = ev.target.closest('[data-action="editar"]');
+        if (it) { ev.stopPropagation(); closeSheet(true); editarPorId(it.dataset.id); return; }
+        if (ev.target.closest('[data-act="fechar"]')) return closeSheet();
+        const b = ev.target.closest('[data-g]'); if (!b) return;
+        closeSheet(); await goSalvar(k, b.dataset.g, b.dataset.g === 's' ? `${x.nome} é essencial` : `${x.nome} não é essencial`);
+      };
+    });
+  }
+  async function goSalvar(k, g, msg) {
+    const antes = (S.ess || {})[k];
+    const grava = async v => { const E = { ...((await api.meta.get('essenciais')) || {}) }; if (v) E[k] = v; else delete E[k]; await api.meta.set('essenciais', E); S.ess = E; render(); };
+    try { await grava(g); toast(msg, 'Desfazer', () => grava(antes).then(() => toast('Desfeito')).catch(e => toast('Erro: ' + e.message))); } catch (e) { toast('Erro: ' + e.message); }
+  }
+  function lnAcao(a) {
+    switch (a.dataset.action) {
+      case 'ln-lado': if (a.dataset.ir) { S.lnLado = a.dataset.l; S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; return go('lancamentos'); } S.lnLado = S.lnLado === a.dataset.l ? null : a.dataset.l; return render();
+      case 'ln-busca': { const on = !(S.lnBusca || S.busca); S.lnBusca = on; S.busca = ''; S.buscaRes = null; render(); if (on) $('#busca').focus(); return; }
+      case 'ln-pessoa': return lnPessoa(a.dataset.id);
+      case 'go-abrir': S.goMes = S.mes; S.goVolta = 'lancamentos'; return go('gordura');
+      case 'go-mes': S.goMes = addMeses(S.goMes, +a.dataset.n); return render();
+      case 'go-ab': S.goAb = S.goAb === a.dataset.k ? null : a.dataset.k; return render();
+      case 'go-item': return goAbrirItem(a.dataset.k);
+    }
+  }
+
   const abasLanc = on => `<div class="seg abas-lc">${[['lista', '📋 Lista', 'data-go="lancamentos"'], ['cat', '📊 Categorias', 'data-action="abas-cat"']].map(([k, n, a]) => `<button class="${on === k ? 'on' : ''}" aria-pressed="${on === k}" ${a}>${n}</button>`).join('')}</div>`;
   function viewLancamentos() {
+    if (lnNovo()) return viewLn();
     const cm = contaMap();
     const filtros = [['todos', 'Tudo'], ['receita', 'Entradas'], ['despesa', 'Saídas'], ['transferencia', 'Transferências'], ['pendentes', 'A pagar e receber'], ['classificar', 'A classificar']];
+    if (jeitoNovo()) S.per = 'mes'; // sem dia/semana/período no jeito novo
     const P = periodoLanc(), pend = S.filtro === 'pendentes';
-    const perSeg = pend ? apMeses(apMes()) : `<div class="seg per-seg">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['custom', 'Período']].map(([k, n]) => `<button class="${P.per === k ? 'on' : ''}" data-action="per" data-p="${k}">${n}</button>`).join('')}</div>
+    const perSeg = jeitoNovo() ? '' : pend ? apMeses(apMes()) : `<div class="seg per-seg">${[['dia', 'Dia'], ['semana', 'Semana'], ['mes', 'Mês'], ['custom', 'Período']].map(([k, n]) => `<button class="${P.per === k ? 'on' : ''}" data-action="per" data-p="${k}">${n}</button>`).join('')}</div>
       ${P.per === 'custom' ? `<div class="per-datas"><label>De<input type="date" id="per-ini" value="${P.ini}"></label><label>Até<input type="date" id="per-fim" value="${P.fim}"></label></div>` : ''}`;
     const contaChip = S.filtroConta ? `<button class="chip on" data-action="limpar-conta">${esc(cm[S.filtroConta]?.icone || '')} ${esc(cm[S.filtroConta]?.nome || '')} ✕</button>` : '';
     const fc = S.filtroCat ? catMap()[S.filtroCat] : null;
     const fcPai = fc && fc.pai_id ? catMap()[fc.pai_id] : null;
     const catChip = fc ? `<button class="chip on" data-action="limpar-cat">${esc(fc.icone)} ${fcPai ? esc(fcPai.nome) + ' › ' : ''}${esc(fc.nome)} ✕</button><button class="chip" data-action="editar-cat-atual">✏️</button>` : '';
     return `${topbar('Lançamentos')}
-      ${S.filtroCat ? '' : abasLanc('lista')}
+      ${S.filtroCat || jeitoNovo() ? '' : abasLanc('lista')}
       ${S.filtroCat ? '' : caixaSeg()}
       <div class="monthnav card" style="padding:8px">
         <button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
@@ -4196,7 +4422,7 @@
     S.apLoad[mm] = true;
     let xs; try { xs = await api.lanc.pendentes(mesRange(mm).fim); } catch (e) { xs = []; toast('Erro ao carregar: ' + e.message); }
     delete S.apLoad[mm]; S.apCache[mm] = xs;
-    if (S.view === 'lancamentos') renderLancList(); else if (S.view === 'painel') render();
+    if (S.view === 'lancamentos' && !lnNovo()) renderLancList(); else if (['painel', 'lancamentos'].includes(S.view)) render();
   }
   // v2.43: o que está pendente até o fim do mês + contas fixas de meses que ainda não foram gerados,
   // com o salário já líquido (descontos do holerite não são conta a pagar: saem do salário)
@@ -4212,6 +4438,10 @@
         out.push({ id: `fx:${f.id}:${x}`, virtual: true, fixa_id: f.id, tipo: f.tipo, valor: +f.valor, data, descricao: f.descricao, conta_id: f.conta_id, categoria_id: f.categoria_id, etiquetas: [], pago: false });
       }
     });
+    return apLiquida(out).sort((a, b) => a.data.localeCompare(b.data));
+  }
+  // o salário entra já sem os descontos do holerite
+  function apLiquida(out) {
     const hol = l => (l.etiquetas || []).includes('holerite'), desc = {};
     out.forEach(l => { if (l.tipo === 'despesa' && hol(l)) { const k = l.data + '|' + l.conta_id; desc[k] = (desc[k] || 0) + +l.valor; } });
     const sal = {};
@@ -4223,20 +4453,23 @@
       sal[k].sort((a, b) => hol(b) - hol(a)).forEach(l => { const x = Math.min(d, +l.valor); d -= x; novo.set(l.id, Math.round((l.valor - x) * 100) / 100); });
     });
     return out.filter(l => !(l.tipo === 'despesa' && hol(l) && tira.has(l.data + '|' + l.conta_id)) && !(novo.has(l.id) && novo.get(l.id) < 0.005))
-      .map(l => novo.has(l.id) ? { ...l, valor: novo.get(l.id) } : l)
-      .sort((a, b) => a.data.localeCompare(b.data));
+      .map(l => novo.has(l.id) ? { ...l, valor: novo.get(l.id) } : l);
   }
   function apDoMes(l, mm) { const { ini, fim } = mesRange(mm); return l.data <= fim && (l.data >= ini || mm === mesDe(hoje())); }
   function apContas() { const cx = S.caixa; return S.contas.filter(c => c.ativa && (cx === 'obra' ? contaObra(c.id) : cx === 'tudo' ? noTotal(c) : noTotal(c) && !contaObra(c.id))); }
   // divide o mês em a pagar | a receber; "extra" é o que aparece à parte e não soma (dinheiro da obra, benefício, outra conta)
   function apLados(mm) {
     const todos = apItens(mm); if (!todos) return null;
+    return apSepara(todos.filter(l => apDoMes(l, mm)));
+  }
+  function apSepara(doMes) {
     const cm = contaMap(), idsO = obraIds(), ids = new Set(apContas().map(c => c.id));
     const R = { pagar: { itens: [], extra: {}, tot: 0, n: 0, atr: 0 }, receber: { itens: [], extra: {}, tot: 0, n: 0, atr: 0 } };
     const extra = (L, k, l) => (L.extra[k] = L.extra[k] || []).push(l);
     // dinheiro de ${esc(CX())} que vai cair na SUA conta: a lista Pessoal esconde, aqui aparece à parte
     const passa = l => l.tipo === 'receita' && S.caixa !== 'obra' && ids.has(l.conta_id) && isObra(l, idsO) && !(l.etiquetas || []).includes('reembolso');
-    const doMes = todos.filter(l => apDoMes(l, mm)), vis = new Set(filtrarLanc(doMes, true));
+    const vis = new Set(filtrarLanc(doMes, true));
+    if (S.caixa === 'obra') doMes.forEach(l => { if (ids.has(l.conta_id) || ids.has(l.conta_destino_id)) vis.add(l); }); // tudo que passa pelas contas do controle é dele
     doMes.filter(l => vis.has(l) || (!S.filtroCat && !S.filtroConta && passa(l))).forEach(l => {
       if (l.tipo === 'transferencia') {
         const vem = ids.has(l.conta_destino_id), vai = ids.has(l.conta_id);
@@ -4455,6 +4688,7 @@
   }
 
   function mountLancamentos() {
+    if (lnNovo()) return mountLn();
     renderLancList();
     ['per-ini', 'per-fim'].forEach(idx => { const d = $('#' + idx); if (d) d.addEventListener('change', () => { if (!d.value) return; if (idx === 'per-ini') S.perIni = d.value; else S.perFim = d.value; S.lancPer = null; render(); }); });
     const inp = $('#busca');
@@ -4471,6 +4705,7 @@
   }
 
   async function mudarMes(n) {
+    if (lnNovo()) return lnMes(addMeses(S.mes, n));
     if (S.filtro === 'pendentes') { const m0 = mesDe(hoje()), nv = addMeses(apMes(), n); if (nv < m0) { toast('O que ficou atrasado já aparece em ' + nomeMes(m0).split(' ')[0]); return; } S.apMes = nv; render(); return; }
     const per = S.per || 'mes';
     if (per !== 'mes') {
@@ -4723,7 +4958,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
@@ -6350,9 +6585,10 @@
   document.addEventListener('click', async ev => {
     if (ev.target.closest('#sheet-root') || !document.body.contains(ev.target)) return;
     const goEl = ev.target.closest('[data-go]');
-    if (goEl) { go(goEl.dataset.go); return; }
+    if (goEl) { if (goEl.dataset.go === 'lancamentos' && jeitoNovo() && goEl.closest('#nav')) { S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; } go(goEl.dataset.go); return; }
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
+    if (/^(ln|go)-/.test(a.dataset.action)) { lnAcao(a); return; }
     if (/^(pj-|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
