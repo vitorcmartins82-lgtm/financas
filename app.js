@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.51.0';
+  const VERSION = '2.52.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -597,6 +597,7 @@
     try { S.controle = (await api.meta.get('controle')) || null; } catch (e) { S.controle = S.controle || null; }
     try { S.jeito = (await api.meta.get('jeito')) || 'atual'; } catch (e) { S.jeito = S.jeito || 'atual'; }
     try { S.oiVisto = !!(await api.meta.get('apresentado')); } catch (e) { S.oiVisto = S.oiVisto !== false; } // se a leitura falhar, não mostra
+    try { S.goiabal = (await api.meta.get('goiabal')) || {}; } catch (e) { S.goiabal = S.goiabal || null; }
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
@@ -788,6 +789,7 @@
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     if (S.view === 'projeto' && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
+    if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'fechar') mountFechar();
@@ -863,6 +865,8 @@
     if (P.saldoTotal < -0.004) out.push({ m: 'calmo', q: 'A conta está no vermelho.', d: 'O cheque especial cobra juros por dia. Se tiver dinheiro em outra conta, cubra primeiro.', go: 'contas' });
     if (P.previsao < -0.004) out.push({ m: 'calmo', q: 'Vamos com calma até o fim do mês.', d: `A previsão é fechar no vermelho e ${falta > 1 ? `faltam ${falta} dias` : 'o mês está acabando'}. Veja o que dá para adiar.`, go: 'previsao' });
     if (out.length) return out;
+    const rend = (S.atual || []).filter(l => l.tipo === 'receita' && l.pago && l.data <= h && l.data >= addDays(h, -4) && noCaixa(l, ids) && !isAjuste(l) && !isNeutro(l, m) && !/ifood|benef/i.test((contaMap()[l.conta_id] || {}).nome || '') && +l.valor >= (P.entr || 0) * 0.2).sort((a, b) => +b.valor - +a.valor)[0], rs = metaReserva();
+    if (rend) out.push({ m: 'come', t: 'goiaba', q: 'Entrou goiaba nova! Separa a sua antes que eu separe a minha.', d: 'É muito mais fácil guardar um pouco agora do que esperar sobrar no fim do mês. Comece com o valor que não aperta.', go: rs ? 'act:colchao' : 'projetos' });
     let o = []; try { o = orcStatus().filter(x => x.pct >= 1); } catch (e) {}
     if (o.length) out.push({ m: 'susto', q: `${esc(o[0].nome)} passou do limite. Desta vez não fui eu.`, d: `Passou ${fmt(o[0].gasto - o[0].lim)}. Dá para segurar o resto do mês ou rever o limite.`, go: 'orcamento' });
     const prox = agruparFaturas((S.pend || []).filter(l => l.tipo === 'despesa' && noCaixa(l, ids) && l.data >= h && l.data <= addDays(h, 3))).sort((a, b) => a.data.localeCompare(b.data))[0];
@@ -872,6 +876,7 @@
     const pj = pjAtivos().map(p => ({ p, k: pjConta(p) })).find(x => x.k.falta > 0 && x.p.mod !== 'casa');
     if (pj) out.push({ m: 'maroto', t: pjModelo(pj.p).t, q: `Estou de olho em “${esc(pj.p.nome)}”. De olho, não de boca.`, d: `Faltam ${fmtP(pj.k.falta)} para o que você planejou.${pj.k.meses ? ` Guardando ${fmtP(Math.ceil(pj.k.falta / pj.k.meses))} por mês, chega no dia.` : ''}`, go: 'pj:' + pj.p.id });
     else if (!pjAtivos().length) out.push({ m: 'maroto', t: 'mala', q: 'Viagem, reforma, festa: inventa que eu levo a fome.', d: 'Em Projetos você diz quanto quer gastar e vê quanto já foi.', go: 'projetos' });
+    if (!rend) out.push(rs ? { m: 'oculos', t: 'moedas', q: 'Goiaba no colchão, sono bom. Até eu durmo.', d: `Você já tem ${fmtP(rs.guardado)} de reserva. Guarde assim que o dinheiro entrar, e não com o que sobrar.`, go: 'act:colchao' } : { m: 'maroto', t: 'moedas', q: 'Quem espera sobrar no fim do mês me encontra lá, de barriga cheia.', d: 'Separe um pouco assim que o dinheiro entrar. Esse é o começo do colchão, a reserva para imprevisto.', go: 'projetos' });
     const ass = S.fixas.filter(f => f.ativa && f.tipo === 'despesa' && ehAssinatura(f, m));
     if (ass.length > 1) out.push({ m: 'maroto', q: 'Assinatura é igual a mim: pequena, quietinha e come todo mês.', d: `Você tem ${ass.length}, que somam ${fmt(ass.reduce((t, f) => t + +f.valor, 0))} por mês. Cancele a que não usa.`, go: 'fixas' });
     let rep = null; try { rep = bichinhos().find(x => x.k === 'rep'); } catch (e) {}
@@ -893,12 +898,20 @@
     return `<div class="section-title">Projetos <button data-go="projetos">${ps.length ? 'Ver todos' : 'Conhecer'}</button></div><div class="bx-lista">${ps.slice(0, 3).map(pjCard).join('')}${ps.length < 3 ? `<button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>${ps.length ? 'Outro projeto' : 'Criar meu primeiro projeto'}</span></button>` : ''}</div>`;
   }
 
+  // ---------- colchão: é a meta de reserva que já existe em Metas, com lugar próprio em Projetos ----------
+  const metaReserva = () => (S.metas || []).find(x => /reserva|emerg|colch/i.test(x.nome));
+  function cartaoColchao() {
+    const r = metaReserva(), g = r ? +r.guardado || 0 : 0, alvo = r ? +r.alvo || 0 : 0;
+    return `<button class="bx-pj bx-colchao" data-action="colchao"><span class="bx-pj-c">${ART.colchao(alvo ? g / alvo : 0)}</span><span class="bx-pj-m"><b>Meu colchão</b><small>${r ? `${fmtP(g)}${alvo ? ` de ${fmtP(alvo)}` : ''} para imprevisto` : 'A reserva para imprevisto. Separe quando o dinheiro entrar, e não quando sobrar.'}</small>${alvo ? `<span class="bx-pote"><i class="g" style="width:${Math.max(0, Math.min(100, g / alvo * 100))}%"></i></span>` : ''}</span></button>`;
+  }
+
   // ---------- lista e criação ----------
   function viewProjetos() {
     const at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
     return `${topbar('Projetos', 'Junte antes, gaste sem susto', `<button class="icon-btn" data-go="proj-novo" aria-label="Novo projeto">${ICON.plus}</button>`, jeitoNovo() ? '' : 'mais')}
       ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? E eu aqui de mala pronta.', 'Escolha um modelo, diga quanto quer gastar e pronto.')}
       <div class="bx-lista">${at.map(pjCard).join('')}
+        ${jeitoNovo() ? cartaoColchao() : ''}
         ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Casa do casal'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
         <button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>Novo projeto</span></button></div>
       ${enc.length ? `<div class="section-title">Encerrados</div><div class="bx-lista bx-enc">${enc.map(pjCard).join('')}</div>` : ''}
@@ -1034,31 +1047,91 @@
 
   // ---------- o Bichim se apresenta (uma vez por pessoa, meta "apresentado"; dá para rever em Mais e nos Troféus) ----------
   function viewOi() {
-    const n = S.oiP || 0, lado = S.oiLado || 'educado', P = [
-      { c: ART.scn.goiabal(), f: `<div class="oi-um"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#bx-g-maroto"/></svg></div>`, t: 'Oi! Eu sou o Bichim.', p: 'Eu moro na goiaba e adoro uma que está dando sopa. Mas, se você me segurar, eu ajudo você a economizar umas goiabas.' },
-      { c: ART.scn.goiabal(), f: `<div class="oi-um b">${ART.bich('come', '', 'goiaba')}</div>`, t: 'Aqui, dinheiro se chama goiaba.', p: 'Tarifa, juros e assinatura que ninguém usa são goiaba distraída, e goiaba distraída eu mordo. Nas telas os valores continuam em reais, para ninguém se perder.' },
-      { c: ART.scn.goiabal(), f: `<div class="oi-dois"><div>${ART.eu.educado()}</div><i></i><div>${ART.eu.travesso()}</div></div>`, t: 'Agora, a verdade: eu sou você.', p: 'Sou o seu alter ego. Quando você cuida do dinheiro, eu me comporto. Quando você apronta, eu apronto junto. E ainda levo a fama.' },
-      { c: lado === 'educado' ? ART.scn.casa() : ART.scn.noite(), f: `<div class="oi-um b">${ART.eu[lado]()}</div>`, t: lado === 'educado' ? 'Educado e disciplinado' : 'Travesso', p: lado === 'educado' ? 'Paga a conta em dia, anota o cafezinho, guarda para a viagem. Usa até gravata. Ganha troféu.' : 'Pede delivery no domingo, na segunda e “só hoje” na terça. Deixa a conta vencer. Vira cartaz de procurado.', lados: true },
-      { c: ART.scn.goiabal(true), f: `<div class="oi-um b">${ART.bich('oculos', 'chapeu', 'goiaba')}</div>`, t: 'Goiaba cuidada não entra bichim.', p: 'Você anota, eu fico de olho, e o goiabal cresce. Em Projetos você junta para o que quer. Nos Troféus você vê qual lado nosso está ganhando. Bora prosperar!' }
+    const n = S.oiP || 0, P = [
+      { c: ART.scn.goiabal(), f: `<div class="oi-dois"><div>${ART.eu.educado()}</div><i></i><div>${ART.eu.travesso()}</div></div>`, t: 'Prazer, eu sou o Bichim. Na verdade, eu sou você!', p: 'Sou o seu alter ego. Tem dia que sou educado e disciplinado, tem dia que sou bem travesso. Rs' },
+      { c: ART.scn.goiabal(), f: `<div class="oi-um"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#bx-g-maroto"/></svg></div>`, t: 'Aqui, dinheiro se chama goiaba.', p: 'Se você descuida, eu entro e faço a festa. Mas também posso ajudar você a economizar umas goiabas.' },
+      { c: ART.scn.casa(), f: `<div class="oi-um b">${ART.bich('come', '', 'moedas')}</div>`, t: 'Entrou goiaba? Separa a sua primeiro.', p: 'É muito mais fácil guardar um pouco no começo do que esperar sobrar no fim do mês. É assim que nasce o colchão, a reserva para imprevisto.' },
+      { c: ART.scn.goiabal(true), f: `<div class="oi-um b">${ART.bich('oculos', 'chapeu', 'goiaba')}</div>`, t: 'Goiaba bem cuidada não dá bichim, e o goiabal cresce.', p: 'Bora prosperar?' }
     ], s = P[n], fim = n === P.length - 1;
     return `<div class="oi"><div class="oi-topo"><div class="oi-pts" aria-label="Parte ${n + 1} de ${P.length}">${P.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>${fim ? '' : '<button data-action="bx-oi-fim">Pular</button>'}</div>
       <div class="oi-cena">${s.c}${s.f}</div>
-      <div class="oi-txt">${s.lados ? `<div class="oi-lados" role="group" aria-label="Escolha um lado"><button class="${lado === 'educado' ? 'on' : ''}" aria-pressed="${lado === 'educado'}" data-action="bx-oi-lado" data-l="educado">Meu lado educado</button><button class="${lado === 'travesso' ? 'on t' : ''}" aria-pressed="${lado === 'travesso'}" data-action="bx-oi-lado" data-l="travesso">Meu lado travesso</button></div>` : ''}
-        <h1>${s.t}</h1><p>${s.p}</p></div>
-      <div class="btn-row">${n ? '<button class="btn ghost" data-action="bx-oi" data-n="-1" style="flex:0 0 34%">Voltar</button>' : ''}<button class="btn" data-action="${fim ? 'bx-oi-fim' : 'bx-oi'}" data-n="1">${['Prazer, Bichim', 'Entendi', 'Como assim?', 'Continuar', 'Bora prosperar!'][n]}</button></div></div>`;
+      <div class="oi-txt"><h1>${s.t}</h1><p>${s.p}</p></div>
+      <div class="btn-row">${n ? '<button class="btn ghost" data-action="bx-oi" data-n="-1" style="flex:0 0 34%">Voltar</button>' : ''}<button class="btn" data-action="${fim ? 'bx-oi-fim' : 'bx-oi'}" data-n="1">${['Prazer, Bichim', 'Entendi', 'Combinado', 'Bora!'][n]}</button></div></div>`;
   }
   function oiFim() {
     const volta = S.oiVolta || 'painel', ja = S.oiVisto; S.oiVisto = true; S.oiVolta = null; go(volta);
     if (!ja) api.meta.set('apresentado', hoje()).catch(e => console.warn('apresentação', e)); // se não gravar, ele só se apresenta de novo outro dia
   }
 
+  // ---------- goiabal (meta "goiabal" = { 'AAAA-MM': [troféus] }): cada troféu do mês é uma goiaba no pé daquele mês ----------
+  // O mês corrente acompanha os troféus de agora; quando o mês vira, fica como estava na última vez que a pessoa abriu.
+  const GOI_UNICO = ['Backup feito', 'Meta batida']; // não são do mês: contam uma vez só
+  function goiabalMes(J) {
+    const mm = mesDe(hoje()), G = S.goiabal || {}, antes = Object.keys(G).filter(k => k < mm).flatMap(k => G[k]);
+    return J.trofeus.filter(t => t.ok && !(GOI_UNICO.includes(t.n) && antes.includes(t.n))).map(t => t.n);
+  }
+  async function goiabalGuardar() {
+    if (!jeitoNovo() || !S.goiabal || S._goi) return; const mm = mesDe(hoje());
+    let v; try { v = goiabalMes(jogo()); } catch (e) { return; }
+    if (JSON.stringify(S.goiabal[mm] || null) === JSON.stringify(v)) return;
+    S._goi = true;
+    try { const G = (await api.meta.get('goiabal')) || {}; G[mm] = v; await api.meta.set('goiabal', G); S.goiabal = G; } catch (e) { console.warn('goiabal', e); } finally { S._goi = false; }
+  }
+  function goiabalHtml(J) {
+    const mm = mesDe(hoje()), G = { ...(S.goiabal || {}), [mm]: goiabalMes(J) }, ms = Object.keys(G).filter(k => k <= mm).sort(), tot = ms.reduce((t, k) => t + G[k].length, 0), n = G[mm].length, ant = G[addMeses(mm, -1)];
+    const ini = ms.length > 6 ? ms.slice(-6)[0] : ms[0], pes = [...Array(6)].map((_, i) => { const k = addMeses(ini, i); return { k, n: k > mm ? null : (G[k] || []).length }; });
+    const frase = !ant ? 'Seu goiabal começou agora. Cada troféu do mês é uma goiaba no pé.' : n > ant.length ? `Você está evoluindo: ${n} ${n === 1 ? 'goiaba' : 'goiabas'} este mês, contra ${ant.length} no mês passado.` : n === ant.length ? `Igual ao mês passado, com ${n}. Mais um troféu e você passa.` : `Mês passado foram ${ant.length}. Este mês ainda dá tempo de colher mais.`;
+    return `<div class="section-title">Meu goiabal</div><div class="go-card"><div class="go-cena" role="img" aria-label="${pes.filter(x => x.n !== null).map(x => `${nomeMes(x.k)}: ${x.n}`).join(', ')}">${ART.pomar(pes.map(x => x.n))}</div><div class="go-meses" aria-hidden="true">${pes.map(x => `<span class="${x.k === mm ? 'on' : ''}">${nomeMes(x.k).slice(0, 3)}</span>`).join('')}</div><div class="go-txt"><b class="num">${tot}</b><span><strong>${tot === 1 ? 'goiaba colhida' : 'goiabas colhidas'}</strong>${frase}</span></div></div>`;
+  }
+
+  // ---------- Nota do Bichim (0 a 1000): constância 40% (últimas 12 semanas, mínimo de 4), saldo no fim do mês 40%, no geral 20% ----------
+  // Pedido do Vitor (24/12): vale a constância e como o mês termina; não precisa ir bem em tudo. Não usa renda nem compara com ninguém, e não é nota de crédito.
+  const FAIXAS = [[850, 'Bichim domado', 'come', 'coroa'], [700, 'Bem segurado', 'oculos', 'gravata'], [500, 'Segurando', 'maroto', ''], [300, 'Rondando', 'maroto', 'mascara'], [0, 'Bichim solto', 'travesso', 'chifre']];
+  const GERAL_CHEIA = 4; // dos troféus que se renovam todo mês, 4 já valem a parte "no geral" inteira
+  function notaBichim(J) {
+    const h = hoje(), mm = mesDe(h), hist = jogoHist(), m1 = addMeses(mm, -1);
+    const uso = [...new Set(hist.filter(l => l.origem !== 'fixa').map(l => diaLocal(l.criado_em || l.created_at)).filter(Boolean))].sort(), inicio = uso[0] || h;
+    const contas = S.contas.filter(c => noTotal(c) && !contaObra(c.id)), agora = contas.reduce((t, c) => t + (S.saldos[c.id] || 0), 0);
+    const G = { ...(S.goiabal || {}), [mm]: goiabalMes(J) };
+    // saldo no último dia do mês = saldo de hoje menos o que entrou e saiu depois; só vale se todas as contas já existiam no app
+    const saldoFim = k => { const fim = mesRange(k).fim; if (fim < inicio || !contas.length || contas.some(c => c.data_saldo_inicial && c.data_saldo_inicial > fim)) return null;
+      return r2(agora - hist.filter(l => l.pago && l.data > fim && l.data <= h).reduce((t, l) => t + contas.reduce((x, c) => x + deltaConta(l, c.id), 0), 0)); };
+    const calc = (ate, meses) => { // meses: do mais novo para o mais antigo
+      let feitas = 0, n = 0; for (let f = ate; n < 12 && f >= inicio; f = addDays(f, -7)) { n++; const i = addDays(f, -6); if (uso.some(d => d >= i && d <= f)) feitas++; }
+      const fins = meses.map(k => k === mm ? J.P.previsao : saldoFim(k)).filter(v => v !== null), azuis = fins.filter(v => v > -0.005).length;
+      const ger = meses.filter(k => G[k]).map(k => G[k].filter(x => !GOI_UNICO.includes(x)).length);
+      const p = [n && [40, feitas / Math.max(n, 4)], fins.length && [40, azuis / fins.length], ger.length && [20, ger.reduce((t, x) => t + Math.min(1, x / GERAL_CHEIA), 0) / ger.length]].filter(Boolean), w = p.reduce((t, x) => t + x[0], 0);
+      return { v: w ? Math.round(p.reduce((t, x) => t + x[0] * x[1], 0) / w * 1000) : 0, feitas, n, fins: fins.length, azuis, ger: ger[0] || 0, gerMedia: ger.length ? ger.reduce((t, x) => t + Math.min(1, x / GERAL_CHEIA), 0) / ger.length : 0 };
+    };
+    const ms = i0 => [...Array(6)].map((_, i) => addMeses(mm, i0 - i)).filter(k => mesRange(k).fim >= inicio);
+    const at = calc(h, ms(0)), fimAnt = mesRange(m1).fim, ant = addDays(inicio, 13) <= fimAnt ? calc(fimAnt, ms(-1)) : null; // mês passado só com pelo menos 2 semanas de uso
+    return { ...at, faixa: FAIXAS.find(f => at.v >= f[0]), ant: ant && ant.v, nova: at.n < 4, carregando: !S.estHist };
+  }
+  function notaHtml(J) {
+    const N = notaBichim(J); if (N.carregando) return '<div class="no-card"><div class="empty" style="padding:30px">Fazendo as contas da sua nota…</div></div>';
+    const arco = (de, ate, cor) => { const xy = v => { const g = Math.PI * (1 - v / 1000); return `${(130 + 104 * Math.cos(g)).toFixed(1)} ${(126 - 104 * Math.sin(g)).toFixed(1)}`; }; return `<path d="M${xy(de)}A104 104 0 0 1 ${xy(ate)}" fill="none" stroke="${cor}" stroke-width="24"/>`; };
+    const g = Math.PI * (1 - N.v / 1000), px = 130 + 104 * Math.cos(g), py = 126 - 104 * Math.sin(g), dif = N.ant === null ? null : N.v - N.ant;
+    const evo = dif === null ? (N.nova ? 'Sua nota ainda está se formando. Ela fica mais firme com um mês de uso.' : 'No mês que vem eu mostro a sua evolução.') : dif > 0 ? `Subiu ${dif} pontos desde o mês passado (${N.ant}).` : dif < 0 ? `Estava em ${N.ant} no mês passado. Dá para recuperar.` : `Igual ao mês passado (${N.ant}). Constância é isso.`;
+    const L = [['Constância', N.n ? N.feitas / Math.max(N.n, 4) : 0, `Você usou o app em ${N.feitas} de ${N.n} ${N.n === 1 ? 'semana' : 'semanas'}${N.n < 4 ? '. Com 4 semanas fica cheia' : ''}`, 'Lance qualquer coisa toda semana. Um gasto por semana já conta.'],
+      ['Fim do mês', N.fins ? N.azuis / N.fins : 0, `${N.azuis} de ${N.fins} ${N.fins === 1 ? 'mês' : 'meses'} no azul, contando a previsão deste`, 'O que vale é terminar o mês com saldo. Veja a previsão e adie o que puder.'],
+      ['No geral', N.gerMedia, `${N.ger} de ${GERAL_CHEIA} troféus este mês. Não precisa ganhar todos`, 'Escolha um troféu fácil da estante e vá nele.']], pior = L.slice().sort((x, y) => x[1] - y[1])[0];
+    return `<div class="no-card"><h2>Nota do Bichim</h2><div class="no-arco"><svg viewBox="0 0 260 142" role="img" aria-label="Nota ${N.v} de 1000: ${N.faixa[1]}"><path d="M26 126A104 104 0 0 1 234 126" fill="none" stroke="#141414" stroke-width="30"/>${arco(0, 300, '#ef5b7d')}${arco(300, 500, '#ff9f5c')}${arco(500, 700, '#ffd23f')}${arco(700, 850, '#a5dc6e')}${arco(850, 1000, '#4cb563')}<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="15" fill="#fff" stroke="#141414" stroke-width="4"/></svg><div class="no-bi">${ART.bich(N.faixa[2], N.faixa[3])}</div></div>
+      <div class="no-v"><b class="num">${N.v}</b><span>${N.faixa[1]}</span></div><p>${evo}</p>
+      <div class="no-l">${L.map(([n, v, t]) => `<div><b>${n}</b><span class="jg-bar"><i style="width:${Math.round(v * 100)}%"></i></span><small>${t}</small></div>`).join('')}</div>
+      ${pior[1] < 1 ? `<p class="no-dica"><b>Para subir:</b> ${pior[3]}</p>` : ''}<small class="no-pe">Só você vê. Não olha quanto você ganha e não é nota de crédito.</small></div>`;
+  }
+  function notaLinha() { // linha do Início, leva aos Troféus
+    let N; try { N = notaBichim(jogo()); } catch (e) { return ''; } if (N.carregando) return '';
+    return `<button class="no-lin" data-action="bx-nota">${ART.bich(N.faixa[2], N.faixa[3])}<span><b>Nota do Bichim</b><small>${N.faixa[1]}</small></span><strong class="num">${N.v}</strong></button>`;
+  }
+
   // ---------- troféus do jeito novo: a estante (lado disciplinado) e os procurados (lado travesso) ----------
   function viewTrofeus(J) {
     const T = J.trofeus.map((t, i) => ({ t, i })), g = T.filter(x => x.t.ok).length, n = T.length, A = J.arte, r = A.filter(t => t.ok).length, a = g / n, b = r / A.length, pos = a + b ? b / (a + b) : 0.5;
     const pi = T.filter(x => !x.t.ok).sort((x, y) => y.t.pr - x.t.pr)[0], aperto = J.P.previsao < -0.004 || (J.P.atrasadas || []).length > 0;
-    const [q, d] = aperto ? ['Vamos com calma, uma coisa de cada vez.', 'Comece pela conta atrasada ou pela previsão do mês. O resto se ajeita depois.'] : pos < 0.35 ? ['Olha a gente de gravata! Nem me reconheci.', 'Mês disciplinado. Bom momento para guardar um pouco em um projeto.'] : pos < 0.6 ? ['Um pé na linha, outro na goiaba.', 'Está empatado. Um troféu a mais já vira o jogo.'] : ['Fui eu. Mas quem abriu a porta foi você.', 'Toque num cartaz de procurado e veja como me segurar.'];
+    const [q, d] = aperto ? ['Vamos com calma, uma coisa de cada vez.', 'Comece pela conta atrasada ou pela previsão do mês. O resto se ajeita depois.'] : pos < 0.35 ? ['Olha a gente de gravata! Nem me reconheci.', 'Mês disciplinado. Bom momento para guardar um pouco em um projeto.'] : pos < 0.6 ? ['Um pé na linha, outro na goiaba.', 'Está empatado. Não precisa ir bem em tudo: o que conta é a constância e fechar o mês no azul.'] : ['Fui eu. Mas quem abriu a porta foi você.', 'Toque num cartaz de procurado e veja como me segurar.'];
     const pct = t => Math.min(99, Math.round(t.pr * 100));
-    return `<div class="tr-eu"><div class="tr-dupla"><div class="${pos > 0.6 ? 'men' : ''}">${ART.eu.educado()}<b>Disciplinado</b><small>${g} de ${n} troféus</small></div><span>x</span><div class="${pos < 0.4 ? 'men' : ''}">${ART.eu.travesso()}<b>Travesso</b><small>${r} de ${A.length} travessuras</small></div></div>
+    return `${notaHtml(J)}${goiabalHtml(J)}<div class="section-title">Quem está ganhando</div><div class="tr-eu"><div class="tr-dupla"><div class="${pos > 0.6 ? 'men' : ''}">${ART.eu.educado()}<b>Disciplinado</b><small>${g} de ${n} troféus</small></div><span>x</span><div class="${pos < 0.4 ? 'men' : ''}">${ART.eu.travesso()}<b>Travesso</b><small>${r} de ${A.length} travessuras</small></div></div>
         <div class="tr-cabo" role="img" aria-label="Este mês: ${g} de ${n} troféus e ${r} de ${A.length} travessuras"><i style="width:${Math.round((1 - pos) * 100)}%"></i><em style="left:${Math.round((1 - pos) * 100)}%"></em></div>
         <q>${q}</q><p>${d}</p><button data-action="bx-oi-rever" data-v="jogo">Quem é o Bichim?</button></div>
       ${pi ? `<button class="tr-prox" data-action="jg-trofeu" data-i="${pi.i}">${ART.trofeu(pi.i, true)}<span><small>Mais perto de ganhar</small><b>${pi.t.n}</b><span class="jg-bar big"><i style="width:${pct(pi.t)}%"></i></span><small>${pi.t.st}</small></span></button>` : bxMini('oculos', 'coroa', '', 'Estante cheia. Hoje eu passo fome com orgulho.')}
@@ -1211,9 +1284,9 @@
       case 'pj-it-sug': a.disabled = true; await pjItAdd(p, a.dataset.t, ''); a.disabled = false; return;
       case 'pj-it-ok': case 'pj-it-abrir': { const i = pjItens(p).find(x => x.id === a.dataset.id); return i && (k === 'pj-it-ok' ? pjItOk(p, i) : pjItSheet(p, i)); }
       case 'bx-oi': S.oiP = Math.max(0, (S.oiP || 0) + +a.dataset.n); render(); return window.scrollTo(0, 0);
-      case 'bx-oi-lado': S.oiLado = a.dataset.l; return render();
       case 'bx-oi-fim': return oiFim();
-      case 'bx-oi-rever': S.oiP = 0; S.oiLado = 'educado'; S.oiVolta = a.dataset.v; return go('oi');
+      case 'bx-nota': S.jgAba = 'trof'; return go('jogo');
+      case 'bx-oi-rever': S.oiP = 0; S.oiVolta = a.dataset.v; return go('oi');
       case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto')) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
       case 'pj-apagar': { if (!S.pjApagar) { S.pjApagar = true; return render(); } S.pjApagar = false;
         if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', () => pjMudar(l => [p, ...l.filter(x => x.id !== p.id)], 'Projeto de volta'))) { S.pjD = null; go('projetos'); } return; }
@@ -1521,7 +1594,7 @@
     if (navigator.canShare && navigator.canShare({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) { try { await navigator.share({ files: [file], title: nome }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
     const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); return true;
   }
-  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos', 'projetos', 'jeito'];
+  const META_KEYS = ['metas', 'estranhos_ok', 'cartoes_meta', 'fechamentos', 'avisos', 'rateio', 'consorcio', 'fgts', 'painel', 'orcamento', 'regras', 'importacoes', 'banco_cartoes', 'logos', 'projetos', 'jeito', 'goiabal'];
   async function juntarTudo() {
     const lanc = await api.lanc.todos(), meta = {};
     for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
@@ -3899,7 +3972,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      if (NV) return `${topo}${inicioBichim(P)}${atras}${hero}${P.modo === 'obra' ? '' : inicioProjetos() + '<div class="section-title">Seu mês</div>'}<div class="pr-lista">${tiles.join('')}</div>
+      if (NV) return `${topo}${inicioBichim(P)}${atras}${hero}${P.modo === 'obra' ? '' : inicioProjetos() + '<div class="section-title">Seu mês</div>' + notaLinha()}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-action="jeito">Voltar para o jeito de antes</button>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
@@ -4644,7 +4717,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês e Troféus', 'O que o Bichim comeu e o que você conquistou', 'data-go="jogo"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
@@ -6423,6 +6496,7 @@
       case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); S.casaCatAberta = null; render(); break;
       case 'casa-cat': S.casaCatAberta = S.casaCatAberta === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'meta-abrir': metaAbrir(id); break;
+      case 'colchao': { const r = metaReserva(); if (r) metaAbrir(r.id); else metaNova('reserva'); break; }
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'bc-sync': carregarBanco(true); break;
       case 'bc-conferir': conferirBanco(a.dataset.acc); break;
