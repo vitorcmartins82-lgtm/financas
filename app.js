@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.50.0';
+  const VERSION = '2.51.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -596,6 +596,7 @@
     try { S.recursos = (await api.meta.get('recursos')) || null; } catch (e) { S.recursos = S.recursos || null; }
     try { S.controle = (await api.meta.get('controle')) || null; } catch (e) { S.controle = S.controle || null; }
     try { S.jeito = (await api.meta.get('jeito')) || 'atual'; } catch (e) { S.jeito = S.jeito || 'atual'; }
+    try { S.oiVisto = !!(await api.meta.get('apresentado')); } catch (e) { S.oiVisto = S.oiVisto !== false; } // se a leitura falhar, não mostra
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
@@ -778,13 +779,14 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, oi: viewOi };
+    if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
     const navView = VIEWS_PROJ.includes(S.view) || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : S.view === 'jogo' && jeitoNovo() ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
-    $('#nav').classList.toggle('hidden', S.view === 'boas');
+    $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     if (S.view === 'projeto' && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -936,7 +938,7 @@
     const novo = !D.id, id = D.id || uuid().slice(0, 8);
     const ok = await pjMudar(l => novo ? [{ id, mod: D.mod, criado: hoje(), guardado: [], ex: { on: [], it: {} }, ...dados }, ...l] : l.map(p => p.id === id ? { ...p, ...dados } : p), novo ? '' : 'Projeto salvo');
     if (!ok) { btn.disabled = false; return; }
-    S.pjD = null; S.pjId = id; S.bxLn = 0; go('projeto'); if (novo) festa();
+    S.pjD = null; S.pjId = id; S.bxLn = 0; if (novo) S.pjAba = 'resumo'; go('projeto'); if (novo) festa();
   }
 
   // ---------- a tela do projeto ----------
@@ -961,9 +963,11 @@
     const k = pjConta(p), fs = falasProjeto(p, k), f = bxVez(fs), pr = Math.min(1, k.total ? k.sv / k.total : 0), x = k.rolando ? 0.5 : pr * 0.92, mx = Math.max(k.total, k.sv, k.sp, 1), pc = v => Math.max(0, Math.min(100, v / mx * 100));
     const placa = p.fim_em ? 'Encerrado' : k.rolando ? `Dia ${k.nDia} de ${k.nDias}` : pr >= 1 ? 'Tudo guardado!' : k.sv ? `${Math.floor(pr * 100)}% guardado` : k.sp ? `${Math.round(k.sp / (k.total || 1) * 100)}% gasto` : 'Vamos começar';
     const partes = p.partes.map((c, i) => ({ c, i, v: pjGasto(p, c.id) })), solto = pjGasto(p, null), ls = pjLancs(p), m = catMap(), cm = contaMap(), n = S.pjTodos ? ls.length : 5;
+    const abertos = pjItens(p).filter(i => !i.k).length, abas = `<div class="seg bx-abas"><button class="${S.pjAba === 'itens' ? '' : 'on'}" data-action="pj-aba" data-a="resumo">Dinheiro</button><button class="${S.pjAba === 'itens' ? 'on' : ''}" data-action="pj-aba" data-a="itens">Itens${abertos ? ` (${abertos})` : ''}</button></div>`;
     const temSolto = ls.some(l => !p.partes.some(q => q.id === pjTag(l, 'parte')));
     return `${topbar(esc(p.nome), '', `<button class="icon-btn" data-action="pj-mudar" aria-label="Mudar o projeto">✏️</button>`, 'projetos')}
       ${bxCena(ART.scn[ART.scn[p.mod] ? p.mod : 'zero'](), placa, x, f)}${bxFala(f, x, fs.length > 1)}
+      ${abas}${S.pjAba === 'itens' ? viewProjItens(p) : `
       <div class="card bx-c"><span>${k.sv ? 'Ainda tenho' : 'Ainda posso gastar'}</span><div class="bx-big num ${k.tem < 0 ? 'neg' : 'pos'}">${k.tem < 0 ? '−' : ''}${fmtP(Math.abs(k.tem))}</div>
         <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.sv ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
         <div class="bx-tri"><div><span>Planejei</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">Guardei</span><b class="num">${fmtP(k.sv)}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(k.sp)}</b></div></div>
@@ -973,7 +977,95 @@
       <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} planejados` : `de ${fmtP(c.v)} planejados`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>
       ${ls.length ? `<div class="section-title">Gastos do projeto</div><div class="list">${ls.slice(0, n).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar os ${ls.length} gastos`}</button>` : ''}` : ''}
       ${p.ex.on.map(e => pjExtra(p, e)).join('')}
-      <button class="btn ghost bx-cheio" data-go="proj-extras">${p.ex.on.length ? 'Mudar os extras' : 'Quero mais coisas neste projeto'}</button>`;
+      <button class="btn ghost bx-cheio" data-go="proj-extras">${p.ex.on.length ? 'Mudar os extras' : 'Quero mais coisas neste projeto'}</button>`}`;
+  }
+  // ---------- itens (v2.51): o que falta comprar ou pagar. É lista de planejamento: só vira gasto quando a pessoa lança. ----------
+  const pjItens = p => p.itens || [];
+  function pjItensConta(p) {
+    const its = pjItens(p), abertos = its.filter(i => !i.k), falta = r2(abertos.reduce((t, i) => t + (+i.v || 0), 0));
+    return { its, abertos, feitos: its.filter(i => i.k), falta, semPreco: abertos.filter(i => !i.v).length, sobra: r2(pjConta(p).tem - falta) };
+  }
+  function viewProjItens(p) {
+    const I = pjItensConta(p), D = S.pjIt = S.pjIt && S.pjIt.id === p.id ? S.pjIt : { id: p.id, t: '', v: '', parte: '' };
+    const sug = (ART.ITENS[p.mod] || ART.ITENS.zero).filter(t => !I.its.some(i => semAcento(i.t) === semAcento(t)));
+    const linha = i => { const pt = p.partes.find(x => x.id === i.parte); return `<div class="bx-it"><button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-it-ok" data-id="${i.id}">${i.k ? '✓' : ''}</button><button class="bx-itm" data-action="pj-it-abrir" data-id="${i.id}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b><span class="num ${i.v ? '' : 'muted'}">${i.v ? fmtP(i.v) : 'sem preço'}</span>${pt || i.n ? `<small>${[pt && pt.n, i.n].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</button></div>`; };
+    return `${p.fim_em ? '' : `<div class="card bx-c"><label for="it-t"><b>O que precisa comprar ou pagar?</b></label>
+        <input class="input" id="it-t" data-pji="t" maxlength="80" autocomplete="off" enterkeyhint="next" placeholder="Ex.: ${esc((sug[0] || 'transporte').toLowerCase())}" value="${esc(D.t)}" style="margin-top:8px">
+        <div class="bx-add"><input class="input num" id="it-v" data-pji="v" inputmode="decimal" autocomplete="off" placeholder="Quanto custa (se souber)" aria-label="Quanto custa" value="${esc(D.v)}"><button class="btn" data-action="pj-it-add">Incluir</button></div>
+        ${p.partes.length ? `<div class="chips wrap it-pt" role="group" aria-label="Em qual parte">${p.partes.map(x => `<button class="chip ${D.parte === x.id ? 'on' : ''}" aria-pressed="${D.parte === x.id}" data-action="pj-it-parte" data-id="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}
+        ${!I.its.length ? `<p class="muted" style="margin-top:12px">Ou toque numa ideia:</p><div class="chips wrap">${sug.map(t => `<button class="chip it-sug" data-action="pj-it-sug" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}</div>`}
+      ${I.its.length ? `<div class="it-res ${I.sobra < 0 ? 'neg' : ''}"><div><span>Falta comprar</span><b class="num">${fmtP(I.falta)}</b></div><div><span>${I.sobra < 0 ? 'Vai passar' : 'Depois sobra'}</span><b class="num">${fmtP(Math.abs(I.sobra))}</b></div>${I.semPreco ? `<small>${I.semPreco === 1 ? '1 item ainda está sem preço' : `${I.semPreco} itens ainda estão sem preço`} e não entra${I.semPreco === 1 ? '' : 'm'} nessa conta.</small>` : ''}</div>` : bxMini('maroto', pjModelo(p).a, pjModelo(p).t, 'Lista vazia é a minha preferida: ninguém lembra de nada.', 'Anote o que falta. Eu somo e digo se cabe no projeto.')}
+      ${I.abertos.length ? `<div class="section-title">Falta</div><div class="list">${I.abertos.map(linha).join('')}</div>` : I.its.length ? '<div class="card empty" style="padding:16px">Tudo resolvido. Nada falta na lista.</div>' : ''}
+      ${I.feitos.length ? `<div class="section-title">Já resolvi</div><div class="list it-feitos">${I.feitos.map(linha).join('')}</div>` : ''}`;
+  }
+  async function pjItAdd(p, t, v) {
+    t = (t || '').trim(); if (!t) { toast('Escreva o que é'); const el = $('#it-t'); if (el) el.focus(); return; }
+    const parte = S.pjIt.parte, n = parseMoney(v);
+    if (await pjEditar(p.id, q => { q.itens = [...(q.itens || []), { id: uuid().slice(0, 8), t, v: n > 0 ? r2(n) : 0, parte, n: '', k: false }]; })) { S.pjIt = { id: p.id, t: '', v: '', parte }; render(); }
+  }
+  const pjItEditar = (p, id, fn, msg, desf) => pjEditar(p.id, q => { const i = (q.itens || []).find(x => x.id === id); if (i) fn(i, q); }, msg, desf);
+  const pjItLancar = (p, i) => abrirLancamento(null, { proj: p.id, item: i });
+  function pjItOk(p, i) {
+    if (i.k || p.fim_em) return pjItEditar(p, i.id, x => { x.k = !x.k; });
+    openSheet(`${shTit(esc(i.t))}<div class="bx-lista"><button class="bx-esc" data-act="lancar"><b>Comprei: lançar o gasto</b><small>Abre o lançamento já preenchido${i.v ? ` com ${fmtP(i.v)}` : ''}. Ao salvar, o item é riscado.</small></button><button class="bx-esc" data-act="riscar"><b>Só riscar da lista</b><small>Para o que já está lançado ou não custou nada.</small></button></div>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'lancar') return pjItLancar(p, i);
+        if (b.dataset.act === 'riscar') { b.disabled = true; if (!(await pjItEditar(p, i.id, x => { x.k = true; }))) { b.disabled = false; return; } }
+        closeSheet(); };
+    });
+  }
+  function pjItSheet(p, i) {
+    let parte = i.parte || '';
+    openSheet(`${shTit('Item do projeto')}<label class="field-label" for="ie-t">O que é</label><input class="input" id="ie-t" maxlength="80" value="${esc(i.t)}">
+      <label class="field-label" for="ie-v">Quanto custa</label><input class="input num" id="ie-v" inputmode="decimal" placeholder="0,00" value="${i.v ? moneyInput(i.v) : ''}">
+      ${p.partes.length ? `<div class="field-label">Em qual parte?</div><div class="chips wrap" style="padding-top:0">${p.partes.map(x => `<button class="chip ${x.id === parte ? 'on' : ''}" data-p="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}
+      <label class="field-label" for="ie-n">Anotação</label><textarea class="input" id="ie-n" maxlength="400" placeholder="Loja, link, medida, telefone">${esc(i.n || '')}</textarea>
+      <div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button><button class="btn" data-act="ok">Salvar</button></div>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.p) { parte = parte === b.dataset.p ? '' : b.dataset.p; $$('[data-p]', body).forEach(x => x.classList.toggle('on', x.dataset.p === parte)); return; }
+        if (b.dataset.act === 'fechar') return closeSheet();
+        b.disabled = true;
+        if (b.dataset.act === 'tirar') { if (await pjEditar(p.id, q => { q.itens = (q.itens || []).filter(x => x.id !== i.id); }, 'Item tirado da lista', () => pjEditar(p.id, q => { q.itens = [...(q.itens || []), i]; }))) closeSheet(); else b.disabled = false; return; }
+        const t = $('#ie-t', body).value.trim(), v = parseMoney($('#ie-v', body).value), n = $('#ie-n', body).value.trim();
+        if (!t) { b.disabled = false; return toast('Escreva o que é'); }
+        if (await pjItEditar(p, i.id, x => { Object.assign(x, { t, v: v > 0 ? r2(v) : 0, n, parte }); }, 'Item salvo')) closeSheet(); else b.disabled = false; };
+    });
+  }
+
+  // ---------- o Bichim se apresenta (uma vez por pessoa, meta "apresentado"; dá para rever em Mais e nos Troféus) ----------
+  function viewOi() {
+    const n = S.oiP || 0, lado = S.oiLado || 'educado', P = [
+      { c: ART.scn.goiabal(), f: `<div class="oi-um"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#bx-g-maroto"/></svg></div>`, t: 'Oi! Eu sou o Bichim.', p: 'Eu moro na goiaba e adoro uma que está dando sopa. Mas, se você me segurar, eu ajudo você a economizar umas goiabas.' },
+      { c: ART.scn.goiabal(), f: `<div class="oi-um b">${ART.bich('come', '', 'goiaba')}</div>`, t: 'Aqui, dinheiro se chama goiaba.', p: 'Tarifa, juros e assinatura que ninguém usa são goiaba distraída, e goiaba distraída eu mordo. Nas telas os valores continuam em reais, para ninguém se perder.' },
+      { c: ART.scn.goiabal(), f: `<div class="oi-dois"><div>${ART.eu.educado()}</div><i></i><div>${ART.eu.travesso()}</div></div>`, t: 'Agora, a verdade: eu sou você.', p: 'Sou o seu alter ego. Quando você cuida do dinheiro, eu me comporto. Quando você apronta, eu apronto junto. E ainda levo a fama.' },
+      { c: lado === 'educado' ? ART.scn.casa() : ART.scn.noite(), f: `<div class="oi-um b">${ART.eu[lado]()}</div>`, t: lado === 'educado' ? 'Educado e disciplinado' : 'Travesso', p: lado === 'educado' ? 'Paga a conta em dia, anota o cafezinho, guarda para a viagem. Usa até gravata. Ganha troféu.' : 'Pede delivery no domingo, na segunda e “só hoje” na terça. Deixa a conta vencer. Vira cartaz de procurado.', lados: true },
+      { c: ART.scn.goiabal(true), f: `<div class="oi-um b">${ART.bich('oculos', 'chapeu', 'goiaba')}</div>`, t: 'Goiaba cuidada não entra bichim.', p: 'Você anota, eu fico de olho, e o goiabal cresce. Em Projetos você junta para o que quer. Nos Troféus você vê qual lado nosso está ganhando. Bora prosperar!' }
+    ], s = P[n], fim = n === P.length - 1;
+    return `<div class="oi"><div class="oi-topo"><div class="oi-pts" aria-label="Parte ${n + 1} de ${P.length}">${P.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>${fim ? '' : '<button data-action="bx-oi-fim">Pular</button>'}</div>
+      <div class="oi-cena">${s.c}${s.f}</div>
+      <div class="oi-txt">${s.lados ? `<div class="oi-lados" role="group" aria-label="Escolha um lado"><button class="${lado === 'educado' ? 'on' : ''}" aria-pressed="${lado === 'educado'}" data-action="bx-oi-lado" data-l="educado">Meu lado educado</button><button class="${lado === 'travesso' ? 'on t' : ''}" aria-pressed="${lado === 'travesso'}" data-action="bx-oi-lado" data-l="travesso">Meu lado travesso</button></div>` : ''}
+        <h1>${s.t}</h1><p>${s.p}</p></div>
+      <div class="btn-row">${n ? '<button class="btn ghost" data-action="bx-oi" data-n="-1" style="flex:0 0 34%">Voltar</button>' : ''}<button class="btn" data-action="${fim ? 'bx-oi-fim' : 'bx-oi'}" data-n="1">${['Prazer, Bichim', 'Entendi', 'Como assim?', 'Continuar', 'Bora prosperar!'][n]}</button></div></div>`;
+  }
+  function oiFim() {
+    const volta = S.oiVolta || 'painel', ja = S.oiVisto; S.oiVisto = true; S.oiVolta = null; go(volta);
+    if (!ja) api.meta.set('apresentado', hoje()).catch(e => console.warn('apresentação', e)); // se não gravar, ele só se apresenta de novo outro dia
+  }
+
+  // ---------- troféus do jeito novo: a estante (lado disciplinado) e os procurados (lado travesso) ----------
+  function viewTrofeus(J) {
+    const T = J.trofeus.map((t, i) => ({ t, i })), g = T.filter(x => x.t.ok).length, n = T.length, A = J.arte, r = A.filter(t => t.ok).length, a = g / n, b = r / A.length, pos = a + b ? b / (a + b) : 0.5;
+    const pi = T.filter(x => !x.t.ok).sort((x, y) => y.t.pr - x.t.pr)[0], aperto = J.P.previsao < -0.004 || (J.P.atrasadas || []).length > 0;
+    const [q, d] = aperto ? ['Vamos com calma, uma coisa de cada vez.', 'Comece pela conta atrasada ou pela previsão do mês. O resto se ajeita depois.'] : pos < 0.35 ? ['Olha a gente de gravata! Nem me reconheci.', 'Mês disciplinado. Bom momento para guardar um pouco em um projeto.'] : pos < 0.6 ? ['Um pé na linha, outro na goiaba.', 'Está empatado. Um troféu a mais já vira o jogo.'] : ['Fui eu. Mas quem abriu a porta foi você.', 'Toque num cartaz de procurado e veja como me segurar.'];
+    const pct = t => Math.min(99, Math.round(t.pr * 100));
+    return `<div class="tr-eu"><div class="tr-dupla"><div class="${pos > 0.6 ? 'men' : ''}">${ART.eu.educado()}<b>Disciplinado</b><small>${g} de ${n} troféus</small></div><span>x</span><div class="${pos < 0.4 ? 'men' : ''}">${ART.eu.travesso()}<b>Travesso</b><small>${r} de ${A.length} travessuras</small></div></div>
+        <div class="tr-cabo" role="img" aria-label="Este mês: ${g} de ${n} troféus e ${r} de ${A.length} travessuras"><i style="width:${Math.round((1 - pos) * 100)}%"></i><em style="left:${Math.round((1 - pos) * 100)}%"></em></div>
+        <q>${q}</q><p>${d}</p><button data-action="bx-oi-rever" data-v="jogo">Quem é o Bichim?</button></div>
+      ${pi ? `<button class="tr-prox" data-action="jg-trofeu" data-i="${pi.i}">${ART.trofeu(pi.i, true)}<span><small>Mais perto de ganhar</small><b>${pi.t.n}</b><span class="jg-bar big"><i style="width:${pct(pi.t)}%"></i></span><small>${pi.t.st}</small></span></button>` : bxMini('oculos', 'coroa', '', 'Estante cheia. Hoje eu passo fome com orgulho.')}
+      <div class="section-title">Nossa estante</div>
+      <div class="tr-est">${T.map(({ t, i }) => `<button class="tr-t ${t.ok ? 'ok' : 'off'}" data-action="jg-trofeu" data-i="${i}">${ART.trofeu(i, t.ok)}<i class="tr-tab"></i><b>${t.n}</b>${t.ok ? '<em>Conquistado</em>' : `<span class="jg-bar"><i style="width:${pct(t)}%"></i></span><em>${pct(t)}%</em>`}</button>`).join('')}</div>
+      <div class="section-title">Procurados</div><p class="muted tr-sub">As travessuras do mês. Quando você me segura, o cartaz apaga.</p>
+      <div class="tr-mural">${A.map((t, i) => `<button class="tr-proc ${t.ok ? 'solto' : 'preso'}" data-action="jg-arte" data-i="${i}"><strong>${t.ok ? 'Procurado' : 'Sossegado'}</strong><span class="tr-fot">${ART.procurado(i)}</span><b>${t.n}</b><small>${t.st}</small></button>`).join('')}</div>`;
   }
   // ---------- extras: a pessoa liga só o que usa; desligar esconde, não apaga ----------
   function pjExtra(p, e) {
@@ -1091,7 +1183,8 @@
     try { await api.meta.set('jeito', novo ? 'novo' : 'atual'); } catch (e) { return toast('Não consegui trocar: ' + (e.message || e)); }
     S.jeito = novo ? 'novo' : 'atual'; S.pbAberto = null; S.bxLn = 0;
     if (novo && !BICHIM) { store.set('fin_marca', 'bichim'); location.hash = 'painel'; location.reload(); return; }
-    go('painel'); toast(novo ? 'Jeito novo ligado. Para voltar: fim do Início ou Mais.' : 'Voltei para o jeito de antes. Seus projetos continuam em Mais.');
+    go('painel'); if (S.view === 'oi') return; // a apresentação já explica; o aviso cobriria o botão
+    toast(novo ? 'Jeito novo ligado. Para voltar: fim do Início ou Mais.' : 'Voltei para o jeito de antes. Seus projetos continuam em Mais.');
   }
   function navJeito() {
     if (!MER) return; const nv = jeitoNovo(), b = $('#nav [data-go="jogo"], #nav [data-go="projetos"]'), pn = $('#nav [data-go="painel"]'); if (!b || !pn) return;
@@ -1105,13 +1198,22 @@
     switch (k) {
       case 'jeito': return trocarJeito();
       case 'bx-mais': S.bxLn = (S.bxLn || 0) + 1; return render();
-      case 'pj-abrir': S.pjId = a.dataset.id; S.bxLn = 0; S.bxMsg = null; S.pjTodos = false; go('projeto'); if (!(S.pjLanc || {})[S.pjId]) { await carregarProjLanc([S.pjId]); render(); } return;
+      case 'pj-abrir': S.pjId = a.dataset.id; S.pjAba = 'resumo'; S.bxLn = 0; S.bxMsg = null; S.pjTodos = false; go('projeto'); if (!(S.pjLanc || {})[S.pjId]) { await carregarProjLanc([S.pjId]); render(); } return;
       case 'pj-modelo': { const M = ART.MD[a.dataset.k]; S.pjD = { mod: a.dataset.k, nome: M.nm, total: pjNum(M.v), partes: M.c.map(n => ({ id: uuid().slice(0, 8), n, v: 0 })), ini: '', fim: '', nova: '' }; return go('proj-montar'); }
       case 'pj-mudar': S.pjApagar = false; S.pjD = { id: p.id, mod: p.mod, nome: p.nome, total: pjNum(p.total), partes: p.partes.map(x => ({ ...x })), ini: p.ini || '', fim: p.fim || '', nova: '' }; return go('proj-montar');
       case 'pj-passo': { const v = parseMoney(D.total) || 0; D.total = pjNum(Math.max(0, v + +a.dataset.n * pjPasso(v))); return render(); }
       case 'pj-parte-on': { const x = D.partes[+a.dataset.i]; x.off = !x.off; return render(); }
       case 'pj-parte-nova': { const n = (D.nova || '').trim(); if (!n) return toast('Escreva o nome da parte'); if (D.partes.some(x => semAcento(x.n) === semAcento(n))) return toast('Essa parte já existe'); D.partes.push({ id: uuid().slice(0, 8), n, v: 0 }); D.nova = ''; return render(); }
       case 'pj-criar': return pjCriar(a);
+      case 'pj-aba': S.pjAba = a.dataset.a; return render();
+      case 'pj-it-parte': S.pjIt.parte = S.pjIt.parte === a.dataset.id ? '' : a.dataset.id; return render();
+      case 'pj-it-add': a.disabled = true; await pjItAdd(p, S.pjIt.t, S.pjIt.v); a.disabled = false; return;
+      case 'pj-it-sug': a.disabled = true; await pjItAdd(p, a.dataset.t, ''); a.disabled = false; return;
+      case 'pj-it-ok': case 'pj-it-abrir': { const i = pjItens(p).find(x => x.id === a.dataset.id); return i && (k === 'pj-it-ok' ? pjItOk(p, i) : pjItSheet(p, i)); }
+      case 'bx-oi': S.oiP = Math.max(0, (S.oiP || 0) + +a.dataset.n); render(); return window.scrollTo(0, 0);
+      case 'bx-oi-lado': S.oiLado = a.dataset.l; return render();
+      case 'bx-oi-fim': return oiFim();
+      case 'bx-oi-rever': S.oiP = 0; S.oiLado = 'educado'; S.oiVolta = a.dataset.v; return go('oi');
       case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto')) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
       case 'pj-apagar': { if (!S.pjApagar) { S.pjApagar = true; return render(); } S.pjApagar = false;
         if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', () => pjMudar(l => [p, ...l.filter(x => x.id !== p.id)], 'Projeto de volta'))) { S.pjD = null; go('projetos'); } return; }
@@ -1124,7 +1226,8 @@
       case 'pj-feito': return pjEditar(p.id, q => { const i = (q.ex.it[a.dataset.e] || [])[+a.dataset.i]; if (i) i.k = !i.k; });
     }
   }
-  document.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.pjf; if (f && S.pjD) S.pjD[f] = ev.target.value; });
+  document.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.pjf; if (f && S.pjD) S.pjD[f] = ev.target.value; const g = ev.target.dataset && ev.target.dataset.pji; if (g && S.pjIt) S.pjIt[g] = ev.target.value; });
+  document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' || !ev.target.dataset || !ev.target.dataset.pji) return; ev.preventDefault(); if (ev.target.dataset.pji === 't' && !S.pjIt.v) return $('#it-v').focus(); const b = $('[data-action="pj-it-add"]'); if (b) b.click(); });
 
   // =====================================================================
   // METAS (meta "metas") e PATRIMÔNIO (contas + FGTS + consórcio − dívidas). Guardar numa meta não mexe nos lançamentos.
@@ -3534,7 +3637,7 @@
     const ir = t.go && t.go !== 'jogo' ? `<button class="btn" data-act="ir" style="margin-top:14px">${t.ok ? 'Ver' : 'Ir conquistar'} ›</button>` : '';
     openSheet(`<div class="jg-sh">
         ${novo ? '<div class="jg-novo">🎉 Troféu novo!</div>' : ''}
-        <div class="jg-big ${t.ok ? 'ok c' + i2 : 'off'}"><b>${t.ic}</b></div>
+        ${jeitoNovo() ? `<div class="tr-big ${t.ok ? 'ok' : 'off'}">${ART.trofeu(i, t.ok)}</div>` : `<div class="jg-big ${t.ok ? 'ok c' + i2 : 'off'}"><b>${t.ic}</b></div>`}
         <h2 style="justify-content:center">${esc(t.n)}</h2>
         <span class="jg-stt ${t.ok ? 'ok' : ''}">${t.ok ? '✔ Conquistado este mês' : 'Ainda não'}</span>
         <div class="jg-shp"><span class="jg-bar big"><i style="width:${pc}%"></i></span><small>${t.st}${t.ok ? '' : ` · ${pc}%`}</small></div>
@@ -3548,7 +3651,7 @@
   function arteSheet(i) {
     const t = jogo().arte[i]; if (!t) return;
     openSheet(`<div class="jg-sh">
-        <div class="jg-big ${t.ok ? 'ruim' : 'off'}">${bimg('bichim-atk', 'bb')}</div>
+        ${jeitoNovo() ? `<div class="tr-big ${t.ok ? '' : 'off'}">${ART.procurado(i)}</div>` : `<div class="jg-big ${t.ok ? 'ruim' : 'off'}">${bimg('bichim-atk', 'bb')}</div>`}
         <h2 style="justify-content:center">${esc(t.n)}</h2>
         <span class="jg-stt ${t.ok ? 'bad' : 'ok'}">${t.ok ? '😬 O Bichim aprontou este mês' : '✔ Longe de você'}</span>
         <div class="jg-como"><b>${t.ok ? 'O que aconteceu' : 'Ela aparece quando'}</b><span>${t.dica}. Agora: ${t.st}.</span></div>
@@ -3582,7 +3685,7 @@
       const novos = J.trofeus.map((t, i) => ({ t, i })).filter(x => x.t.ok && vistos && !vistos.includes(x.t.n));
       try { store.set('fin_trof_vistos', J.trofeus.filter(t => t.ok).map(t => t.n).concat((vistos || []).filter(v => !J.trofeus.some(t => t.n === v)))); } catch (e) {}
       if (novos.length) setTimeout(() => { festa(); trofeuSheet(novos[0].i, true); }, 350);
-      corpo = `<div class="jg-est">
+      corpo = jeitoNovo() ? viewTrofeus(J) : `<div class="jg-est">
           <div class="jg-ring" style="--p:${Math.round(g / n * 100)}"><b>${g}</b><small>de ${n}</small></div>
           <div class="jg-em"><small>Troféus</small><b>${g} de ${n} conquistados</b>
             ${pi ? `<button class="jg-prox" data-action="jg-trofeu" data-i="${pi.i}"><span>Próximo: <b>${pi.t.n}</b></span><span class="jg-bar"><i style="width:${Math.round(pi.t.pr * 100)}%"></i></span><small>${Math.round(pi.t.pr * 100)}% · toque para ver como ganhar ›</small></button>` : '<small>Álbum completo! O Bichim nem chegou perto. 🎉</small>'}</div>
@@ -4541,7 +4644,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês e Troféus', 'O que o Bichim comeu e o que você conquistou', 'data-go="jogo"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${row('🐛', jeitoNovo() ? 'Voltar para o jeito de antes' : 'Testar o jeito novo', jeitoNovo() ? 'O Painel de sempre, como estava' : 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês e Troféus', 'O que o Bichim comeu e o que você conquistou', 'data-go="jogo"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
@@ -4782,7 +4885,7 @@
     F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
     // casa: null = segue a categoria ("sempre da casa"); true/false = escolhido neste gasto
     { const t = l ? (l.etiquetas || []) : []; F.casa = t.includes('casa') ? true : t.includes('nao-casa') ? false : null; F.casaTags = t.filter(x => x === 'casa' || x === 'nao-casa'); F.etiquetas = t.filter(x => x !== 'casa' && x !== 'nao-casa').join(', '); }
-    F.proj = l ? pjTag(l, 'proj') : (opts && opts.proj) || null; F.parte = l ? pjTag(l, 'parte') : null; F.etiquetas = semTagProj(F.etiquetas.split(',').map(x => x.trim()).filter(Boolean)).join(', ');
+    F.proj = l ? pjTag(l, 'proj') : (opts && opts.proj) || null; F.parte = l ? pjTag(l, 'parte') : null; if (!l && opts && opts.item) { const i = opts.item, q = pjPor(F.proj); F.pjItem = { p: F.proj, i: i.id }; F.descricao = i.t; F.cents = Math.round((+i.v || 0) * 100); F.parte = q && q.partes.some(x => x.id === i.parte) ? i.parte : null; } F.etiquetas = semTagProj(F.etiquetas.split(',').map(x => x.trim()).filter(Boolean)).join(', ');
     F.orig = l ? { pago: !!l.pago, origem: l.origem || null } : null;
     if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
@@ -5120,13 +5223,14 @@
           return;
         }
       }
-      const novo = !F.id, tipo = F.tipo;
+      const novo = !F.id, tipo = F.tipo, doItem = novo && tipo === 'despesa' && F.pjItem;
       const junto = F.id && F.orig && !F.orig.pago && payload.pago ? holeriteJunto({ ...payload, id: F.id }) : [];
       await api.lanc.save(payload);
       for (const x of junto) await api.lanc.save({ id: x.id, pago: true });
       if (payload.descricao) S.dic.unshift({ descricao: payload.descricao, categoria_id: payload.categoria_id, conta_id: payload.conta_id, tipo: payload.tipo });
       store.set('fin_last_conta', payload.conta_id);
       closeSheet();
+      if (doItem) await pjItEditar({ id: doItem.p }, doItem.i, x => { x.k = true; });
       toast(novo ? `${tipo === 'receita' ? 'Receita' : tipo === 'despesa' ? 'Gasto' : 'Transferência'} de ${fmt(payload.valor)} lançad${tipo === 'despesa' ? 'o' : 'a'}` : 'Alterações salvas');
       await refresh();
     } catch (e) {
