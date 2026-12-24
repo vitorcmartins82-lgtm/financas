@@ -1625,9 +1625,9 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .go-op button { min-height: 52px; background: var(--card); color: var(--text); border: 2px solid var(--line); border-radius: 14px; font: inherit; font-size: 13px; padding: 8px 4px; cursor: pointer; }
 .go-op button.on { border-color: var(--text); background: var(--card-2); }
 
-/* v2.54 Lançamentos: trilha do mês com o Bichim e papel cortado (cores: claro e escuro) */
-:root { --zig: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='11' viewBox='0 0 14 11' preserveAspectRatio='none'%3E%3Cpath d='M0 0L7 8L14 0Z' fill='%2315221a'/%3E%3Cpath d='M-1 -1.100L7 8L15 -1.100' fill='none' stroke='%230a0a0a' stroke-width='2.500'/%3E%3C/svg%3E"); --trilho: #3f9a63; }
-:root[data-theme="light"] { --zig: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='11' viewBox='0 0 14 11' preserveAspectRatio='none'%3E%3Cpath d='M0 0L7 8L14 0Z' fill='%23ffffff'/%3E%3Cpath d='M-1 -1.100L7 8L15 -1.100' fill='none' stroke='%23141414' stroke-width='2.500'/%3E%3C/svg%3E"); --trilho: #2f7d4f; }
+/* v2.54 Lançamentos: trilha do mês com o Bichim */
+:root { --trilho: #3f9a63; }
+:root[data-theme="light"] { --trilho: #2f7d4f; }
 .ln-b { border-color: var(--stk, var(--line)); }
 .ln-b.receber { background: #7ad3a8; } .ln-b.pagar { background: #ff9db3; }
 .ln-b, .ln-b small, .ln-b i, .ln-b i b, .ln-b i.neg { color: #141414; }
@@ -1644,7 +1644,7 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ln-b s { display: block; height: 100%; background: #141414; }
 .ln-cx { border-color: var(--stk, var(--line)); }
 .ln-link { border: 2px solid var(--stk, var(--line)); }
-.ln-link.corte { border-style: dashed; margin-top: 16px; }
+.ln-duo + .ln-link { margin-top: 16px; }
 .ln-trilha { position: relative; }
 .ln-trilha::before { content: ""; position: absolute; left: 18px; top: 10px; bottom: 16px; width: 8px; background: var(--trilho); border: 2px solid var(--stk, var(--line)); border-radius: 9px; }
 .ln-bl.vem .ln-trilha::before { background: repeating-linear-gradient(#ffd23f 0 8px, #fff 8px 16px); }
@@ -1653,18 +1653,17 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ln-dh b { font: 600 18px/1 Fredoka, Inter, sans-serif; } .ln-dh small { font-size: 11px; }
 .ln-bl.receber .ln-dh { background: #2f7d4f; }
 .ln-bl.vem .ln-dh { background: #ffd23f; color: #141414; } .ln-bl.vem .ln-dh.atr { background: #b3202f; color: #fff; }
-.ln-papel { position: relative; background: var(--card); border: 2.5px solid var(--stk, var(--line)); border-bottom: 0; border-radius: 12px 12px 0 0; padding: 2px 10px 0; margin-bottom: 24px; }
-.ln-papel::after { content: ""; position: absolute; left: -2.5px; right: -2.5px; top: 100%; height: 11px; background: var(--zig) 0 0 / 14px 11px round no-repeat; background-repeat: round no-repeat; }
-.ln-papel .ln-i { gap: 9px; border-bottom: 2px dashed var(--line); }
-.ln-papel .ln-i:last-child { border-bottom: 0; }
+.ln-cartao { position: relative; background: var(--card); border: 2.5px solid var(--stk, var(--line)); box-shadow: 3px 3px 0 var(--sh, transparent); border-radius: 16px; padding: 2px 10px; }
+.ln-cartao .ln-i { gap: 9px; border-bottom: 1px solid var(--line); }
+.ln-cartao .ln-i:last-child { border-bottom: 0; }
 .ln-av .avatar { width: 34px; height: 34px; flex: none; box-sizing: border-box; display: grid; place-items: center; font-size: 17px; border-radius: 11px; overflow: hidden; }
 :root[data-marca="merreis"] .ln-av .avatar { border: 2px solid var(--stk); }
 .ln-av .avatar > * { width: 100% !important; height: 100% !important; border-radius: 0; }
 .ln-av .avatar > .ln-ini { display: grid; place-items: center; font: 600 14px Fredoka, Inter, sans-serif; color: #141414; }
-.ln-papel .pay-btn, .ln-ex .pay-btn { background: #ffd23f; color: #141414; border: 2px solid var(--stk, var(--line)); font-weight: 600; }
-.ln-papel .pay-btn.confirmar, .ln-ex .pay-btn.confirmar { background: var(--cruz); color: #fff; }
+.ln-cartao .pay-btn, .ln-ex .pay-btn { background: #ffd23f; color: #141414; border: 2px solid var(--stk, var(--line)); font-weight: 600; }
+.ln-cartao .pay-btn.confirmar, .ln-ex .pay-btn.confirmar { background: var(--cruz); color: #fff; }
 .ln-hoje { display: flex; align-items: center; gap: 8px; margin: 6px 0 -8px -6px; }
 .ln-hoje svg { width: 66px; height: 61px; }
 .ln-hoje span { background: var(--text); color: var(--bg); border-radius: 12px; padding: 7px 12px; font: 600 15px Fredoka, Inter, sans-serif; }
 .ln-duo:has(.on) .ln-b:not(.on) u { border-color: var(--text); background: transparent; } .ln-duo:has(.on) .ln-b:not(.on) s { background: var(--text); }
-@media (max-width: 359px) { .ln-dg { padding-left: 50px; } .ln-papel { padding: 2px 8px 0; } .ln-papel .ln-i { gap: 7px; } .ln-papel .ln-m > b, .ln-papel .ln-v > b { font-size: 13.5px; } .ln-av .avatar { width: 28px; height: 28px; font-size: 14px; } }
+@media (max-width: 359px) { .ln-dg { padding-left: 50px; } .ln-cartao { padding: 2px 8px; } .ln-cartao .ln-i { gap: 7px; } .ln-cartao .ln-m > b, .ln-cartao .ln-v > b { font-size: 13.5px; } .ln-av .avatar { width: 28px; height: 28px; font-size: 14px; } }

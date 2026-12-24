@@ -4261,11 +4261,11 @@
     const metas = [atr ? '<span class="neg">atrasada</span>' : o.edita && !x.pago ? 'ainda não aconteceu' : '', sub].filter(Boolean).join(' · ');
     return `<div class="ln-i" role="button" tabindex="0" ${ac}>${o.ano ? dia : `<span class="ln-av">${lnAv(x, m, cm)}</span>`}<span class="ln-m"><b>${esc(nome)}${vz > 1 ? `<em>${vz}×</em>` : ''}</b>${metas ? `<small>${metas}</small>` : ''}</span><span class="ln-v"><b class="num ${ent ? 'pos' : ''}">${ent ? '+' : '−'} ${fmt(+x.valor)}</b>${pagar}</span></div>`;
   }
-  // cada dia é uma parada da trilha, com um papel cortado do lado
+  // cada dia é uma parada da trilha, com um cartão do lado
   const lnBloco = (t, tot, xs, lado, vem) => {
     if (!xs.length) return ''; const g = [];
     xs.forEach(x => { const u = g[g.length - 1]; if (u && u.d === x.data) u.xs.push(x); else g.push({ d: x.data, xs: [x] }); });
-    return `<section class="ln-bl ${vem ? 'vem' : 'foi'} ${lado}"><div class="ln-sec"><span>${t}</span><b class="num">${fmt(tot)}</b></div><div class="ln-trilha">${g.map(q => `<div class="ln-dg"><div class="ln-dh ${vem && q.d < hoje() ? 'atr' : ''}"><b>${+q.d.slice(8)}</b><small>${mesDe(q.d) !== S.mes ? mesCurto(mesDe(q.d)).slice(0, 3) : SEM[parseYmd(q.d).getDay()]}</small></div><div class="ln-papel">${q.xs.map(x => lnItem(x, { lado })).join('')}</div></div>`).join('')}</div></section>`;
+    return `<section class="ln-bl ${vem ? 'vem' : 'foi'} ${lado}"><div class="ln-sec"><span>${t}</span><b class="num">${fmt(tot)}</b></div><div class="ln-trilha">${g.map(q => `<div class="ln-dg"><div class="ln-dh ${vem && q.d < hoje() ? 'atr' : ''}"><b>${+q.d.slice(8)}</b><small>${mesDe(q.d) !== S.mes ? mesCurto(mesDe(q.d)).slice(0, 3) : SEM[parseYmd(q.d).getDay()]}</small></div><div class="ln-cartao">${q.xs.map(x => lnItem(x, { lado })).join('')}</div></div>`).join('')}</div></section>`;
   };
   const lnHoje = () => `<div class="ln-hoje">${ART.bich('maroto', '', '')}<span>Hoje, dia ${+hoje().slice(8)}</span></div>`;
   function lnExtras(E, lado) {
@@ -4295,7 +4295,7 @@
     let corpo;
     if (lado) {
       const L = R[lado], e = lado === 'receber', nEx = Object.keys(L.extra).length;
-      corpo = `${!e && !obra ? '<button class="ln-link corte" data-action="go-abrir"><span>✂️ Onde dá para cortar?</span><em>ver ›</em></button>' : ''}
+      corpo = `${!e && !obra ? '<button class="ln-link" data-action="go-abrir"><span>✂️ Onde dá para cortar?</span><em>ver ›</em></button>' : ''}
         ${lnBloco(e ? '⏳ Ainda vai entrar' : '⏳ Ainda vai sair', L.tFalta, L.falta, lado, true)}${mm === mesDe(hoje()) && (L.falta.length || L.feito.length) ? lnHoje() : ''}${lnBloco(e ? '✅ Já entrou' : '✅ Já saiu', L.tFeito, L.feito, lado)}
         ${L.feito.length || L.falta.length ? '' : `<div class="empty">Nenhuma ${e ? 'entrada' : 'saída'} em ${nm}.</div>`}${nEx ? `<div class="ln-sec"><span>À parte</span></div>${lnExtras(L.extra, lado)}` : ''}`;
     } else {
