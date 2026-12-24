@@ -1563,3 +1563,38 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .no-card > p.no-dica { text-align: left; margin: 14px 0 0; padding-top: 12px; border-top: 1.5px solid var(--line); } .no-pe { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
 .no-lin { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; text-align: left; background: var(--card); border: 2.5px solid var(--stk, #141414); border-radius: 18px; box-shadow: 4px 4px 0 var(--sh, #141414); padding: 8px 16px 8px 10px; margin-bottom: 14px; } .no-lin svg { width: 58px; height: auto; overflow: visible; } .no-lin b { display: block; font: 600 17px Fredoka, sans-serif; } .no-lin small { font-size: 14px; color: var(--muted); } .no-lin strong { font: 400 26px 'Bowlby One', Fredoka, sans-serif; }
 .cp-dia { color: var(--text); font-weight: 700; }
+
+/* v2.53: Lançamentos simples (Entra | Sai) e Onde dá para cortar */
+.lc-duo button { opacity: 1; padding: 16px 14px; }
+.lc-duo .lc-ent b { color: var(--green); }
+.lc-duo em { font-style: normal; font-size: 12.5px; font-weight: 650; margin-top: 6px; }
+.lc-caixa { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
+.lc-caixa small { font-size: 13px; opacity: .8; }
+.lc-links { margin-top: 22px; display: grid; gap: 8px; }
+.lc-link { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 10px 14px; border: 0; border-radius: 14px; background: var(--card-2); color: var(--text); font: inherit; font-size: 14.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.lc-link em { font-style: normal; color: var(--muted); }
+.lc-nome { border: 0; background: none; padding: 6px 0; margin: -6px 0; color: var(--text); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.lc-nome em { font-style: normal; font-size: 12px; color: var(--muted); }
+.lc-dentro { border-left: 3px solid var(--line); margin-left: 14px; }
+.lc-fora { margin: 8px 0; border-radius: 14px; background: var(--card-2); }
+.lc-fora summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; font-size: 14px; list-style: none; }
+.lc-fora summary::-webkit-details-marker { display: none; }
+.lc-fora summary small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.lc-fora summary > b { white-space: nowrap; }
+.lc-pes > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--line); }
+.lc-pes small { display: block; font-size: 12.5px; color: var(--muted); }
+.lc-pes > div > b { white-space: nowrap; }
+.cr-top { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.cr-top small { font-size: 13.5px; }
+.cr-bar { display: flex; gap: 3px; height: 12px; margin: 4px 0; }
+.cr-bar i { border-radius: 6px; min-width: 3px; } .cr-bar .e { background: #3b82f6; } .cr-bar .c { background: #f59e0b; } .cr-bar .x { background: #e11d48; }
+.cr-g { margin-top: 12px; padding: 6px 14px; }
+.cr-t { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.cr-t small, .cr-a small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.cr-v { text-align: right; white-space: nowrap; }
+.cr-l { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.cr-a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 11px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; }
+.cr-a > i { font-style: normal; font-size: 20px; } .cr-a > span { flex: 1; min-width: 0; } .cr-a > b { white-space: nowrap; }
+.cr-m { width: 44px; height: 44px; margin-right: -12px; border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+.cr-n { font-size: 12.5px; line-height: 1.5; margin: 12px 4px; }
+[data-action="lc-fat"] .meta { white-space: normal; }
