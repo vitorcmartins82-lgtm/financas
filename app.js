@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.53.0';
+  const VERSION = '2.54.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -4237,9 +4237,18 @@
 
   // ---------- tela ----------
   const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  // na obra a categoria é sempre a mesma, então o símbolo é a loja ou as iniciais de quem recebeu
+  const LN_CORES = ['#7ad3a8', '#9bc6ff', '#ffd23f', '#ffb3c4', '#d9c2ff', '#ffc08a'];
+  function lnAv(x, m, cm) {
+    if (x.fatura) return avFatura(x.tag);
+    if (x.tipo === 'transferencia' || !isObra(x)) return avLanc(x, m, cm);
+    const n = lnNome(x), lg = lojaLogo(n, 44); if (lg) return avLogo(lg);
+    const ps = n.split(' ').filter(w => /^[a-zà-ú0-9]/i.test(w) && w.length > 2), k = lnChave(x);
+    return avLogo('', LN_CORES[[...k].reduce((t, c) => t + c.charCodeAt(0), 0) % LN_CORES.length], `<b class="ln-ini">${esc(((ps[0] || n || '?')[0] + (ps.length > 1 ? ps[ps.length - 1][0] : '')).toUpperCase())}</b>`);
+  }
   function lnItem(x, o = {}) {
     const m = catMap(), cm = contaMap(), h = hoje(), ent = o.lado ? o.lado === 'receber' : x.tipo === 'receita', atr = !x.pago && x.data < h;
-    const dia = `<span class="ln-dia"><b>${o.ano ? fmtCurto(x.data) : +x.data.slice(8)}</b><small>${o.ano ? x.data.slice(0, 4) : mesDe(x.data) !== S.mes ? mesCurto(mesDe(x.data)).slice(0, 3) : SEM[parseYmd(x.data).getDay()]}</small></span>`;
+    const dia = `<span class="ln-dia"><b>${fmtCurto(x.data)}</b><small>${x.data.slice(0, 4)}</small></span>`;
     let nome, sub, ac, vz = 0;
     if (x.fatura) { nome = 'Fatura ' + nomeCartao(x.tag); sub = `${x.n} compra${x.n > 1 ? 's' : ''}`; ac = `data-action="ver-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}"`; }
     else {
@@ -4250,9 +4259,15 @@
     }
     const pagar = !x.pago && !o.edita && !x.virtual && x.data <= addDays(h, 31) ? (x.fatura ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}">Marcar paga</button>` : `<button class="pay-btn" data-action="pagar" data-id="${x.id}">${ent ? 'Marcar recebido' : 'Marcar pago'}</button>`) : '';
     const metas = [atr ? '<span class="neg">atrasada</span>' : o.edita && !x.pago ? 'ainda não aconteceu' : '', sub].filter(Boolean).join(' · ');
-    return `<div class="ln-i" role="button" tabindex="0" ${ac}>${dia}<span class="ln-m"><b>${esc(nome)}${vz > 1 ? `<em>${vz}×</em>` : ''}</b>${metas ? `<small>${metas}</small>` : ''}</span><span class="ln-v"><b class="num ${ent ? 'pos' : ''}">${ent ? '+' : '−'} ${fmt(+x.valor)}</b>${pagar}</span></div>`;
+    return `<div class="ln-i" role="button" tabindex="0" ${ac}>${o.ano ? dia : `<span class="ln-av">${lnAv(x, m, cm)}</span>`}<span class="ln-m"><b>${esc(nome)}${vz > 1 ? `<em>${vz}×</em>` : ''}</b>${metas ? `<small>${metas}</small>` : ''}</span><span class="ln-v"><b class="num ${ent ? 'pos' : ''}">${ent ? '+' : '−'} ${fmt(+x.valor)}</b>${pagar}</span></div>`;
   }
-  const lnBloco = (t, tot, xs, lado) => xs.length ? `<div class="ln-sec"><span>${t}</span><b class="num">${fmt(tot)}</b></div><div class="ln-lista">${xs.map(x => lnItem(x, { lado })).join('')}</div>` : '';
+  // cada dia é uma parada da trilha, com um papel cortado do lado
+  const lnBloco = (t, tot, xs, lado, vem) => {
+    if (!xs.length) return ''; const g = [];
+    xs.forEach(x => { const u = g[g.length - 1]; if (u && u.d === x.data) u.xs.push(x); else g.push({ d: x.data, xs: [x] }); });
+    return `<section class="ln-bl ${vem ? 'vem' : 'foi'} ${lado}"><div class="ln-sec"><span>${t}</span><b class="num">${fmt(tot)}</b></div><div class="ln-trilha">${g.map(q => `<div class="ln-dg"><div class="ln-dh ${vem && q.d < hoje() ? 'atr' : ''}"><b>${+q.d.slice(8)}</b><small>${mesDe(q.d) !== S.mes ? mesCurto(mesDe(q.d)).slice(0, 3) : SEM[parseYmd(q.d).getDay()]}</small></div><div class="ln-papel">${q.xs.map(x => lnItem(x, { lado })).join('')}</div></div>`).join('')}</div></section>`;
+  };
+  const lnHoje = () => `<div class="ln-hoje">${ART.bich('maroto', '', '')}<span>Hoje, dia ${+hoje().slice(8)}</span></div>`;
   function lnExtras(E, lado) {
     const T = { obra: [`${CX()}`, 'Só passa pela sua conta. Não soma no seu total.'], benef: ['Benefício', 'Só para comida. Não soma no seu total.'], fora: S.caixa === 'obra' ? ['Pago por outra conta', `Não mexe no dinheiro de ${esc(CX())}.`] : ['Entre contas ou fora do total', 'Não soma no total.'], acerto: ['Acerto de saldo', 'Só para o app bater com o banco. Não soma no total.'] };
     return ['obra', 'benef', 'fora', 'acerto'].filter(k => E[k]).map(k => { const xs = lnFaturas(E[k]).sort((a, b) => a.data.localeCompare(b.data));
@@ -4261,7 +4276,7 @@
   function lnDuo(R, ir) {
     const obra = S.caixa === 'obra', b = (k, ic, t, ja, vai) => { const L = R[k], on = !ir && S.lnLado === k;
       if (S.mes > mesDe(hoje()) && !ir) return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" aria-expanded="${on}"><span>${ic} ${t}</span><b class="num">${fmt(L.tFalta + L.tFeito)}</b><small>${k === 'receber' ? 'previsto para entrar' : 'previsto para sair'}</small></button>`;
-      return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" ${ir ? 'data-ir="1"' : `aria-expanded="${on}"`}><span>${ic} ${t}</span><b class="num">${fmt(L.tFeito)}</b><small>${ja}</small>${L.tFalta > 0.004 ? `<i>${vai} <b class="num">${fmt(L.tFalta)}</b></i>` : obra || S.mes < mesDe(hoje()) ? '' : '<i>nada mais neste mês</i>'}${L.atr ? `<i class="neg">${L.atr} atrasada${L.atr > 1 ? 's' : ''}</i>` : ''}</button>`; };
+      return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" ${ir ? 'data-ir="1"' : `aria-expanded="${on}"`}><span>${ic} ${t}</span><b class="num">${fmt(L.tFeito)}</b><small>${ja}</small>${obra ? '' : `<u aria-hidden="true"><s style="width:${L.tFeito + L.tFalta ? Math.round(L.tFeito / (L.tFeito + L.tFalta) * 100) : 0}%"></s></u>`}${L.tFalta > 0.004 ? `<i>${vai} <b class="num">${fmt(L.tFalta)}</b></i>` : obra || S.mes < mesDe(hoje()) ? '' : '<i>nada mais neste mês</i>'}${L.atr ? `<i class="neg">${L.atr} atrasada${L.atr > 1 ? 's' : ''}</i>` : ''}</button>`; };
     return `<div class="ln-duo">${b('receber', '↓', 'Entradas', 'já entrou', 'ainda vai entrar')}${b('pagar', '↑', 'Saídas', 'já saiu', 'ainda vai sair')}</div>`;
   }
   const lnCaixa = () => { const dv = dividaObra(); return `<div class="ln-cx"><span>${CXi()} ${esc(CX())} tem hoje</span><b class="num">${fmt(saldoObra())}</b>${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}</div>`; };
@@ -4280,8 +4295,8 @@
     let corpo;
     if (lado) {
       const L = R[lado], e = lado === 'receber', nEx = Object.keys(L.extra).length;
-      corpo = `${!e && !obra ? '<button class="ln-link" data-action="go-abrir"><span>✂️ Onde dá para cortar?</span><em>ver ›</em></button>' : ''}
-        ${lnBloco(e ? '⏳ Ainda vai entrar' : '⏳ Ainda vai sair', L.tFalta, L.falta, lado)}${lnBloco(e ? '✅ Já entrou' : '✅ Já saiu', L.tFeito, L.feito, lado)}
+      corpo = `${!e && !obra ? '<button class="ln-link corte" data-action="go-abrir"><span>✂️ Onde dá para cortar?</span><em>ver ›</em></button>' : ''}
+        ${lnBloco(e ? '⏳ Ainda vai entrar' : '⏳ Ainda vai sair', L.tFalta, L.falta, lado, true)}${mm === mesDe(hoje()) && (L.falta.length || L.feito.length) ? lnHoje() : ''}${lnBloco(e ? '✅ Já entrou' : '✅ Já saiu', L.tFeito, L.feito, lado)}
         ${L.feito.length || L.falta.length ? '' : `<div class="empty">Nenhuma ${e ? 'entrada' : 'saída'} em ${nm}.</div>`}${nEx ? `<div class="ln-sec"><span>À parte</span></div>${lnExtras(L.extra, lado)}` : ''}`;
     } else {
       const nc = obra ? 0 : S.atual.filter(l => noCaixa(l) && isAClassificar(l, m)).length;
