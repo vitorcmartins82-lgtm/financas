@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.52.0';
+  const VERSION = '2.52.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1857,6 +1857,11 @@
     const md = `-${pad(+m[2])}-${pad(+m[1])}`; if (m[3]) return m[3] + md;
     const y = +l.data.slice(0, 4); return (y + md <= l.data ? y : y - 1) + md;
   }
+  // dia da compra no cartão: o que está na anotação ou o que veio na fatura importada; null = o lançamento não diz
+  function diaCompra(l) {
+    const h = /^cartao-[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})/.exec(l.hash_importacao || ''), p = /parcela com data de (\d{2})\/(\d{2})\/(\d{4})/i.exec(l.observacao || '');
+    return compraDe(l) || (h && h[1]) || (p && `${p[3]}-${p[2]}-${p[1]}`) || null;
+  }
   // ---------- data do gasto (v2.48) ----------
   // Categorias, Diversão e Orçamento contam a compra no cartão no dia em que foi feita (parcelada: uma parcela por mês, a partir do mês da compra).
   // Saldo, A pagar, Cartões e previsão continuam pela data do lançamento, que é o vencimento da fatura.
@@ -2965,7 +2970,8 @@
       const tc = (l.etiquetas || []).find(t => /^cartao-/.test(t)), cn = tc && nomeCartao(tc);
       meta = `${esc(catLabel(l.categoria_id, m))} · ${cn ? '💳 ' + esc(cn) : esc(cm[l.conta_id]?.nome || '?')}`;
     }
-    if (opts.showDate) meta = `${fmtCurto(l.data)} · ${meta}`;
+    if (opts.fatura) { const d = diaCompra(l); meta = `${d ? `<b class="cp-dia">${fmtCurto(d)}</b>` : l.fixa_id ? 'todo mês' : 'sem o dia da compra'} · ${esc(catLabel(l.categoria_id, m))}`; }
+    else if (opts.showDate) { const d = !l._o && l.tipo !== 'transferencia' && tagCartao(l) && diaCompra(l); meta = d && d !== l.data ? `compra ${fmtCurto(d)} · fatura ${fmtCurto(l.data)} · ${meta}` : `${fmtCurto(l.data)} · ${meta}`; }
     const pj = pjPor(pjTag(l, 'proj')), tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (pj && S.view !== 'projeto' ? `<span class="tag">📁 ${esc(pj.nome)}</span>` : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|proj:|parte:|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = l._o ? (l._o.pago ? '' : `<span class="badge ${l.venc < h ? 'late' : 'pend'}">fatura ${fmtCurto(l.venc)}</span>`) : !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
@@ -5329,13 +5335,14 @@
   async function verFatura(tag, data) {
     let itens = [...new Map([...S.pend, ...S.atual, ...(S.lancMes || []), ...(S.cartAbertos || [])].filter(l => l.data === data && (l.etiquetas || []).includes(tag)).map(l => [l.id, l])).values()];
     if (!itens.length) { try { itens = (await api.lanc.porEtiqueta(tag)).filter(l => l.data === data); } catch (e) {} }
+    itens.sort((a, b) => (diaCompra(b) || '').localeCompare(diaCompra(a) || '')); // compra mais recente primeiro; sem o dia, no fim
     S.extra = itens;
     const tot = itens.reduce((t, l) => t + (l.tipo === 'receita' ? -l.valor : +l.valor), 0);
     const pend = itens.some(l => !l.pago);
     const m = catMap(), cm = contaMap();
     openSheet(`<h2><span>💳 Fatura ${esc(nomeCartao(tag))}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
-      <div class="muted" style="font-size:14px;margin-bottom:10px">Vence ${fmtCurto(data)} · ${itens.length} compra${itens.length > 1 ? 's' : ''} · <b class="num" style="color:var(--text)">${fmt(tot)}</b>. Toque numa compra para editar.</div>
-      <div class="list">${itens.map(l => itemLanc(l, { m, cm })).join('')}</div>
+      <div class="muted" style="font-size:14px;margin-bottom:10px">Vence ${fmtCurto(data)} · ${itens.length} compra${itens.length > 1 ? 's' : ''} · <b class="num" style="color:var(--text)">${fmt(tot)}</b>. O dia de cada compra aparece embaixo do nome. Toque numa compra para editar.</div>
+      <div class="list">${itens.map(l => itemLanc(l, { m, cm, fatura: true })).join('')}</div>
       ${pend ? `<button class="btn" data-act="pagar" style="margin-top:14px">Marcar fatura como paga</button>` : '<div class="badge ok" style="display:inline-block;margin-top:12px">Fatura paga</div>'}`, body => {
       body.onclick = ev => {
         const it = ev.target.closest('[data-action="editar"]');
