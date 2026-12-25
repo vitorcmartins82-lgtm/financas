@@ -1777,3 +1777,11 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bx-abas.mais button:nth-last-child(n+5), .bx-abas.mais button:nth-last-child(n+5) ~ button { font-size: 13px; padding: 0 1px; }
 .chips[hidden], .seg[hidden] { display: none; }
 .sheet .grid2 > div { min-width: 0; } .sheet .grid2 input[type="date"], .sheet .grid2 input[type="time"] { min-width: 0; max-width: 100%; }
+/* v2.63: festa, casamento e convidados */
+.cv-t { margin-bottom: 8px; } .cv-t .ok { color: var(--green); }
+.cv-l { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 14px; border-bottom: 1px solid var(--line); } .cv-l:last-child { border-bottom: 0; }
+.cv-n { flex: 1; min-width: 0; min-height: 44px; text-align: left; font: inherit; color: var(--text); overflow-wrap: anywhere; } .cv-n b { display: block; } .cv-n small { color: var(--muted); } .cv-n .feito { text-decoration: line-through; color: var(--muted); } .cv-l > em { font-style: normal; font-size: 14px; color: var(--muted); } .cv-l .chip { flex: none; min-height: 40px; }
+.cv-t span::before { display: none; }
+.bx-abas.mais:has(button:nth-child(5)) { display: flex; gap: 1px; }
+.bx-abas.mais:has(button:nth-child(5)) button { flex: 1 1 auto; min-width: 0; font-size: 13px; padding: 0 5px; }
+@media (max-width: 370px) { .bx-abas.mais:has(button:nth-child(5)) button { font-size: 12px; padding: 0 3px; } }
