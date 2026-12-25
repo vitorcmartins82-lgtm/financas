@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.63.0';
+  const VERSION = '2.64.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -29,6 +29,7 @@
   const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
   const nomeMes = mes => { const [y, m] = mes.split('-').map(Number); return `${MESES[m - 1]} ${y}`; };
+  const DIN = '\u2060'; // marca invisível: número que é dinheiro, mas aparece sem R$
   const fmtDia = s => {
     const h = hoje();
     if (s === h) return 'Hoje';
@@ -63,6 +64,8 @@
   const recado = (txt, tipo = '', go = '') => `<div class="recado ${tipo}" ${go ? `role="button" data-go="${go}"` : ''}>${mascote(tipo)}<span>${txt}</span></div>`;
 
   const ICON = {
+    olho: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+    olhoNao: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.5 6.7A16.5 16.5 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 4.5-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -3737,13 +3740,35 @@
     render();
   }
 
+  // ---------- esconder os valores (v2.64): troca o texto já na tela, então vale para qualquer lugar do app ----------
+  // Só muda o que se vê. Conta, mensagem de WhatsApp e arquivo exportado continuam com o número de verdade.
+  const OLHO = { on: !!store.get('fin_oculto', false), de: new WeakMap() }; // de: texto da tela -> [escondido, original]
+  const VALOR = /(R\$[\s\u00a0]*(?:menos de )?|\u2060)\d+(?:[.,]\d+)*(?:[\s\u00a0]mil\b)?/g; // R$ 1.234,56 e os números curtos, que levam a marca invisível DIN
+  function olhoTexto(n) {
+    const v = n.nodeValue; if (!v || !/R\$|\u2060/.test(v)) return; const pai = n.parentElement; if (!pai || pai.closest('script,style,textarea,[data-ver]')) return;
+    const novo = v.replace(VALOR, (_, m) => m === '\u2060' ? '•••' : 'R$ ••••'); if (novo !== v) { OLHO.de.set(n, [novo, v]); n.nodeValue = novo; }
+  }
+  function olhoEm(el, f) { if (el.nodeType === 3) return f(el); if (el.nodeType !== 1) return; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ns = []; while (w.nextNode()) ns.push(w.currentNode); ns.forEach(f); }
+  const olhoVe = new MutationObserver(ms => ms.forEach(m => {
+    if (m.type === 'characterData') return olhoTexto(m.target);
+    if (m.target.id === 'f-valor') m.target.dataset.ver = '1'; // a pessoa está digitando este valor
+    m.addedNodes.forEach(n => olhoEm(n, olhoTexto));
+  }));
+  const olhoBtn = () => `<button class="icon-btn olho" data-action="olho" aria-pressed="${OLHO.on}" aria-label="${OLHO.on ? 'Mostrar os valores' : 'Esconder os valores'}">${OLHO.on ? ICON.olhoNao : ICON.olho}</button>`;
+  function olhoAplicar() {
+    document.documentElement.classList.toggle('oculto', OLHO.on);
+    if (OLHO.on) { olhoEm(document.body, olhoTexto); olhoVe.observe(document.body, { childList: true, subtree: true, characterData: true }); }
+    else { olhoVe.disconnect(); olhoEm(document.body, n => { const d = OLHO.de.get(n); if (d && n.nodeValue === d[0]) n.nodeValue = d[1]; }); }
+    $$('[data-action="olho"]').forEach(b => { b.outerHTML = olhoBtn(); });
+  }
+  if (OLHO.on) olhoAplicar();
   const topbar = (title, sub = '', right = '', back = '') => `
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
         ${back ? `<button class="icon-btn" data-go="${back}" aria-label="Voltar">${ICON.back}</button>` : ''}
         <div style="min-width:0"><h1><span class="cruz-t" aria-hidden="true"></span>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
       </div>
-      <div style="display:flex;gap:8px">${right}</div>
+      <div style="display:flex;gap:8px">${!back || ['contas', 'cartoes'].includes(S.view) ? olhoBtn() : ''}${right}</div>
     </header>${api.demo ? '<div class="demo-banner">Modo demonstração: dados de exemplo, salvos só neste navegador.</div>' : ''}`;
 
   // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
@@ -4766,7 +4791,7 @@
 
     const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
     const mes = nomeMes(mesDe(h)), sub = jeitoNovo() ? `dia ${+h.slice(8)} de ${+mesRange(mesDe(h)).fim.slice(8)}` : lemaDoDia(P);
-    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${sub}</div></div><button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div>
+    const topo = `<div class="pl-top"><div><h1><span class="cruz-t" aria-hidden="true"></span>${saud}${nome ? ', ' + esc(nome) : ''}</h1><div class="pl-sub">${mes.charAt(0).toUpperCase() + mes.slice(1)} · ${sub}</div></div><div style="display:flex;gap:8px;flex:none">${olhoBtn()}<button class="icon-btn" data-action="refresh" aria-label="Atualizar">${ICON.refresh}</button></div></div>
       ${caixaSeg()}`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
@@ -6300,7 +6325,7 @@
     body.innerHTML = `
       <h2><span>${tituloSheet}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferência']].map(([k, n]) => `<button class="${k} ${F.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
-      <div class="amount-display"><div class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor">${fmt(F.cents / 100)}</div></div>
+      <div class="amount-display"><div class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor" ${F.id ? '' : 'data-ver="1"'}>${fmt(F.cents / 100)}</div></div>
       ${catsHtml}
       <div class="field-label"><span>${F.tipo === 'transferencia' ? 'De' : 'Conta'}</span></div>
       ${F.tipo === 'despesa' && listaCartoes().length ? contaChips(F.cartao ? null : F.conta_id, 'data-conta').replace('</div>', listaCartoes().map(c => `<button class="chip ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">${logoCartao(c, 18) || '💳'} ${esc(c.nome)}</button>`).join('') + '</div>') : contaChips(F.conta_id, 'data-conta')}
@@ -6383,12 +6408,12 @@
           <textarea class="input" id="f-obs" placeholder="Observação" aria-label="Observação" style="margin-top:8px">${esc(F.observacao)}</textarea>
           <div class="lc-foto"><label class="chip" style="cursor:pointer">${ICON.cam} ${F.file ? 'Trocar comprovante' : 'Foto do comprovante'}<input type="file" id="f-foto" accept="image/*,application/pdf" capture="environment" hidden></label><span id="f-foto-prev"></span></div></div>`
       : `<div class="keypad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(k => `<button data-key="${k}" ${k === '⌫' ? 'aria-label="Apagar"' : ''}>${k}</button>`).join('')}</div>`;
-    const dica = F.cartao ? `Entra na fatura que vence em <b>${fmtCurto(vencDaCompra(listaCartoes().find(c => c.etiqueta === F.cartao), F.data))}</b>` : F.dicaValor && !p ? '4 5 0 = R$ 4,50 (os 2 últimos são centavos)' : '';
+    const dica = F.cartao ? `Entra na fatura que vence em <b>${fmtCurto(vencDaCompra(listaCartoes().find(c => c.etiqueta === F.cartao), F.data))}</b>` : F.dicaValor && !p ? '<span data-ver>4 5 0 = R$ 4,50 (os 2 últimos são centavos)</span>' : '';
     const rol = $('.lc-pane', body), y = rol && F._pane === p ? rol.scrollTop : 0; F._pane = p;
     body.innerHTML = `<div class="lc">
       <div class="lc-topo"><div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferir']].map(([k, n]) => `<button class="${k} ${F.tipo === k ? 'on' : ''}" data-tipo="${k}" aria-pressed="${F.tipo === k}">${n}</button>`).join('')}</div><button class="icon-btn" data-act="fechar" aria-label="Fechar">${ICON.x}</button></div>
       ${temLado() && F.tipo !== 'transferencia' ? (() => { const q = F.proj && pjPor(F.proj), pt = q && q.partes.find(x => x.id === F.parte); return `<button class="lc-lado ${q || obra ? 'on' : ''}" data-pane="onde" aria-expanded="${p === 'onde'}"><span>Para:</span> <b>${q ? `📁 ${esc(q.nome)}${pt ? ` · ${esc(pt.n)}` : ''}` : obra ? `${CXi()} ${esc(CX())}` : 'Meu'}</b> ▾</button>`; })() : ''}
-      <button class="amount-display" data-act="teclado" aria-label="Valor"><span class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor">${fmt(F.cents / 100)}</span></button>
+      <button class="amount-display" data-act="teclado" aria-label="Valor"><span class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor" ${F.id ? '' : 'data-ver="1"'}>${fmt(F.cents / 100)}</span></button>
       ${dica ? `<div class="lc-dica">${dica}</div>` : ''}
       ${cats}
       ${F.showAll && vCat ? '' : `<div class="chips lc-res" id="f-res">${lancResumo()}</div>`}
@@ -7013,7 +7038,7 @@
   const mesesHist = ate => Array.from({ length: 7 }, (_, i) => addMeses(ate, i - 6));
   // tira os meses vazios do começo (antes de a pessoa usar o app)
   const semVazios = (ms, tem) => { const i = ms.findIndex(tem); return i < 0 ? ms.slice(-1) : ms.slice(Math.min(i, ms.length - 1)); };
-  const fmtCol = v => v < 0.005 ? '–' : v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(v));
+  const fmtCol = v => v < 0.005 ? '–' : DIN + (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(v)));
   // colunas por mês, empilhadas por partes [{cor, v, nome}]; tocar troca o mês
   function colunas(ms, partes, sel, media) {
     const tot = Object.fromEntries(ms.map(m => [m, partes(m).reduce((t, p) => t + p.v, 0)])), mx = Math.max(...Object.values(tot), media || 0, 1);
@@ -7437,7 +7462,7 @@
   }
 
   // custo dos cartões mês a mês (pelo vencimento): passado pelo histórico, futuro pelas compras em aberto
-  const fmtK = v => v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(v).toLocaleString('pt-BR');
+  const fmtK = v => DIN + (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(v).toLocaleString('pt-BR'));
   function custoCartoesMeses() {
     const todos = [...new Map([...(S.hist || []), ...(S.atual || []), ...(S.cartAbertos || [])].map(l => [l.id, l])).values()].filter(l => tagCartao(l));
     const g = {};
@@ -7709,6 +7734,7 @@
         S.fatConf = null; clearTimeout(S._fatConfT);
         pagarFatura(a.dataset.tag, a.dataset.data); break;
       }
+      case 'olho': OLHO.on = !OLHO.on; store.set('fin_oculto', OLHO.on); olhoAplicar(); return toast(OLHO.on ? 'Valores escondidos. Toque no olho para mostrar.' : 'Valores à mostra');
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
       case 'ap-mes': S.apMes = a.dataset.m; render(); break;
       case 'ap-lado': S.apLado = a.dataset.l; renderLancList(); break;
