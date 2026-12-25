@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.60.1';
+  const VERSION = '2.61.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -983,6 +983,11 @@
     return falasProjeto2(p, k, M, base);
   }
   function falasProjeto2(p, k, M, base) {
+    const A = lig(p).et && !p.fim_em && k.tem >= 0 ? pjAndamento(p) : null;
+    if (A && A.tem && A.gasto !== null && A.pronto < 100 && A.gasto - A.pronto >= FRENTE) return [{ ...base, m: 'oculos', q: 'O dinheiro correu mais que o trabalho. Eu reparei.', d: `Está ${A.pronto}% pronto e ${A.gasto}% do previsto já saiu. Se não foi material comprado antes, confira antes de pagar mais.` }, ...falasProjeto3(p, k, M, base)];
+    return falasProjeto3(p, k, M, base);
+  }
+  function falasProjeto3(p, k, M, base) {
     if (lig(p).it && k.tem >= 0) return [{ ...base, m: 'maroto', q: 'Um orçamento só? É o meu prato preferido.', d: 'Peça preço para duas ou três pessoas antes de fechar. A diferença costuma aparecer.' }, { ...base, m: 'oculos', q: 'Pagar tudo adiantado me dá uma fome.', d: 'Combine o pagamento por etapa pronta, e não tudo no começo.' }, ...(lig(p).no ? [{ ...base, m: 'come', q: 'Nota perdida é goiaba minha.', d: 'Guarde a foto no dia do pagamento. Ela serve para garantia, troca e para conferir o que foi pago.' }] : [])];
     if (k.tem < 0) return [{ m: 'calmo', q: `Passou um pouco do que você ${k.cx ? 'guardou' : 'planejou'}. Acontece.`, d: k.cx ? `Faltam ${fmtP(-k.tem)}. Dá para guardar esse valor ou cortar algo que ainda não foi pago.` : `Passou ${fmtP(-k.tem)}. Dá para cortar algo que ainda não foi pago ou aumentar o total em Mudar.` }];
     if (k.rolando) { const f = { ...base, m: 'oculos', q: 'Chegou o dia! Eu só vim pela comida.', d: `Dá para gastar até ${fmtP(k.dia)} por dia, de hoje até ${fmtCurto(p.fim)}, sem passar.` };
@@ -1011,7 +1016,7 @@
         <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.cx ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
         <div class="bx-tri"><div><span>Planejei</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">${k.ent ? 'Entrou' : 'Guardei'}</span><b class="num">${fmtP(k.junto)}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(k.sp)}</b></div></div>
         ${k.junto && !k.cx ? `<small class="muted">${k.junto >= k.sp ? `Do que entrou, sobram ${fmtP(r2(k.junto - k.sp))}.` : `Saíram ${fmtP(r2(k.sp - k.junto))} a mais do que entrou.`}</small>` : ''}${k.ent && k.sv ? `<small class="muted">Entrou soma ${fmtP(k.ent)} que você recebeu e ${fmtP(k.sv)} que separou.</small>` : ''}${k.areceber > 0.004 ? `<small class="muted">Ainda vai entrar ${fmtP(k.areceber)}.</small>` : ''}${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>`}
-      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
+      ${linhaAndamento(p)}${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
       ${cresce ? pjResolver(p) : ''}${plResumo(p)}
       ${L.et ? '' : `<div class="section-title">Para onde vai</div>
       <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} planejados` : `de ${fmtP(c.v)} planejados`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>`}
@@ -1109,17 +1114,38 @@
   const etQuando = e => e.ok ? 'terminada' : e.ini ? `${e.ini <= hoje() ? 'começou' : 'começa'} ${plDia(e.ini)}` : 'sem data de início';
   const barra3 = (pago, fe, t) => { const m = Math.max(t, fe, 1); return `<div class="bx-pote et-bar"><i style="width:${pago / m * 100}%"></i><i class="g" style="width:${Math.max(0, fe - pago) / m * 100}%"></i></div>`; };
   const tri3 = (a, b, c) => `<div class="bx-tri et-tri"><div><span>Previsto</span><b class="num">${a ? fmtP(a) : 'sem valor'}</b></div><div><span class="g">Fechado</span><b class="num">${fmtP(b)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(c)}</b></div></div>`;
+  // ---------- andamento (v2.61): a pessoa diz quanto da etapa está pronto; o projeto soma pesando pelo previsto de cada uma ----------
+  const etPronto = e => e.ok ? 100 : Math.max(0, Math.min(99, +e.and || 0));
+  const FRENTE = 20; // pontos de diferença entre gasto e pronto que já merecem aviso
+  function pjAndamento(p) {
+    const es = p.partes, com = es.filter(e => +e.v > 0), soma = com.reduce((t, e) => t + +e.v, 0), sem = es.length - com.length;
+    // etapa ainda sem valor divide o que sobra do total; se não sobra nada, pesa como a média das outras
+    const pesoSem = !sem ? 0 : p.total > soma ? (p.total - soma) / sem : com.length ? soma / com.length : 1, base = soma + pesoSem * sem;
+    const pronto = base ? Math.round(es.reduce((t, e) => t + (+e.v || pesoSem) * etPronto(e), 0) / base) : 0, sp = pjGasto(p), prev = com.length || p.total ? r2(base) : 0;
+    return { pronto: pronto === 100 && es.some(e => !e.ok) ? 99 : pronto, sp, prev, gasto: prev ? Math.round(sp / prev * 100) : null, tem: es.some(e => etPronto(e) > 0) };
+  }
+  const barraDe = (n, pc, cl) => `<div class="an-l"><span>${n}</span><b class="num">${pc}%</b><div class="bx-pote" role="img" aria-label="${n} ${pc}%"><i class="${cl}" style="width:${Math.min(100, pc)}%"></i></div></div>`;
+  function andCompara(pronto, gasto) {
+    if (gasto === null) return '';
+    if (gasto > 100) return `<small class="at">Já saiu mais do que o previsto.</small>`;
+    if (pronto < 100 && gasto - pronto >= FRENTE) return `<small class="at">O dinheiro está na frente do trabalho. Se foi material comprado antes, tudo bem. Se não, confira antes de pagar mais.</small>`;
+    return pronto - gasto >= FRENTE ? '<small class="muted">O trabalho está na frente do dinheiro. Confira se falta lançar algum pagamento.</small>' : '';
+  }
+  function cardAndamento(p) {
+    const A = pjAndamento(p); if (!p.partes.length || (!A.tem && !A.sp)) return '';
+    return `<div class="card bx-c an-c">${barraDe('Pronto', A.pronto, 'g')}${A.gasto === null ? '' : barraDe('Gasto', A.gasto, '')}${A.prev ? `<small class="muted">Gastei <b class="num">${fmtP(A.sp)}</b> de <b class="num">${fmtP(A.prev)}</b> previstos.</small>` : ''}${A.tem ? andCompara(A.pronto, A.gasto) : '<small class="muted">Abra uma etapa e toque em quanto já está pronto.</small>'}</div>`;
+  }
   function etLinha(p, e) {
-    const x = etInfo(p, e), v = e && +e.v || 0, it = lig(p).it;
-    const dir = x.abertos ? `<em class="at">${x.abertos} a decidir</em>` : e && e.ok ? '<em class="ok">pronta</em>' : x.pago ? `<em>pago ${fmtP(x.pago)}</em>` : '';
-    return `<button class="et-ln" data-action="pj-et" data-id="${e ? e.id : ''}"><b>${e ? esc(e.n) : 'Sem etapa'}</b><b class="num">${v ? fmtP(v) : x.fe ? fmtP(x.fe) : ''}</b><small>${e ? etQuando(e) : 'toque para escolher a etapa de cada um'}</small>${dir}${v || x.fe ? barra3(x.pago, it ? x.fe : x.pago, v) : ''}${v && x.fe > v + 0.004 ? `<small class="at et-pas">passou ${fmtP(x.fe - v)} do previsto</small>` : ''}</button>`;
+    const x = etInfo(p, e), v = e && +e.v || 0, it = lig(p).it, pr = e ? etPronto(e) : 0, passa = r2((it ? x.fe : x.pago) - v);
+    const dir = !e ? '' : pr === 100 ? '<em class="ok">✓ pronta</em>' : pr ? `<em>${pr}% pronta</em>` : '';
+    return `<button class="et-ln" data-action="pj-et" data-id="${e ? e.id : ''}"><b>${e ? esc(e.n) : 'Sem etapa'}</b>${dir}<small class="et-din">${x.pago || v ? `Gastei <b class="num">${fmtP(x.pago)}</b>${v ? ` de <b class="num">${fmtP(v)}</b>` : e ? ', sem previsto' : ''}` : e ? 'Sem valor previsto' : 'Toque para escolher a etapa de cada um'}</small>${v ? barra3(x.pago, it ? x.fe : x.pago, v) : ''}${(q => q.length ? `<small class="et-pas">${q.join(' · ')}</small>` : '')([e && !e.ok && etQuando(e).replace(/^./, c => c.toUpperCase()), x.abertos && `<i class="ad">${x.abertos} a decidir</i>`].filter(Boolean))}${v && passa > 0.004 ? `<small class="at et-pas">${pr === 100 ? 'Custou' : 'Passa'} ${fmtP(passa)} ${pr === 100 ? 'a mais que o' : 'do'} previsto</small>` : v && pr === 100 && x.pago && passa < -0.004 ? `<small class="ok et-pas">Custou ${fmtP(-passa)} a menos que o previsto</small>` : ''}</button>`;
   }
   const ET_OBRA = [['Terreno e papelada', [['s', 'Topografia'], ['s', 'Limpar e nivelar'], ['s', 'Projeto e licença']]], ['Fundação', [['s', 'Pedreiro da fundação'], ['m', 'Cimento'], ['m', 'Ferro'], ['m', 'Areia e brita']]], ['Paredes', [['s', 'Pedreiro das paredes'], ['m', 'Tijolo'], ['m', 'Cimento'], ['m', 'Areia']]], ['Telhado', [['s', 'Carpinteiro'], ['m', 'Madeira'], ['m', 'Telhas'], ['m', 'Calhas']]], ['Elétrica e água', [['s', 'Eletricista'], ['s', 'Encanador'], ['m', 'Fios e disjuntores'], ['m', 'Tubos e conexões'], ['m', 'Caixa d’água']]], ['Acabamento', [['s', 'Pintor'], ['m', 'Piso'], ['m', 'Tinta'], ['m', 'Portas e janelas'], ['m', 'Louças e metais']]]];
   const semEtapa = p => (lig(p).it && itDaEtapa(p, '').length > 0) || pjLancs(p).some(l => l.tipo === 'despesa' && !pjAg(p, l) && !pjParteDe(p, l));
   function viewEtapas(p) {
     const L = lig(p), es = etOrdem(p), soma = r2(p.partes.reduce((t, e) => t + (+e.v || 0), 0)), dif = r2(soma - p.total), kit = obraMod(p) && !p.fim_em && !ET_OBRA.some(k => p.partes.some(e => semAcento(e.n) === semAcento(k[0])));
     return `${kit ? `<div class="card bx-c"><b>É uma construção?</b><p class="muted">Eu coloco seis etapas prontas, do terreno ao acabamento. Depois você muda o que quiser.</p><button class="btn bx-cheio" data-action="pj-et-kit" style="margin-top:6px">Usar etapas de construção</button></div>` : ''}
-      <div class="list">${es.map(e => etLinha(p, e)).join('')}${semEtapa(p) ? etLinha(p, null) : ''}${!es.length && !semEtapa(p) ? '<div class="empty" style="padding:16px">Nenhuma etapa ainda.</div>' : ''}</div>
+      ${cardAndamento(p)}<div class="list">${es.map(e => etLinha(p, e)).join('')}${semEtapa(p) ? etLinha(p, null) : ''}${!es.length && !semEtapa(p) ? '<div class="empty" style="padding:16px">Nenhuma etapa ainda.</div>' : ''}</div>
       ${p.fim_em ? '' : '<button class="btn ghost bx-cheio" data-action="pj-et-nova">Nova etapa</button>'}
       ${soma && Math.abs(dif) > 0.004 ? `<div class="et-som"><span>As etapas somam <b class="num">${fmtP(soma)}</b>. ${dif > 0 ? `São ${fmtP(dif)} a mais` : `Ainda sobram ${fmtP(-dif)}`} ${dif > 0 ? 'do que o' : 'do'} total do projeto.</span>${p.fim_em || dif < 0 ? '' : `<button class="chip" data-action="pj-et-total">Usar ${fmtP(soma)} como total</button>`}</div>` : ''}
       ${L.it ? `${plLista(p)}${p.fim_em || !plLivres().length ? '' : '<button class="pb-mais" data-action="pl-novo">Trazer uma conta fixa para o projeto</button>'}` : ''}`;
@@ -1136,7 +1162,8 @@
     const soltos = pjLancs(p).filter(l => l.tipo === 'despesa' && !pjAg(p, l) && pjParteDe(p, l) === (e ? e.id : null) && !(L.it && pjItens(p).some(i => i.id === pjTag(l, 'item'))));
     return `${topbar(e ? esc(e.n) : 'Sem etapa', esc(p.nome), e && !p.fim_em ? '<button class="icon-btn" data-action="pj-et-mudar" aria-label="Mudar a etapa">✏️</button>' : '', 'projeto')}
       ${e ? `<div class="card bx-c"><div class="et-topo"><span>${e.ok ? 'Etapa <b>terminada</b>' : e.ini ? `${e.ini <= hoje() ? 'Começou em' : 'Começa em'} <b>${plDia(e.ini)}</b>` : 'Sem data de início'}</span>${p.fim_em ? '' : `<button data-action="pj-et-mudar">${e.ini || e.ok ? 'Mudar' : 'Pôr a data'}</button>`}</div>
-        ${barra3(x.pago, L.it ? x.fe : x.pago, +e.v || 0)}${L.it ? tri3(+e.v || 0, x.fe, x.pago) : `<div class="bx-tri et-tri"><div><span>Previsto</span><b class="num">${e.v ? fmtP(e.v) : 'sem valor'}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(x.pago)}</b></div></div>`}</div>` : `<p class="faint bx-nota">Abra cada um e escolha a etapa dele.</p>`}
+        ${barra3(x.pago, L.it ? x.fe : x.pago, +e.v || 0)}${L.it ? tri3(+e.v || 0, x.fe, x.pago) : `<div class="bx-tri et-tri"><div><span>Previsto</span><b class="num">${e.v ? fmtP(e.v) : 'sem valor'}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(x.pago)}</b></div></div>`}
+        ${p.fim_em ? '' : `<div class="an-q"><span id="an-q">Quanto já está pronto?</span><div class="seg" role="group" aria-labelledby="an-q">${[0, 25, 50, 75, 100].map(n => `<button class="${etPronto(e) === n ? 'on' : ''}" aria-pressed="${etPronto(e) === n}" data-action="pj-et-and" data-v="${n}">${n}%</button>`).join('')}</div></div>`}${e.v && etPronto(e) ? andCompara(etPronto(e), Math.round(x.pago / e.v * 100)) : ''}</div>` : `<p class="faint bx-nota">Abra cada um e escolha a etapa dele.</p>`}
       ${L.it ? `${bloco('s', 'Serviços')}${bloco('m', 'Materiais')}${!x.its.length && !sug.length ? '<div class="card empty" style="padding:16px">Nenhum material ou serviço ainda.</div>' : ''}
         ${p.fim_em ? '' : `${sug.length ? `<div class="field-label">${x.its.length ? 'Falta algum destes?' : 'Costuma precisar de:'}</div><div class="chips wrap" style="padding-top:0">${sug.map(([tp, n]) => `<button class="chip it-sug" data-action="pj-mat-sug" data-tp="${tp}" data-t="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>` : ''}<div class="btn-row"><button class="btn ghost" data-action="pj-mat-novo">Incluir na lista</button><button class="btn" data-action="pj-lancar" data-et="1">Lançar gasto</button></div><p class="faint bx-nota">Incluir só anota o que falta. Lançar registra o pagamento, à vista ou parcelado.</p>`}` : ''}
       ${soltos.length || !L.it ? `<div class="section-title">${L.it ? 'Gastos sem material ou serviço' : 'Gastos desta etapa'}</div><div class="list">${soltos.map(l => L.it ? gastoLinha(p, l) : itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>` : ''}
@@ -1459,6 +1486,10 @@
     const sem = L.no ? pjPagos(p).filter(l => !l.comprovante_path) : []; const sol = pjSoltos(p); if (!dec.length && !sem.length && !sol.length) return '';
     return `<div class="section-title">O que resolver agora</div><div class="list">${sol.length ? `<button class="et-ln" data-action="pj-soltar"><b>Ligar gasto solto</b><em class="at">${sol.length === 1 ? '1 solto' : `${sol.length} soltos`}</em><small>Dizer de qual material ou serviço ele é</small></button>` : ''}${dec.map(z => `<button class="et-ln" data-action="pj-item-ver" data-id="${z.i.id}"><b>${!L.pe ? 'Pôr o valor' : z.x.orcs.length ? 'Escolher o orçamento' : 'Pedir preço'}: ${esc(z.i.t)}</b><em class="${z.e.ini <= h ? 'at' : ''}">${z.e.ini <= h ? 'já começou' : `começa ${fmtCurto(z.e.ini)}`}</em><small>${esc(z.e.n)}</small></button>`).join('')}${sem.length ? `<button class="et-ln" data-action="pj-aba" data-a="notas"><b>Guardar a nota</b><em class="at">${sem.length} sem nota</em><small>${esc(sem[0].descricao || 'Pagamento')}${sem.length > 1 ? ' e outras' : ''}</small></button>` : ''}</div>`;
   }
+  function linhaAndamento(p) {
+    const A = lig(p).et && !p.fim_em ? pjAndamento(p) : null; if (!A || !A.tem) return '';
+    return `<button class="ln-link an-r" data-action="pj-aba" data-a="etapas"><span>📐 <b>${A.pronto}% pronto</b>${A.gasto === null ? '' : ` · ${A.gasto}% gasto`}</span><em>etapas ›</em></button>`;
+  }
   function pjCompleto(p, k) { // previsto, fechado e pago, com tudo que ainda falta sair
     const falta = r2(pjItens(p).reduce((t, i) => t + itInfo(p, i).falta, 0) + pjPlanos(p).reduce((t, q) => t + plInfo(p, q).falta, 0)), fe = r2(k.sp + falta), passa = r2(fe - k.total);
     return `<div class="card bx-c"><span>Ainda vou pagar do que fechei</span><div class="bx-big num">${fmtP(falta)}</div>${barra3(k.sp, fe, k.total)}${tri3(k.total, fe, k.sp)}
@@ -1476,6 +1507,8 @@
       case 'pj-et': S.pjEt = a.dataset.id; return go('proj-etapa');
       case 'pj-et-nova': return pjEtSheet(p, null);
       case 'pj-et-mudar': { const e = p.partes.find(x => x.id === S.pjEt); return e && pjEtSheet(p, e); }
+      case 'pj-et-and': { const e = p.partes.find(x => x.id === S.pjEt), v = +a.dataset.v; if (!e || etPronto(e) === v) return; const antes = { ok: !!e.ok, and: +e.and || 0 }, por = d => q => { Object.assign(q.partes.find(x => x.id === e.id) || {}, d); };
+        return pjEditar(p.id, por({ ok: v === 100, and: v === 100 ? 0 : v }), v === 100 ? 'Etapa terminada' : `${v}% pronta`, () => pjEditar(p.id, por(antes))); }
       case 'pj-et-total': { const antes = p.total, soma = r2(p.partes.reduce((t, e) => t + (+e.v || 0), 0)); return pjEditar(p.id, q => { q.total = soma; }, `Total do projeto: ${fmtP(soma)}`, () => pjEditar(p.id, q => { q.total = antes; })); }
       case 'pj-et-kit': { const antes = p.partes, usada = e => e.v || e.ini || e.ok || pjItens(p).some(x => x.parte === e.id) || pjPlanos(p).some(x => x.parte === e.id) || pjLancs(p).some(l => pjTag(l, 'parte') === e.id);
         return pjEditar(p.id, q => { q.partes = [...ET_OBRA.map(([n]) => ({ id: uuid().slice(0, 8), n, v: 0 })), ...q.partes.filter(usada)]; }, 'Etapas prontas. Toque em cada uma para pôr a data e o valor.', () => pjEditar(p.id, q => { q.partes = antes; })); }
