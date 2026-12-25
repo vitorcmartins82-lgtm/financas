@@ -1793,5 +1793,5 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 
 /* v2.64.1: dentro das janelas o olho só aparece quando há valor escondido */
 .sheet h2 > .olho { display: none; }
-.oculto .sheet.tem-valor h2 > .olho { display: inline-flex; flex: none; width: 44px; height: 44px; margin-left: auto; margin-right: 8px; }
+.oculto .sheet.tem-valor h2 > .olho { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-left: auto; margin-right: 8px; }
 @media (max-width: 350px) { .topbar h1 { font-size: 22px; } .topbar { gap: 8px; } }
