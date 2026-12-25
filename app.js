@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.64.0';
+  const VERSION = '2.64.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2007,7 +2007,7 @@
     faltam.forEach(f => { u[f] = ''; }); // não pede duas vezes
     try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto') render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
   }
-  const shTit = t => `<h2><span>${t}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
+  const shTit = t => `<h2><span>${t}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
   function pjItemSheet(p, e, idx) {
     const C = ART.CAMPOS[e] || 'n', novo = idx === '', i = novo ? {} : (p.ex.it[e] || [])[+idx] || {}, x = pjModelo(p).x.find(y => y[0] === e); let file = null, tirar = false;
     openSheet(`${shTit(esc(e))}<label class="field-label" for="pi-t">O que é</label><input class="input" id="pi-t" maxlength="80" placeholder="${esc(x[2][0])}" value="${esc(i.t || '')}">
@@ -2189,7 +2189,7 @@
   }
   function metaEditar(x, mostrarModelos) {
     const ICS = ['🛟', '✈️', '🏍️', '🚗', '🏠', '🎓', '💍', '🎁', '⚽', '🎯'];
-    openSheet(`<h2><span>${x.id ? 'Editar meta' : 'Nova meta'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${x.id ? 'Editar meta' : 'Nova meta'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       ${mostrarModelos ? `<div class="chips" style="margin-bottom:10px">${[['reserva', '🛟 Reserva'], ['viagem', '✈️ Viagem'], ['moto', '🏍️ Moto/carro'], ['casa', '🏠 Casa']].map(([k, n]) => `<button class="chip" data-act="modelo" data-p="${k}">${n}</button>`).join('')}</div>` : ''}
       <div class="field-label">Nome</div><input class="input" id="mt-n" value="${esc(x.nome || '')}" placeholder="ex.: Viagem de férias">
       <div class="chips mt-ics" style="margin:8px 0">${ICS.map(i => `<button class="chip ${i === x.icone ? 'on' : ''}" data-act="ic" data-i="${i}">${i}</button>`).join('')}</div>
@@ -2215,7 +2215,7 @@
   function metaAbrir(id) {
     const x = (S.metas || []).find(m => m.id === id); if (!x) return;
     const hist = (x.hist || []).slice(-6).reverse();
-    openSheet(`<h2><span>${esc(x.icone || '🎯')} ${esc(x.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${esc(x.icone || '🎯')} ${esc(x.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="card or-lista" style="margin-bottom:12px">${metaLinha(x).replace('<button class="or-l"', '<div class="or-l"').replace(/<\/button>$/, '</div>')}</div>
       <div class="field-label">Quanto você guardou agora?</div><input class="input num" id="mt-v" inputmode="decimal" placeholder="0,00" style="font-size:20px">
       <div class="btn-row" style="margin-top:12px"><button class="btn ghost" data-act="tirar">Tirei</button><button class="btn" data-act="guardar">Guardei</button></div>
@@ -2292,7 +2292,7 @@
       <div class="faint" style="font-size:11.5px;margin:14px 4px 0;line-height:1.5">🔒 Aqui aparecem só os gastos marcados como da casa: data, valor, descrição, categoria e quem pagou. Saldo, contas, cartões e o resto dos gastos de cada um continuam privados. Se quiserem acertar alguma diferença, vocês combinam entre vocês.</div>`;
   }
   function casaCriarSheet(entrar) {
-    openSheet(`<h2><span>${entrar ? 'Entrar na casa' : 'Criar a nossa casa'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${entrar ? 'Entrar na casa' : 'Criar a nossa casa'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       ${entrar ? `<div class="field-label">Código que você recebeu</div><input class="input num" id="cs-cod" placeholder="ex.: K7P2QX" autocapitalize="characters" maxlength="8" style="font-size:20px;letter-spacing:3px">` : `<div class="field-label">Nome da casa</div><input class="input" id="cs-nome" value="Nossa casa">`}
       <div class="field-label" style="margin-top:8px">Seu nome (como a outra pessoa vai ver)</div><input class="input" id="cs-meu" value="${esc((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '')}" placeholder="ex.: Vitor">
       <button class="btn" data-act="ok" style="margin-top:14px">${entrar ? 'Entrar' : 'Criar'}</button>`, body => {
@@ -2313,7 +2313,7 @@
     const c = S.casa; if (!c) return;
     let sel = new Set(c.eu.cats || []), confSair = false;
     const tops = S.cats.filter(x => !x.pai_id && x.ativa && x.tipo === 'despesa' && !obraIds().has(x.id));
-    const html = () => `<h2><span>Ajustes da casa</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    const html = () => `<h2><span>Ajustes da casa</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="field-label">Sempre da casa</div>
       <div class="muted" style="font-size:13px;line-height:1.45;margin-bottom:8px">Os seus gastos destas categorias entram na casa sozinhos. Num gasto específico, você ainda pode tirar no botão 🏠.</div>
       <div class="catlist">${tops.map(t => { const subs = S.cats.filter(x => x.pai_id === t.id && x.ativa); return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${subs.length ? `<button class="chip ${sel.has(t.id) ? 'on' : ''}" data-cat="${t.id}">Toda ${esc(t.nome)}</button>` : ''}${(subs.length ? subs : [t]).map(x => `<button class="chip ${sel.has(x.id) || sel.has(t.id) ? 'on' : ''}" data-cat="${x.id}"${sel.has(t.id) && x.id !== t.id ? ' disabled style="opacity:.55"' : ''}>${esc(x.nome)}</button>`).join('')}</div></div>`; }).join('')}</div>
@@ -2392,7 +2392,7 @@
   function verEstranhos() {
     const e = estranhos(); if (!e.length) return;
     const ic = { dup: '👯', sub: '📈', alto: '💥' };
-    openSheet(`<h2><span>🔎 Cobranças para conferir</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>🔎 Cobranças para conferir</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">O app achou estas cobranças diferentes do normal nos últimos 10 dias. Confira no banco: se estiver errado, apague ou corrija; se estiver certo, toque em "Está certo" e o aviso some.</div>
       ${e.map(x => `<div class="es-l"><span class="pr-ic">${ic[x.tipo]}</span><div class="es-m"><b>${esc(x.txt)}</b><small>${esc(x.det)} · ${esc((contaMap()[x.l.conta_id] || {}).nome || '')}</small>
         <div class="es-b"><button class="chip" data-act="ver" data-id="${x.l.id}">Ver o lançamento</button>${x.o ? `<button class="chip" data-act="ver" data-id="${x.o.id}">Ver o outro</button>` : ''}<button class="chip" data-act="ok" data-k="${esc(x.key)}">Está certo</button></div></div></div>`).join('')}`, body => {
@@ -2856,7 +2856,7 @@
   async function salvarRegras(lista, msg) { const antes = (S.regras || []).slice(); try { await api.meta.set('regras', lista); S.regras = lista; render(); toast(msg, 'Desfazer', async () => { await api.meta.set('regras', antes); S.regras = antes; render(); }); } catch (e) { toast('Erro: ' + e.message); } }
   const chaveRegra = d => semAcento(d).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !/^(pix|ted|doc|pag|pagto|compra|deb|cred|transf|enviado|recebido|cartao|elo|visa|master)$/.test(w)).slice(0, 1).join(' ');
   function novaRegra(texto = '', cat = '') {
-    openSheet(`<h2><span>📌 Regra de categoria</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>📌 Regra de categoria</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="field-label">Quando a descrição tiver</div><input class="input" id="rg-t" value="${esc(texto)}" placeholder="ex.: ifood">
       <div class="field-label" style="margin-top:10px">Usar a categoria</div><select class="input" id="rg-c"><option value="">Escolha…</option>${catOptions(cat, 'despesa')}${catOptions(cat, 'receita')}</select>
       <button class="btn" data-act="salvar" style="margin-top:14px">Salvar regra</button>`, body => {
@@ -2956,7 +2956,7 @@
   }
   async function orcGrupo(k) {
     const g = COMIDA[k]; if (!g) return; const L = orcLim(), md = await mediaComida().catch(() => null), mv = md && md[k] > 5 ? arred(md[k]) : 0;
-    openSheet(`<h2><span>${g.ic} ${g.n}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${g.ic} ${g.n}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você prevê gastar por mês com ${g.n.toLowerCase()}? Junta ${esc(g.d)}, de qualquer conta, iFood também.</div>
       <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L['g:' + k] > 0 ? moneyInput(L['g:' + k]) : ''}" style="font-size:22px">
       ${mv ? `<button class="chip" data-act="media" style="margin:10px 0 0">Usar a média dos últimos 3 meses: ${fmt(mv)}</button>` : ''}
@@ -3058,7 +3058,7 @@
   }
   function orcCtrlEditar(id) {
     const c = catMap()[id]; if (!c) return; const L = orcLim(), k = 'x:' + id;
-    openSheet(`<h2><span>${esc(c.icone || '')} ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${esc(c.icone || '')} ${esc(c.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você prevê gastar por mês com ${esc(c.nome.toLowerCase())} em ${esc(CX())}?</div>
       <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L[k] > 0 ? moneyInput(L[k]) : ''}" style="font-size:22px">
       <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
@@ -3120,7 +3120,7 @@
   }
   function orcEditar(id) {
     const c = catMap()[id]; if (!c) return; const L = orcLim(), md = (S.orcMedia || {})[id], subsC = c.pai_id ? [] : S.cats.filter(x => x.pai_id === id && x.ativa);
-    openSheet(`<h2><span>${c.icone || '🏷️'} ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${c.icone || '🏷️'} ${esc(c.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Quanto você quer gastar, no máximo, por mês nesta categoria?</div>
       <input class="input num" id="orc-v" inputmode="decimal" placeholder="0,00" value="${+L[id] > 0 ? moneyInput(L[id]) : ''}" style="font-size:22px">
       ${md ? `<button class="chip" data-act="media" style="margin:10px 0 0">Usar a média: ${fmt(arred(md))}</button>` : ''}
@@ -3164,7 +3164,7 @@
   }
   function editarFgts() {
     const F = S.fgts || {}; let cs = (F.contas || []).map(c => ({ ...c })); if (!cs.length) cs = [{ nome: '', saldo: 0 }];
-    const html = () => `<h2><span>🏦 Atualizar FGTS</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    const html = () => `<h2><span>🏦 Atualizar FGTS</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Copie do app FGTS da Caixa o nome do empregador e o saldo de cada conta.</div>
       ${cs.map((c, i) => `<div class="fg-l"><input class="input" data-i="${i}" data-f="nome" value="${esc(c.nome || '')}" placeholder="Empregador"><input class="input num" data-i="${i}" data-f="saldo" inputmode="decimal" value="${c.saldo ? moneyInput(c.saldo) : ''}" placeholder="0,00"><button class="icon-btn" data-act="tirar" data-i="${i}" aria-label="Tirar">✕</button></div>`).join('')}
       <button class="chip" data-act="mais" style="margin:4px 0 14px">+ Outra conta</button>
@@ -3252,7 +3252,7 @@
     const ci = consInfo(); if (!ci) return;
     const c = ci.cfg;
     const campo = (id, rot, v, ph, mode = 'text') => `<div class="field-label">${rot}</div><input class="input" id="${id}" inputmode="${mode}" value="${esc(v == null ? '' : String(v))}" placeholder="${ph}" style="margin-bottom:10px">`;
-    openSheet(`<h2><span>🤝 Dados da cota</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>🤝 Dados da cota</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       ${campo('cs-grupo', 'Grupo', c.grupo, 'ex.: 50160', 'numeric')}${campo('cs-cota', 'Cota', c.cota, 'ex.: 1612', 'numeric')}
       ${campo('cs-lance', 'Dia do lance (todo mês)', c.lance_dia, 'ex.: 15', 'numeric')}${campo('cs-bem', 'Bem', c.bem, 'ex.: veículo leve')}
       ${campo('cs-carta', 'Valor da carta', c.carta || ci.carta, '40000', 'decimal')}${campo('cs-total', 'Total de parcelas', c.total_parcelas || ci.total, '79', 'numeric')}
@@ -3463,7 +3463,7 @@
     if (praObra) { const topo = ativas.find(c => ids.has(c.id) && !c.pai_id); grupos = topo ? [[topo, ativas.filter(c => c.pai_id === topo.id)]] : []; }
     else grupos = ativas.filter(c => !c.pai_id && c.tipo === 'despesa' && !ids.has(c.id)).map(c => [c, ativas.filter(x => x.pai_id === c.id)]);
     const btn = c => `<button class="chip" data-act="cat" data-c="${c.id}">${esc(c.icone || '')} ${esc(c.nome)}</button>`;
-    openSheet(`<h2><span>${praObra ? '🏗️ Passar para a Obra' : '👤 Passar para o Pessoal'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${praObra ? '🏗️ Passar para a Obra' : '👤 Passar para o Pessoal'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:14px;margin-bottom:10px">${esc(l.descricao || 'Gasto')} · <b class="num" style="color:var(--text)">${fmt(+l.valor)}</b> em ${fmtCurto(l.data)}.<br>${praObra ? 'Escolha onde entra no caixa da obra:' : 'Escolha a categoria pessoal:'}</div>
       ${grupos.map(([c, subs]) => `<div class="sp-g">${btn(c)}${subs.map(btn).join('')}</div>`).join('') || '<div class="faint">Nenhuma categoria disponível.</div>'}`, body => {
       body.onclick = async ev => {
@@ -3742,11 +3742,12 @@
 
   // ---------- esconder os valores (v2.64): troca o texto já na tela, então vale para qualquer lugar do app ----------
   // Só muda o que se vê. Conta, mensagem de WhatsApp e arquivo exportado continuam com o número de verdade.
-  const OLHO = { on: !!store.get('fin_oculto', false), de: new WeakMap() }; // de: texto da tela -> [escondido, original]
+  const OLHO = { on: true, de: new WeakMap() }; // o app sempre abre escondido; mostrar vale só até sair
+  // de: texto da tela -> [escondido, original]
   const VALOR = /(R\$[\s\u00a0]*(?:menos de )?|\u2060)\d+(?:[.,]\d+)*(?:[\s\u00a0]mil\b)?/g; // R$ 1.234,56 e os números curtos, que levam a marca invisível DIN
   function olhoTexto(n) {
     const v = n.nodeValue; if (!v || !/R\$|\u2060/.test(v)) return; const pai = n.parentElement; if (!pai || pai.closest('script,style,textarea,[data-ver]')) return;
-    const novo = v.replace(VALOR, (_, m) => m === '\u2060' ? '•••' : 'R$ ••••'); if (novo !== v) { OLHO.de.set(n, [novo, v]); n.nodeValue = novo; }
+    const novo = v.replace(VALOR, (_, m) => m === '\u2060' ? '•••' : 'R$ ••••'); if (novo !== v) { OLHO.de.set(n, [novo, v]); n.nodeValue = novo; const j = pai.closest('.sheet'); if (j) j.classList.add('tem-valor'); }
   }
   function olhoEm(el, f) { if (el.nodeType === 3) return f(el); if (el.nodeType !== 1) return; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ns = []; while (w.nextNode()) ns.push(w.currentNode); ns.forEach(f); }
   const olhoVe = new MutationObserver(ms => ms.forEach(m => {
@@ -3761,14 +3762,21 @@
     else { olhoVe.disconnect(); olhoEm(document.body, n => { const d = OLHO.de.get(n); if (d && n.nodeValue === d[0]) n.nodeValue = d[1]; }); }
     $$('[data-action="olho"]').forEach(b => { b.outerHTML = olhoBtn(); });
   }
-  if (OLHO.on) olhoAplicar();
+  olhoAplicar();
+  function olhoTrocar(on) { OLHO.on = on; olhoAplicar(); }
+  // antes dos outros cliques: assim o olho funciona também dentro das janelas, que têm o seu próprio tratamento de toque
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-action="olho"]'); if (!b) return; e.preventDefault(); e.stopPropagation(); olhoTrocar(!OLHO.on); }, true);
+  // o valor que a pessoa acabou de digitar continua à vista ao passar para o próximo campo
+  document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[inputmode="decimal"]')) e.target.dataset.ver = '1'; }, true);
+  let olhoSaiu = 0;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') olhoSaiu = Date.now(); else if (olhoSaiu && !OLHO.on && Date.now() - olhoSaiu > 5 * 60000) olhoTrocar(true); });
   const topbar = (title, sub = '', right = '', back = '') => `
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
         ${back ? `<button class="icon-btn" data-go="${back}" aria-label="Voltar">${ICON.back}</button>` : ''}
         <div style="min-width:0"><h1><span class="cruz-t" aria-hidden="true"></span>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
       </div>
-      <div style="display:flex;gap:8px">${!back || ['contas', 'cartoes'].includes(S.view) ? olhoBtn() : ''}${right}</div>
+      <div style="display:flex;gap:8px">${olhoBtn()}${right}</div>
     </header>${api.demo ? '<div class="demo-banner">Modo demonstração: dados de exemplo, salvos só neste navegador.</div>' : ''}`;
 
   // ---------- faturas de cartão: compras pendentes com etiqueta "cartao-..." agrupadas por vencimento ----------
@@ -5119,7 +5127,7 @@
     S.extra = xs;
     const soma = f => xs.filter(f).reduce((t, l) => t + +l.valor, 0), pg = soma(l => l.tipo === 'despesa' && l.pago), rc = soma(l => l.tipo === 'receita' && l.pago), ap = soma(l => l.tipo === 'despesa' && !l.pago), ar = soma(l => l.tipo === 'receita' && !l.pago);
     const cx = (t, v, c = '') => v > 0.004 ? `<span><small>${t}</small><b class="num ${c}">${fmt(v)}</b></span>` : '';
-    openSheet(`<h2><span>${esc(nome)}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${esc(nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="ln-soma">${cx('Já paguei', pg)}${cx('Já recebi', rc, 'pos')}${cx('Ainda vou pagar', ap)}${cx('Ainda vou receber', ar, 'pos')}</div>
       <div class="muted" style="font-size:13.5px;margin:0 2px 6px">${xs.length} lançamento${xs.length !== 1 ? 's' : ''}. Toque em um para abrir.</div>
       <div class="ln-lista">${xs.map(l => lnItem(l, { ano: true, edita: true })).join('')}</div>`, body => {
@@ -5303,7 +5311,7 @@
   function goAbrirItem(k) {
     const x = (goItens(S.goMes) || []).find(i => i.k === k); if (!x) return;
     S.extra = x.itens; const itens = [...x.itens].sort((a, b) => b.dUso.localeCompare(a.dUso));
-    openSheet(`<h2><span>${esc(x.nome)}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>${esc(x.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="go-op">${[['s', 'É essencial'], ['n', 'Não é essencial']].map(([g, t]) => `<button data-g="${g}" class="${x.ess === (g === 's') ? 'on' : ''}" aria-pressed="${x.ess === (g === 's')}">${t}</button>`).join('')}</div><p class="muted" style="font-size:13.5px;margin:8px 2px 12px">Vale para todos os meses.${x.dele ? '' : ' Por enquanto é sugestão do app.'}</p>
       <div class="ln-lista">${itens.map(l => lnItem({ ...l, data: l.dUso, pago: true }, { ano: true, edita: true })).join('')}</div>`, body => {
       body.onclick = async ev => {
@@ -6018,7 +6026,7 @@
   function conferirConta() {
     const c = S.contas.find(k => k.id === S.cx.id); if (!c) return;
     const calc = S.saldos[c.id] || 0;
-    openSheet(`<h2><span>Conferir ${esc(c.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>Conferir ${esc(c.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13.5px">Abra o app do banco e digite o saldo que aparece lá agora.</div>
       <div class="field-label">Saldo no banco</div><input class="input num" id="cf-real" inputmode="decimal" placeholder="0,00">
       <div id="cf-res" class="card" style="margin-top:12px;padding:12px">No app: <b class="num">${fmt(calc)}</b></div>
@@ -6056,7 +6064,7 @@
     const t = catMap()[id]; if (!t) return;
     const tem = S.cats.filter(c => c.pai_id === id), faltam = (SUBS_SUGERIDAS[t.nome] || []).filter(n => !tem.some(x => semAcento(x.nome) === semAcento(n)));
     let marc = new Set(faltam);
-    const html = () => `<h2><span>✨ Subdivisões de ${esc(t.nome)}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    const html = () => `<h2><span>✨ Subdivisões de ${esc(t.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:10px">Marque as que fazem sentido para você. Depois dá para renomear, desligar ou criar outras em "+ sub".</div>
       <div class="chips" style="flex-wrap:wrap;overflow:visible">${faltam.map(n => `<button class="chip ${marc.has(n) ? 'on' : ''}" data-n="${esc(n)}">${esc(ICONE_SUB[n] || t.icone)} ${esc(n)}</button>`).join('')}</div>
       <button class="btn" data-act="criar" style="margin-top:14px" ${marc.size ? '' : 'disabled'}>Criar ${marc.size}</button>`;
@@ -6323,7 +6331,7 @@
     const dataChips = [[h, 'Hoje'], [addDays(h, -1), 'Ontem']];
     const tituloSheet = F.fixa_id ? 'Editar (conta fixa)' : 'Editar lançamento';
     body.innerHTML = `
-      <h2><span>${tituloSheet}</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <h2><span>${tituloSheet}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferência']].map(([k, n]) => `<button class="${k} ${F.tipo === k ? 'on' : ''}" data-tipo="${k}">${n}</button>`).join('')}</div>
       <div class="amount-display"><div class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor" ${F.id ? '' : 'data-ver="1"'}>${fmt(F.cents / 100)}</div></div>
       ${catsHtml}
@@ -6635,7 +6643,7 @@
     const tot = itens.reduce((t, l) => t + (l.tipo === 'receita' ? -l.valor : +l.valor), 0);
     const pend = itens.some(l => !l.pago);
     const m = catMap(), cm = contaMap();
-    openSheet(`<h2><span>💳 Fatura ${esc(nomeCartao(tag))}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>💳 Fatura ${esc(nomeCartao(tag))}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:14px;margin-bottom:10px">Vence ${fmtCurto(data)} · ${itens.length} compra${itens.length > 1 ? 's' : ''} · <b class="num" style="color:var(--text)">${fmt(tot)}</b>. O dia de cada compra aparece embaixo do nome. Toque numa compra para editar.</div>
       <div class="list">${itens.map(l => itemLanc(l, { m, cm, fatura: true })).join('')}</div>
       ${pend ? `<button class="btn" data-act="pagar" style="margin-top:14px">Marcar fatura como paga</button>` : '<div class="badge ok" style="display:inline-block;margin-top:12px">Fatura paga</div>'}`, body => {
@@ -6697,7 +6705,7 @@
     f = f || { tipo: 'despesa', descricao: '', valor: '', conta_id: (id => S.contas.some(c => c.id === id) ? id : S.contas[0].id)(store.get('fin_last_conta', null)), categoria_id: null, dia_vencimento: new Date().getDate(), inicio: `${mesDe(hoje())}-01`, fim: null, debito_auto: false, ativa: true };
     let tipo = f.tipo, confirmDel = false;
     const html = () => `
-      <h2><span>${novo ? 'Nova conta fixa' : 'Editar conta fixa'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <h2><span>${novo ? 'Nova conta fixa' : 'Editar conta fixa'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita']].map(([k, n]) => `<button class="${k} ${tipo === k ? 'on' : ''}" data-tipo="${k}" type="button">${n}</button>`).join('')}</div>
       <div class="field-label">Descrição</div><input class="input" id="x-desc" value="${esc(f.descricao)}" placeholder="Ex.: Aluguel, Vivo, Netflix">
       <div class="grid2"><div><div class="field-label">Valor</div><input class="input num" id="x-valor" inputmode="decimal" value="${moneyInput(f.valor)}" placeholder="0,00"></div>
@@ -6758,7 +6766,7 @@
     let cor = c.cor, icone = c.icone, confirmDel = false, logoP = c.id ? (S.logos || {})[c.id] || null : null, logoEnv = false;
     const logoPrev = () => logoP && figUrl({ p: logoP }) ? `<span class="lg lg-img" style="width:52px;height:52px;background-image:url('${esc(figUrl({ p: logoP }))}')"></span>` : logoConta({ ...c, id: null }, 52);
     const html = () => `
-      <h2><span>${novo ? 'Nova conta' : 'Editar conta'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <h2><span>${novo ? 'Nova conta' : 'Editar conta'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="field-label">Nome</div><input class="input" id="c-nome" value="${esc(c.nome)}" placeholder="Ex.: Inter, Itaú, Carteira">
       <div class="grid2"><div><div class="field-label">Tipo</div><select class="input" id="c-tipo">${Object.entries(TIPOS_CONTA).map(([k, n]) => `<option value="${k}" ${c.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div><div class="field-label">Banco/instituição</div><input class="input" id="c-inst" value="${esc(c.instituicao || '')}" placeholder="Opcional"></div></div>
@@ -6829,7 +6837,7 @@
     c = c || { nome: '', tipo: pai ? pai.tipo : 'despesa', cor: pai ? pai.cor : CORES[0], icone: pai ? pai.icone : '🏷️', ativa: true, pai_id: paiId || null };
     let cor = c.cor, tipo = c.tipo, confirmDel = false;
     const html = () => `
-      <h2><span>${novo ? (pai ? `Nova subcategoria de ${esc(pai.nome)}` : 'Nova categoria') : (pai ? `Subcategoria de ${esc(pai.nome)}` : 'Editar categoria')}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <h2><span>${novo ? (pai ? `Nova subcategoria de ${esc(pai.nome)}` : 'Nova categoria') : (pai ? `Subcategoria de ${esc(pai.nome)}` : 'Editar categoria')}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="grid2" style="grid-template-columns:80px 1fr"><div><div class="field-label">Ícone</div><input class="input" id="k-icone" value="${esc(c.icone)}" maxlength="4" style="text-align:center;font-size:20px"></div>
         <div><div class="field-label">Nome</div><input class="input" id="k-nome" value="${esc(c.nome)}" placeholder="Nome"></div></div>
       ${pai ? '' : `<div class="field-label">Tipo</div><div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['neutro', 'Não é gasto']].map(([k, n]) => `<button class="${k} ${tipo === k ? 'on' : ''}" data-tipo="${k}" type="button">${n}</button>`).join('')}</div>
@@ -6874,7 +6882,7 @@
     const tops = S.cats.filter(c => !c.pai_id);
     const totMes = {};
     (usoDoMes(S.mes) || []).forEach(l => { const t = topCat(catMap()[l.categoria_id]); if (t && l.tipo !== 'transferencia') totMes[t.id] = (totMes[t.id] || 0) + +l.valor; });
-    openSheet(`<h2><span>Ver por categoria</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+    openSheet(`<h2><span>Ver por categoria</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="muted" style="font-size:13px;margin-bottom:8px">${Object.keys(totMes).length ? `Valores de ${nomeMes(S.mes)}. ` : ''}Toque na categoria ou numa subcategoria.</div>
       <div class="catlist">${tops.map(t => { const subs = S.cats.filter(c => c.pai_id === t.id); return `<div class="grp"><button class="grp-h" data-cat="${t.id}" style="width:100%;justify-content:space-between"><span>${esc(t.icone)} ${esc(t.nome)}</span><span class="num muted" style="font-weight:600">${totMes[t.id] ? fmt(totMes[t.id]) : ''}</span></button>${subs.length ? `<div class="subs">${subs.map(c => `<button class="chip" data-cat="${c.id}">${esc(c.nome)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}</div>`, body => {
       body.onclick = ev => {
@@ -7568,7 +7576,7 @@
     const contas = S.contas.filter(x => x.ativa);
     let st = { nome: base.nome || '', final: base.final || '', conta_id: base.conta_id || (contas.find(x => /ita[uú]/i.test(x.nome)) || contas[0] || {}).id, dia_vencimento: base.dia_vencimento || 10, dia_fechamento: base.dia_fechamento || 3, limite: base.limite != null ? moneyInput(base.limite) : '', cor: base.cor || CORES[0], banco: base.banco || '', bandeira: base.bandeira || '' };
     const html = () => `
-      <h2><span>${novo ? 'Novo cartão' : 'Editar cartão'}</span><button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
+      <h2><span>${novo ? 'Novo cartão' : 'Editar cartão'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="grid2"><div><div class="field-label">Nome</div><input class="input" id="k-nome" value="${esc(st.nome)}" placeholder="Ex.: Platinum"></div>
         <div><div class="field-label">4 últimos dígitos</div><input class="input num" id="k-final" value="${esc(st.final)}" inputmode="numeric" maxlength="4" placeholder="Opcional"></div></div>
       <div class="field-label">Conta que paga a fatura</div>
@@ -7734,7 +7742,6 @@
         S.fatConf = null; clearTimeout(S._fatConfT);
         pagarFatura(a.dataset.tag, a.dataset.data); break;
       }
-      case 'olho': OLHO.on = !OLHO.on; store.set('fin_oculto', OLHO.on); olhoAplicar(); return toast(OLHO.on ? 'Valores escondidos. Toque no olho para mostrar.' : 'Valores à mostra');
       case 'refresh': a.style.transform = 'rotate(180deg)'; await refresh(); toast('Atualizado'); break;
       case 'ap-mes': S.apMes = a.dataset.m; render(); break;
       case 'ap-lado': S.apLado = a.dataset.l; renderLancList(); break;
