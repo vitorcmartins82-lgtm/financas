@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.58.0';
+  const VERSION = '2.59.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -998,7 +998,7 @@
     const p = pjPor(S.pjId); if (!p) return viewProjetos();
     const k = pjConta(p), fs = falasProjeto(p, k), f = bxVez(fs), pr = Math.min(1, k.total ? k.junto / k.total : 0), x = k.rolando ? 0.5 : pr * 0.92, mx = Math.max(k.total, k.junto, k.sp, 1), pc = v => Math.max(0, Math.min(100, v / mx * 100));
     const L0 = lig(p), agora = L0.et && !p.fim_em && etOrdem(p).filter(e => e.ini && e.ini <= hoje() && !e.ok).pop(), placa = p.fim_em ? 'Encerrado' : agora ? `Agora: ${esc(agora.n)}` : k.rolando ? `Dia ${k.nDia} de ${k.nDias}` : pr >= 1 ? (k.ent ? 'Entrou tudo!' : 'Tudo guardado!') : k.junto ? `${Math.floor(pr * 100)}% ${k.ent ? 'entrou' : 'guardado'}` : k.sp ? `${Math.round(k.sp / (k.total || 1) * 100)}% gasto` : 'Vamos começar';
-    const partes = p.partes.map((c, i) => ({ c, i, v: pjGasto(p, c.id) })), solto = pjGasto(p, null), ls = pjLancs(p).filter(l => !pjAg(p, l)), m = catMap(), cm = contaMap(), n = S.pjTodos ? ls.length : 5;
+    const partes = p.partes.map((c, i) => ({ c, i, v: pjGasto(p, c.id) })), solto = pjGasto(p, null), ls = (lig(p).it ? pjJunta : z => z)(pjLancs(p).filter(l => !pjAg(p, l))), m = catMap(), cm = contaMap(), n = S.pjTodos ? ls.length : 5;
     const abertos = pjItens(p).filter(i => !itSimples(p, i).k).length + pjPlanos(p).filter(q => plInfo(p, q).datas.length).length, L = lig(p), cresce = L.et || L.no;
     const lista = [['resumo', cresce ? 'Resumo' : 'Até agora'], !L.it && ['itens', `Planejado${abertos && !cresce ? ` (${abertos})` : ''}`], L.et && ['etapas', 'Etapas'], L.pe && ['pessoas', 'Pessoas'], L.no && ['notas', 'Notas']].filter(Boolean);
     const quer = L.it && S.pjAba === 'itens' ? 'etapas' : S.pjAba, aba = lista.some(x => x[0] === quer) ? quer : 'resumo', abas = `<div class="seg bx-abas ${lista.length > 2 ? 'mais' : ''}">${lista.map(x => `<button class="${aba === x[0] ? 'on' : ''}" data-action="pj-aba" data-a="${x[0]}">${x[1]}</button>`).join('')}</div>`;
@@ -1015,7 +1015,7 @@
       ${cresce ? pjResolver(p) : ''}${plResumo(p)}
       ${L.et ? '' : `<div class="section-title">Para onde vai</div>
       <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} planejados` : `de ${fmtP(c.v)} planejados`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>`}
-      ${ls.length ? `<div class="section-title">${k.ent || k.areceber ? 'Entradas e gastos do projeto' : 'Gastos do projeto'}</div><div class="list">${ls.slice(0, n).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar todos (${ls.length})`}</button>` : ''}` : ''}
+      ${ls.length ? `<div class="section-title">${k.ent || k.areceber ? 'Entradas e gastos do projeto' : 'Gastos do projeto'}</div><div class="list">${ls.slice(0, n).map(l => L.it ? gastoLinha(p, l) : itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar todos (${ls.length})`}</button>` : ''}` : ''}
       ${p.ex.on.map(e => pjExtra(p, e)).join('')}
       <button class="btn ghost bx-cheio" data-go="proj-extras">${p.ex.on.length || cresce ? 'Ligar ou desligar partes' : 'Quero um projeto mais completo'}</button>`}`;
   }
@@ -1091,8 +1091,8 @@
     const ls = pjLancs(p).filter(l => l.tipo === 'despesa' && pjTag(l, 'item') === i.id), ag = ls.filter(l => pjAg(p, l)).sort((a, b) => a.data.localeCompare(b.data)), pagos = ls.filter(l => !pjAg(p, l));
     const pe = !!lig(p).pe, orcs = i.orcs || [], orc = orcs.find(o => o.id === i.f) || null, som = xs => r2(xs.reduce((t, l) => t + +l.valor, 0)), pago = som(pagos), marcado = som(ag);
     const comb = orc ? +orc.v || 0 : pe ? 0 : +i.v || 0, resta = i.k ? 0 : Math.max(0, r2(comb - pago)), falta = Math.max(resta, marcado);
-    const feito = !falta && (!!i.k || (comb > 0 && pago > 0));
-    return { orcs, orc, pagos, ag, pago, marcado, comb, resta, falta, feito, fe: r2(pago + falta), semData: r2(Math.max(0, resta - marcado)), aberto: !feito && !comb && !falta };
+    const decidir = orcs.length > 0 && !orc, feito = !falta && (!!i.k || (pago > 0 && !decidir)), fatura = som(pagos.filter(l => !l.pago)); // fatura = parcelas no cartão que ainda vão vencer
+    return { fatura, orcs, orc, pagos, ag, pago, marcado, comb, resta, falta, feito, fe: r2(pago + falta), semData: r2(Math.max(0, resta - marcado)), aberto: !feito && !comb && !falta };
   }
   // no projeto simples, o que já foi lançado para o item sai do que falta comprar
   function itSimples(p, i) {
@@ -1122,7 +1122,7 @@
       <div class="list">${es.map(e => etLinha(p, e)).join('')}${semEtapa(p) ? etLinha(p, null) : ''}${!es.length && !semEtapa(p) ? '<div class="empty" style="padding:16px">Nenhuma etapa ainda.</div>' : ''}</div>
       ${p.fim_em ? '' : '<button class="btn ghost bx-cheio" data-action="pj-et-nova">Nova etapa</button>'}
       ${soma && Math.abs(dif) > 0.004 ? `<div class="et-som"><span>As etapas somam <b class="num">${fmtP(soma)}</b>. ${dif > 0 ? `São ${fmtP(dif)} a mais` : `Ainda sobram ${fmtP(-dif)}`} ${dif > 0 ? 'do que o' : 'do'} total do projeto.</span>${p.fim_em || dif < 0 ? '' : `<button class="chip" data-action="pj-et-total">Usar ${fmtP(soma)} como total</button>`}</div>` : ''}
-      ${L.it ? `${plLista(p)}${p.fim_em ? '' : '<button class="btn ghost bx-cheio" data-action="pl-novo">Despesa em parcelas, uma por mês</button>'}` : ''}`;
+      ${L.it ? `${plLista(p)}${p.fim_em || !plLivres().length ? '' : '<button class="pb-mais" data-action="pl-novo">Trazer uma conta fixa para o projeto</button>'}` : ''}`;
   }
   function itLinha(p, i) {
     const x = itInfo(p, i), pe = lig(p).pe, pes = x.orc && pesPor(p, x.orc.p), n = x.orcs.length;
@@ -1138,8 +1138,8 @@
       ${e ? `<div class="card bx-c"><div class="et-topo"><span>${e.ok ? 'Etapa <b>terminada</b>' : e.ini ? `${e.ini <= hoje() ? 'Começou em' : 'Começa em'} <b>${plDia(e.ini)}</b>` : 'Sem data de início'}</span>${p.fim_em ? '' : `<button data-action="pj-et-mudar">${e.ini || e.ok ? 'Mudar' : 'Pôr a data'}</button>`}</div>
         ${barra3(x.pago, L.it ? x.fe : x.pago, +e.v || 0)}${L.it ? tri3(+e.v || 0, x.fe, x.pago) : `<div class="bx-tri et-tri"><div><span>Previsto</span><b class="num">${e.v ? fmtP(e.v) : 'sem valor'}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(x.pago)}</b></div></div>`}</div>` : `<p class="faint bx-nota">Abra cada um e escolha a etapa dele.</p>`}
       ${L.it ? `${bloco('s', 'Serviços')}${bloco('m', 'Materiais')}${!x.its.length && !sug.length ? '<div class="card empty" style="padding:16px">Nenhum material ou serviço ainda.</div>' : ''}
-        ${p.fim_em ? '' : `${sug.length ? `<div class="field-label">${x.its.length ? 'Falta algum destes?' : 'Costuma precisar de:'}</div><div class="chips wrap" style="padding-top:0">${sug.map(([tp, n]) => `<button class="chip it-sug" data-action="pj-mat-sug" data-tp="${tp}" data-t="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>` : ''}<button class="btn bx-cheio" data-action="pj-mat-novo">Incluir material ou serviço</button>`}` : ''}
-      ${soltos.length || !L.it ? `<div class="section-title">${L.it ? 'Outros gastos' : 'Gastos desta etapa'}</div><div class="list">${soltos.map(l => itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>` : ''}
+        ${p.fim_em ? '' : `${sug.length ? `<div class="field-label">${x.its.length ? 'Falta algum destes?' : 'Costuma precisar de:'}</div><div class="chips wrap" style="padding-top:0">${sug.map(([tp, n]) => `<button class="chip it-sug" data-action="pj-mat-sug" data-tp="${tp}" data-t="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>` : ''}<div class="btn-row"><button class="btn ghost" data-action="pj-mat-novo">Incluir na lista</button><button class="btn" data-action="pj-lancar" data-et="1">Lançar gasto</button></div><p class="faint bx-nota">Incluir só anota o que falta. Lançar registra o pagamento, à vista ou parcelado.</p>`}` : ''}
+      ${soltos.length || !L.it ? `<div class="section-title">${L.it ? 'Gastos sem material ou serviço' : 'Gastos desta etapa'}</div><div class="list">${soltos.map(l => L.it ? gastoLinha(p, l) : itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>` : ''}
       ${!L.it && !p.fim_em ? '<button class="btn bx-cheio" data-action="pj-gastar">Gastei</button>' : ''}`;
   }
   function pjEtSheet(p, e) {
@@ -1178,7 +1178,7 @@
         if (b.dataset.e) { D.parte = D.parte === b.dataset.e ? '' : b.dataset.e; return des(); }
         if (b.dataset.act === 'fechar') return closeSheet();
         if (b.dataset.act === 'k') { D.k = !D.k; b.setAttribute('aria-checked', D.k); $('.switch', b).classList.toggle('on', D.k); return; }
-        if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; $('#ma-av', body).textContent = `${x.ag.length ? `${x.ag.length === 1 ? 'A conta dele sai' : `As ${x.ag.length} contas dele saem`} de A pagar. ` : ''}${x.pagos.length ? 'O que já foi pago continua no projeto, em Outros gastos.' : ''}`; return; }
+        if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; $('#ma-av', body).textContent = `${x.ag.length ? `${x.ag.length === 1 ? 'A conta dele sai' : `As ${x.ag.length} contas dele saem`} de A pagar. ` : ''}${x.pagos.length ? 'O que já foi pago continua no projeto, em Gastos sem material ou serviço.' : ''}`; return; }
           b.disabled = true;
           try { await itLimparAg(x.ag); } catch (er) { toast('Não consegui tirar de A pagar: ' + (er.message || er)); b.disabled = false; return; }
           if (await pjEditar(p.id, q => { q.itens = pjItens(q).filter(y => y.id !== i.id); }, 'Tirado da lista')) { closeSheet(); if (S.view === 'proj-item') { S.pjEt = i.parte || ''; go('proj-etapa'); } if (x.ag.length) await refresh(); } else b.disabled = false; return; }
@@ -1201,57 +1201,161 @@
   function viewProjItem() {
     const p = pjPor(S.pjId), i = p && pjItens(p).find(x => x.id === S.pjI); if (!i) return p ? viewProjeto() : viewProjetos();
     const L = lig(p), x = itInfo(p, i), e = p.partes.find(y => y.id === i.parte), pes = x.orc && pesPor(p, x.orc.p), h = hoje(), men = x.orcs.length > 1 ? Math.min(...x.orcs.map(o => +o.v)) : 0, vivo = !p.fim_em;
-    const pagar = !vivo || x.feito || x.ag.length ? '' : `<button class="btn ${L.pe && !x.orc ? 'ghost' : ''} bx-cheio" data-action="pj-pagar">${L.pe && !x.orc ? 'Já paguei, sem orçamento' : 'Paguei'}</button>`;
+    const pagar = !vivo || x.ag.length ? '' : `<button class="btn ${x.feito ? 'ghost' : ''} bx-cheio" data-action="pj-pagar">${x.pago ? 'Lançar outro pagamento' : 'Lançar gasto'}</button>`;
     return `${topbar(esc(i.t), [itTipo(i) === 's' ? 'Serviço' : 'Material', i.q && esc(i.q), e && esc(e.n)].filter(Boolean).join(' · '), vivo ? '<button class="icon-btn" data-action="pj-mat-mudar" aria-label="Mudar">✏️</button>' : '', 'proj-etapa')}
-      ${x.fe || x.orc ? `<div class="card bx-c"><span>${x.feito ? 'Pago' : !x.falta ? 'Já paguei' : x.pago ? 'Ainda falta pagar' : 'Fechado, falta pagar'}${pes ? ` · ${esc(pes.n)}` : ''}</span><div class="bx-big num ${x.feito ? 'pos' : ''}">${fmtP(x.falta || x.pago)}</div>${barra3(x.pago, x.fe, x.fe)}<div class="bx-tri et-tri"><div><span class="g">Fechado</span><b class="num">${fmtP(x.fe)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(x.pago)}</b></div></div></div>` : ''}
+      ${x.fe || x.orc ? `<div class="card bx-c"><span>${x.feito ? 'Pago' : !x.falta ? 'Já paguei' : x.pago ? 'Ainda falta pagar' : 'Fechado, falta pagar'}${pes ? ` · ${esc(pes.n)}` : ''}</span><div class="bx-big num ${x.feito ? 'pos' : ''}">${fmtP(x.falta || x.pago)}</div>${barra3(x.pago, x.fe, x.fe)}<div class="bx-tri et-tri"><div><span class="g">Fechado</span><b class="num">${fmtP(x.fe)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(x.pago)}</b></div></div>${x.fatura ? `<small class="muted">${fmtP(x.fatura)} ainda vão sair nas faturas do cartão.</small>` : ''}</div>` : ''}
       ${i.n ? `<p class="faint bx-nota" style="white-space:pre-wrap">${esc(i.n)}</p>` : ''}
-      ${x.ag.length ? `<div class="section-title">Em A pagar</div><div class="list">${x.ag.map(l => `<div class="or-c"><span><b>${fmt(l.valor)}</b><small class="${l.data < h ? 'at' : ''}">${l.data < h ? 'venceu' : 'vence'} ${plDia(l.data)}</small></span><button class="chip on" data-action="pj-ag-pagar" data-id="${l.id}">Paguei</button></div>`).join('')}</div>${vivo ? '<button class="pb-mais" data-action="pj-it-marcar">O pagamento já está no app</button>' : ''}` : ''}
-      ${L.pe && !x.orc ? '' : pagar}
-      ${vivo && x.semData && x.comb ? `<button class="btn ghost bx-cheio" data-action="pj-agendar">Pôr ${x.semData < x.fe ? fmtP(x.semData) + ' ' : ''}em A pagar</button>` : ''}
-      ${L.pe ? `<div class="section-title">Orçamentos</div>${x.orcs.length ? `<div class="list">${x.orcs.map(o => { const q = pesPor(p, o.p), on = o.id === i.f; return `<div class="or-c ${on ? 'on' : ''}"><button data-action="pj-orc" data-id="${o.id}"><b>${esc(q ? q.n : 'Sem nome')}</b><small>${fmtP(o.v)}${men && +o.v === men && !on ? ' · <span class="ok">menor preço</span>' : ''}</small></button>${on ? '<em class="ok">✓ fechado</em>' : !i.f && vivo ? `<button class="chip" data-action="pj-fechar" data-id="${o.id}">Fechar com este</button>` : ''}</div>`; }).join('')}</div>` : `<div class="card empty" style="padding:16px">Peça preço para duas ou três pessoas e anote aqui.</div>`}
-        ${vivo ? `${i.f ? '<button class="pb-mais" data-action="pj-reabrir">Reabrir e escolher outro</button>' : '<button class="btn ghost bx-cheio" data-action="pj-orc" data-id="">Incluir orçamento</button>'}` : ''}${x.orc ? '' : pagar}` : ''}
-      ${x.pagos.length ? `<div class="section-title">Pagamentos</div><div class="list">${x.pagos.map(l => L.no ? notaLinhaPj(p, l) : itemLanc(l, { m: catMap(), cm: contaMap(), showDate: true })).join('')}</div>` : ''}`;
-  }
-  function pjPagarSheet(p, i) {
-    const x = itInfo(p, i);
-    openSheet(`${shTit('Paguei: ' + esc(i.t))}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Lançar o pagamento</b><small>Abre o lançamento já preenchido${x.falta || i.v ? ` com ${fmtP(x.falta || i.v)}` : ''}. Se pagou só uma parte, mude o valor.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Escolher um gasto que veio do banco ou que você já lançou.</small></button></div>`, body => {
-      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'novo') abrirLancamento(null, { proj: p.id, item: { ...i, v: x.falta || i.v } }); else if (b.dataset.act === 'marcar') pjMarcarSheet(p, 'despesa', i); else closeSheet(); };
-    });
+      ${x.ag.length ? `<div class="section-title">Em A pagar</div><div class="list">${x.ag.map(l => `<div class="or-c"><span><b>${fmt(l.valor)}</b><small class="${l.data < h ? 'at' : ''}">${l.data < h ? 'venceu' : 'vence'} ${plDia(l.data)}</small></span><button class="chip on" data-action="pj-ag-pagar" data-id="${l.id}">Paguei</button></div>`).join('')}</div>${vivo ? '<button class="pb-mais" data-action="pj-pagar">Paguei de outro jeito</button>' : ''}` : ''}
+      ${pagar}
+      ${L.pe ? `<div class="section-title">Orçamentos</div>${x.orcs.length ? `<div class="list">${x.orcs.map(o => { const q = pesPor(p, o.p), on = o.id === i.f; return `<div class="or-c ${on ? 'on' : ''}"><button data-action="pj-orc" data-id="${o.id}"><b>${esc(q ? q.n : 'Sem nome')}</b><small>${fmtP(o.v)}${men && +o.v === men && !on ? ' · <span class="ok">menor preço</span>' : ''}</small></button>${on ? '<em class="ok">✓ fechado</em>' : !i.f && vivo ? `<button class="chip" data-action="pj-fechar" data-id="${o.id}">Fechar com este</button>` : ''}${q ? `<span class="ps-ct">${contato(q, on ? '' : pedirPreco(i))}</span>` : ''}</div>`; }).join('')}</div>` : `<div class="card empty" style="padding:16px">Peça preço para duas ou três pessoas e anote aqui.</div>`}
+        ${vivo ? `${i.f ? '<button class="pb-mais" data-action="pj-reabrir">Reabrir e escolher outro</button>' : '<button class="btn ghost bx-cheio" data-action="pj-orc" data-id="">Incluir orçamento</button>'}` : ''}` : ''}
+      ${x.pagos.length ? `<div class="section-title">Pagamentos</div><div class="list">${pjJunta(x.pagos).map(l => L.no ? notaLinhaPj(p, l) : itemLanc(l, { m: catMap(), cm: contaMap(), showDate: true })).join('')}</div>` : ''}`;
   }
   async function pjAgPagar(id) { // paga uma conta que estava marcada; se pagou antes do dia, a data vira hoje
     const l = Object.values(S.pjLanc || {}).flat().find(x => x.id === id); if (!l) return; const antes = { id, pago: false, data: l.data };
     try { await api.lanc.save({ id, pago: true, ...(l.data > hoje() ? { data: hoje() } : {}) }); await refresh();
       const p = pjPor(S.pjId); toast(p && lig(p).no && !l.comprovante_path ? 'Pago. Agora guarde a nota.' : 'Pago', 'Desfazer', async () => { await api.lanc.save(antes); await refresh(); }); } catch (e) { toast('Erro: ' + (e.message || e)); }
   }
-  // cria as contas do que foi fechado, uma por mês, sem passar do valor que falta
-  function pjAgendarSheet(p, i, orc) {
-    const x = itInfo(p, i), total = orc ? Math.max(0, r2(+orc.v - x.pago - x.marcado)) : x.semData, pes = orc ? pesPor(p, orc.p) : x.orc && pesPor(p, x.orc.p), h = hoje();
-    const contas = S.contas.filter(c => c.ativa && !contaObra(c.id) && !contaBenef(c)); let vezes = 1;
-    openSheet(`${shTit(orc ? `Fechar com ${esc(pes ? pes.n : 'este')}` : 'Pôr em A pagar')}<div class="bx-c" style="margin:0"><span>${esc(i.t)}</span><div class="bx-big num">${fmtP(total)}</div></div>
-      ${contas.length && total ? `<div class="field-label">Pagar em quantas vezes?</div><div class="chips wrap" style="padding-top:0">${[1, 2, 3, 4, 6, 10, 12].map(n => `<button class="chip" data-n="${n}">${n}x</button>`).join('')}</div>
-      <div class="grid2"><div><label class="field-label" for="ag-d">Primeiro pagamento</label><input class="input" type="date" id="ag-d" value="${h}"></div><div><label class="field-label" for="ag-c">Sai de qual conta?</label><select class="input" id="ag-c">${contas.map(c => `<option value="${c.id}" ${c.id === store.get('fin_last_conta', null) ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div></div>
-      <p class="muted bx-nota" id="ag-r"></p><button class="btn bx-cheio" data-act="ag" style="margin-top:4px">${orc ? 'Fechar e pôr em A pagar' : 'Pôr em A pagar'}</button>` : ''}
-      ${orc ? `<button class="btn ghost bx-cheio" data-act="so">${total ? 'Só fechar, sem data' : 'Fechar'}</button>` : ''}`, body => {
-      const partes = () => { const c = Math.round(total * 100), b = Math.floor(c / vezes); return Array.from({ length: vezes }, (_, k) => (k === vezes - 1 ? c - b * (vezes - 1) : b) / 100); };
-      const des = () => { $$('[data-n]', body).forEach(b => b.classList.toggle('on', +b.dataset.n === vezes)); const r = $('#ag-r', body), d = $('#ag-d', body); if (r) r.textContent = !d.value ? 'Escolha a data.' : vezes === 1 ? `Uma conta de ${fmt(total)} em ${plDia(d.value)}.` : `${vezes} contas de ${fmt(partes()[0])}, uma por mês, até ${plDia(somaMeses(d.value, vezes - 1))}.`; };
-      des(); const dt = $('#ag-d', body); if (dt) dt.onchange = des;
-      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
-        if (b.dataset.act === 'fechar') return closeSheet();
-        if (b.dataset.n) { vezes = +b.dataset.n; return des(); }
-        const ag = b.dataset.act === 'ag', d = dt && dt.value, conta = ag && $('#ag-c', body).value; if (ag && !d) return toast('Escolha a data do primeiro pagamento');
-        $$('button', body).forEach(y => { y.disabled = true; });
-        const antes = i.f || null, feitos = [];
+  // ---------- lançar no projeto (v2.59): um caminho só. Etapa → material ou serviço → quanto → à vista ou em parcelas.
+  // Todo gasto nasce ligado ao item. O que já foi pago vira gasto; o resto fica pendente em A pagar (ou nas faturas, se for no cartão). ----------
+  const DIVIDE = (total, n) => { const c = Math.round(total * 100), b = Math.floor(c / n); return Array.from({ length: n }, (_, k) => (k === n - 1 ? c - b * (n - 1) : b) / 100); };
+  function pjLancarSheet(p, ctx = {}) {
+    const L = lig(p), h = hoje(), contas = S.contas.filter(c => c.ativa && !contaObra(c.id) && !contaBenef(c)), cartoes = listaCartoes().filter(c => !cartaoObra(c)), ult = store.get('fin_last_conta', null);
+    const orc = ctx.orc || null, fixo = !!ctx.item, itemDe = id => pjItens(p).find(x => x.id === id) || null, es = etOrdem(p);
+    const andando = es.filter(e => e.ini && e.ini <= h && !e.ok).pop(), ultProj = pjLancs(p).find(l => l.tipo === 'despesa' && l.categoria_id);
+    const D = { et: ctx.item ? ctx.item.parte || '' : ctx.et !== undefined ? ctx.et : es.length === 1 ? es[0].id : andando ? andando.id : '', it: ctx.item ? ctx.item.id : '', novo: false, t: ctx.t || '', tp: 'm', v: ctx.v ? moneyInput(ctx.v) : '', parc: false, n: 2, d: ctx.d || h, onde: ctx.onde || (contas.some(c => c.id === ult) ? ult : (contas[0] || {}).id) || '', pago: true, quem: '', cat: '', file: null };
+    const valorDe = i => { const x = itInfo(p, i); return orc ? Math.max(0, r2(+orc.v - x.pago - x.marcado)) : x.comb ? x.semData : +i.v || 0; };
+    const comItem = i => { D.it = i.id; D.novo = false; if (!ctx.v) { const v = valorDe(i); D.v = v ? moneyInput(v) : ''; } D.quem = ''; };
+    if (ctx.item) comItem(ctx.item);
+    const aberto = i => !itInfo(p, i).feito, cartao = () => cartoes.find(c => 'c:' + c.etiqueta === D.onde) || null;
+    const datas = () => { const c = cartao(), n = D.parc ? D.n : 1, v0 = c && vencDaCompra(c, D.d); return Array.from({ length: n }, (_, k) => c ? diaNoMes(addMeses(v0.slice(0, 7), k), c.dia_vencimento) : somaMeses(D.d, k)); };
+    openSheet('', body => {
+      const ler = () => { ['t', 'v', 'd', 'onde', 'quem', 'cat'].forEach(k => { const el = $('#lp-' + k, body); if (el) D[k] = el.value; }); const n = $('#lp-n', body); if (n) D.n = Math.max(2, Math.min(120, parseInt(n.value, 10) || 2)); };
+      const resumo = () => { const v = r2(parseMoney(D.v)); if (!(v > 0) || !D.d) return ''; const c = cartao(), ds = datas(), vs = DIVIDE(v, ds.length), i = D.it && itemDe(D.it), x = i && itInfo(p, i), agora = c || (D.pago && D.d <= h), passa = x && (orc ? +orc.v : x.comb) ? r2(v - (!orc && x.ag.length && agora ? x.resta : valorDe(i))) : 0;
+        const pg = c ? 0 : D.pago ? ds.filter(d => d <= h).length : 0, linhas = [];
+        if (D.parc) linhas.push(`<b>${ds.length} parcelas de ${fmt(vs[0])}</b>, até ${plDia(ds[ds.length - 1])}.`);
+        linhas.push(c ? `Entra na fatura ${D.parc ? 'de cada mês, a partir da que' : 'que'} vence em ${plDia(ds[0])}.` : pg === ds.length ? 'Sai da conta como pago.' : pg ? `${pg === 1 ? 'A primeira fica paga' : `As ${pg} primeiras ficam pagas`} e ${ds.length - pg === 1 ? 'a outra vai' : 'as outras vão'} para A pagar.` : `${ds.length > 1 ? 'Todas vão' : 'Vai'} para A pagar${D.parc ? '' : `, com vencimento em ${plDia(ds[0])}`}.`);
+        if (passa > 0.004) linhas.push(`<span class="at">Passa ${fmtP(passa)} do que falta neste item.</span>`); else if (passa < -0.004) linhas.push(`Depois ainda faltam ${fmtP(-passa)}.`);
+        return linhas.join(' '); };
+      const atual = () => { const r = $('#lp-r', body); if (r) r.innerHTML = resumo(); const cada = $('#lp-cada', body); if (cada && document.activeElement !== cada) { const v = r2(parseMoney(D.v)); cada.value = v > 0 ? moneyInput(DIVIDE(v, D.n)[0]) : ''; } };
+      const des = () => {
+        const i = D.it && itemDe(D.it), et = p.partes.find(e => e.id === D.et), x = i && itInfo(p, i), pes = orc ? pesPor(p, orc.p) : x && x.orc && pesPor(p, x.orc.p), abertoOrc = i && !x.orc && !orc ? x.orcs : [], temQue = !!i || D.novo;
+        const its = itDaEtapa(p, D.et).sort((a, b) => (aberto(a) ? 0 : 1) - (aberto(b) ? 0 : 1)), c = cartao(), venceu = D.d && D.d <= h, tp = i ? itTipo(i) : D.tp;
+        const quemLista = (p.pessoas || []).filter(z => z.tp === (tp === 's' ? 'p' : 'f')).slice(-6);
+        body.innerHTML = `${shTit(orc ? `Fechar com ${esc(pes ? pes.n : 'este')}` : 'Lançar gasto')}
+          ${i ? `<div class="lp-que"><span><b>${esc(i.t)}</b><small>${[et && esc(et.n), !orc && pes && esc(pes.n)].filter(Boolean).join(' · ') || 'Sem etapa'}</small></span>${fixo ? '' : '<button data-act="trocar">Trocar</button>'}</div>`
+            : `${ctx.et !== undefined ? `<div class="lp-que"><b>${et ? esc(et.n) : 'Sem etapa'}</b></div>` : p.partes.length ? `<div class="field-label">Em qual etapa?</div><div class="chips wrap" style="padding-top:0">${es.map(e => `<button class="chip ${D.et === e.id ? 'on' : ''}" aria-pressed="${D.et === e.id}" data-et="${e.id}">${esc(e.n)}</button>`).join('')}</div>` : ''}
+              ${D.et || !p.partes.length || its.length ? `<div class="field-label">O que foi?</div><div class="chips wrap" style="padding-top:0">${its.map(y => `<button class="chip ${aberto(y) ? '' : 'lp-ok'}" data-it="${y.id}">${aberto(y) ? '' : '✓ '}${esc(y.t)}</button>`).join('')}<button class="chip lp-novo ${D.novo ? 'on' : ''}" aria-pressed="${D.novo}" data-act="novo">+ Outro</button></div>` : ''}
+              ${D.novo ? `<div class="seg lp-tp"><button data-tp="s" class="${D.tp === 's' ? 'on' : ''}">Serviço</button><button data-tp="m" class="${D.tp === 'm' ? 'on' : ''}">Material</button></div><input class="input" id="lp-t" maxlength="80" autocomplete="off" aria-label="Nome do material ou serviço" placeholder="${D.tp === 's' ? 'Ex.: pedreiro' : 'Ex.: cimento'}" value="${esc(D.t)}">` : ''}`}
+          ${!temQue ? '<p class="faint bx-nota">Escolha acima o material ou serviço. O gasto fica ligado a ele.</p>' : `
+          ${abertoOrc.length ? `<div class="field-label">Fechou com quem?</div><div class="chips wrap" style="padding-top:0">${abertoOrc.map(o => { const z = pesPor(p, o.p); return z ? `<button class="chip ${semAcento(D.quem) === semAcento(z.n) ? 'on' : ''}" data-quem="${esc(z.n)}" data-v="${o.v}">${esc(z.n)} · ${fmtP(o.v)}</button>` : ''; }).join('')}</div>` : L.pe && !pes ? `<label class="field-label" for="lp-quem">${tp === 's' ? 'Quem fez o serviço' : 'Onde comprou'} (se quiser)</label><input class="input" id="lp-quem" maxlength="60" autocomplete="off" placeholder="${tp === 's' ? 'Ex.: Antônio' : 'Ex.: depósito do bairro'}" value="${esc(D.quem)}">${quemLista.length ? `<div class="chips wrap" style="padding-top:8px">${quemLista.map(z => `<button class="chip ${semAcento(D.quem) === semAcento(z.n) ? 'on' : ''}" data-quem="${esc(z.n)}">${esc(z.n)}</button>`).join('')}</div>` : ''}` : ''}
+          <div class="field-label">Como vai pagar?</div><div class="seg"><button data-parc="" class="${D.parc ? '' : 'on'}" aria-pressed="${!D.parc}">À vista</button><button data-parc="1" class="${D.parc ? 'on' : ''}" aria-pressed="${D.parc}">Parcelado</button></div>
+          ${D.parc ? `<div class="chips wrap" style="padding-top:12px">${[2, 3, 4, 6, 10].map(n => `<button class="chip ${D.n === n ? 'on' : ''}" data-n="${n}">${n}x</button>`).join('')}</div>
+            <div class="grid2 lp-tres"><div><label class="field-label" for="lp-n">Parcelas</label><input class="input num" id="lp-n" inputmode="numeric" maxlength="3" value="${D.n}"></div><div><label class="field-label" for="lp-cada">Cada uma</label><input class="input num" id="lp-cada" inputmode="decimal" autocomplete="off" placeholder="0,00"></div><div><label class="field-label" for="lp-v">Total</label><input class="input num" id="lp-v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(D.v)}"></div></div>`
+            : `<label class="field-label" for="lp-v">Valor</label><input class="input num lp-val" id="lp-v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(D.v)}">`}
+          <div class="grid2"><div><label class="field-label" for="lp-onde">De onde sai</label><select class="input" id="lp-onde">${contas.map(y => `<option value="${y.id}" ${D.onde === y.id ? 'selected' : ''}>${esc(y.nome)}</option>`).join('')}${cartoes.length ? `<optgroup label="Cartão">${cartoes.map(y => `<option value="c:${esc(y.etiqueta)}" ${D.onde === 'c:' + y.etiqueta ? 'selected' : ''}>${esc(y.nome)}</option>`).join('')}</optgroup>` : ''}</select></div>
+            <div><label class="field-label" for="lp-d">${c ? 'Dia da compra' : D.parc ? 'Primeira parcela' : 'Dia'}</label><input class="input" type="date" id="lp-d" value="${esc(D.d)}" ${c ? `max="${h}"` : ''}></div></div>
+          ${!c && venceu ? `<button class="pl-av" role="switch" aria-checked="${D.pago}" data-act="pago"><span><b>${D.parc ? 'Já paguei a primeira' : 'Já paguei'}</b><small>${D.pago ? 'Desligue se ainda vai pagar.' : 'Fica em A pagar até você marcar.'}</small></span><span class="switch ${D.pago ? 'on' : ''}"></span></button>` : ''}
+          <div class="lp-foto"><label class="chip" style="cursor:pointer">${ICON.cam} ${D.file ? '✓ Nota escolhida' : 'Guardar a nota'}<input type="file" id="lp-f" accept="image/*,application/pdf" class="nt-f"></label><details ${D.cat ? 'open' : ''}><summary>Categoria</summary><select class="input" id="lp-cat" aria-label="Categoria"><option value="">Automática</option>${catOptions(D.cat, 'despesa')}</select></details></div>
+          <p class="lp-res" id="lp-r" aria-live="polite"></p>
+          <button class="btn bx-cheio" data-act="ok" style="margin-top:6px">${orc ? 'Fechar e lançar' : 'Lançar'}</button>`}
+          ${orc ? '<button class="btn ghost bx-cheio" data-act="so">Só fechar, decidir o pagamento depois</button>' : temQue ? '<button class="pb-mais" data-act="ja">O gasto já está no app</button>' : ''}`;
+        atual();
+        const f = $('#lp-f', body); if (f) f.onchange = () => { const y = f.files[0]; if (y && !/^image\/|pdf$/.test(y.type)) return toast('Escolha uma foto ou um PDF'); ler(); D.file = y || null; des(); };
+        ['onde', 'd'].forEach(k => { const el = $('#lp-' + k, body); if (el) el.onchange = () => { ler(); if (cartao() && D.d > h) D.d = h; des(); }; });
+      };
+      body.oninput = ev => { const el = ev.target; if (el.id === 'lp-cada') { const v = parseMoney(el.value); D.v = v > 0 ? moneyInput(r2(v * D.n)) : ''; $('#lp-v', body).value = D.v; return atual(); } if (['lp-v', 'lp-n', 'lp-t', 'lp-quem'].includes(el.id)) { D[el.id.slice(3)] = el.id === 'lp-n' ? Math.max(2, Math.min(120, parseInt(el.value, 10) || 2)) : el.value; if (el.id === 'lp-n') $$('[data-n]', body).forEach(b => b.classList.toggle('on', +b.dataset.n === D.n)); atual(); } };
+      des();
+      // garante que o item (e a pessoa, se houver) existe no projeto; devolve como desfazer
+      const prender = async () => {
+        const v = r2(parseMoney(D.v)), quem = D.quem.trim(), antes = D.it ? JSON.parse(JSON.stringify(itemDe(D.it))) : null, id = D.it || uuid().slice(0, 8), pid = uuid().slice(0, 8); let criou = false;
+        const ok = await pjEditar(p.id, q => {
+          let y = pjItens(q).find(z => z.id === id); if (D.it && !y) throw new Error('esse item não existe mais');
+          if (!y) { y = { id, t: D.t.trim(), v: v > 0 ? v : 0, parte: D.et, n: '', k: false, tp: D.tp, q: '' }; q.itens = [...pjItens(q), y]; }
+          y.k = false; if (!L.pe && !(+y.v > 0) && v > 0) y.v = v;
+          if (orc) y.f = orc.id;
+          else if (L.pe && quem && !(y.orcs || []).some(o => o.id === y.f)) { q.pessoas = q.pessoas || []; let z = q.pessoas.find(w => semAcento(w.n) === semAcento(quem)); if (!z) { q.pessoas.push(z = { id: pid, n: quem, tp: itTipo(y) === 's' ? 'p' : 'f', o: '', tel: '' }); criou = true; }
+            let o = (y.orcs || []).find(w => w.p === z.id); if (!o) y.orcs = [...(y.orcs || []), o = { id: uuid().slice(0, 8), p: z.id, v }]; y.f = o.id; }
+        });
+        if (!ok) throw new Error('o projeto não foi salvo');
+        return { id, voltar: () => pjEditar(p.id, q => { q.itens = antes ? pjItens(q).map(z => z.id === id ? antes : z) : pjItens(q).filter(z => z.id !== id); if (criou) q.pessoas = (q.pessoas || []).filter(z => z.id !== pid); }) };
+      };
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        ler();
+        if (b.dataset.et !== undefined) { D.et = D.et === b.dataset.et ? '' : b.dataset.et; if (!D.novo) D.it = ''; return des(); }
+        if (b.dataset.it) { comItem(itemDe(b.dataset.it)); des(); $('.sheet').scrollTop = 0; return; }
+        if (a === 'trocar') { D.it = ''; D.quem = ''; if (!ctx.v) D.v = ''; return des(); }
+        if (b.dataset.tp) { D.tp = b.dataset.tp; return des(); }
+        if (b.dataset.quem) { D.quem = b.dataset.quem; if (b.dataset.v && !ctx.v) D.v = moneyInput(+b.dataset.v); return des(); }
+        if (b.dataset.parc !== undefined) { D.parc = !!b.dataset.parc; return des(); }
+        if (b.dataset.n) { D.n = +b.dataset.n; return des(); }
+        if (a === 'novo') { D.novo = !D.novo; D.it = ''; des(); const el = $('#lp-t', body); if (el) el.focus(); return; }
+        if (a === 'pago') { D.pago = !D.pago; return des(); }
+        if (!['ok', 'so', 'ja'].includes(a)) return;
+        if (!D.it && !D.t.trim()) { toast('Escreva o que foi'); return $('#lp-t', body).focus(); }
+        const i0 = D.it && itemDe(D.it), x0 = i0 && itInfo(p, i0), travar = on => $$('button', body).forEach(y => { y.disabled = on; });
+        if (a === 'so') { travar(true); if (await pjEditar(p.id, q => { const y = pjItens(q).find(z => z.id === i0.id); y.f = orc.id; y.k = false; }, 'Fechado')) closeSheet(); else travar(false); return; }
+        if (a === 'ja') { travar(true); try { const r = await prender(); pjMarcarSheet(p, 'despesa', pjItens(pjPor(p.id)).find(z => z.id === r.id)); } catch (e) { toast('Não consegui: ' + (e.message || e)); travar(false); } return; }
+        const v = r2(parseMoney(D.v)), c = cartao(); if (!(v > 0)) { toast('Digite o valor'); return $('#lp-v', body).focus(); }
+        if (!D.d) return toast('Escolha o dia'); if (!D.onde) return toast('Cadastre uma conta em Mais, Contas');
+        if (x0 && x0.orcs.length && !x0.orc && !orc && !D.quem.trim()) return toast('Escolha com quem fechou');
+        travar(true); b.textContent = 'Salvando…'; const feitos = []; let preso = null;
         try {
-          if (orc && !(await pjEditar(p.id, q => { const y = pjItens(q).find(z => z.id === i.id); y.f = orc.id; y.k = false; }))) throw new Error('o projeto não foi salvo');
-          if (ag) { const cat = S.cats.find(c => c.nome === 'A classificar' && !c.pai_id)?.id || null, vs = partes(), nome = `${i.t}${pes ? ' · ' + pes.n : ''}`;
-            for (let k = 0; k < vezes; k++) feitos.push(await api.lanc.save({ tipo: 'despesa', valor: vs[k], data: somaMeses(d, k), descricao: vezes > 1 ? `${nome} (${k + 1}/${vezes})` : nome, observacao: null, conta_id: conta, conta_destino_id: null, categoria_id: cat, pago: false, etiquetas: ['proj:' + p.id, ...(i.parte ? ['parte:' + i.parte] : []), 'item:' + i.id], comprovante_path: null })); }
-          closeSheet(); if (ag) await refresh(); toast(ag ? `${orc ? 'Fechado. ' : ''}${vezes === 1 ? 'A conta já está' : `As ${vezes} contas já estão`} em A pagar.` : 'Fechado');
-        } catch (er) {
-          console.error(er); // não deixa contas pela metade
-          for (const l of feitos) if (l && l.id) await api.lanc.remove(l.id).catch(() => {});
-          if (orc && ag) await pjEditar(p.id, q => { const y = pjItens(q).find(z => z.id === i.id); if (y) y.f = antes; });
-          toast('Não consegui salvar: ' + (er.message || er)); $$('button', body).forEach(y => { y.disabled = false; });
+          let foto = null; if (D.file) { let f = D.file; if (f.type !== 'application/pdf') try { f = new File([await comprimirFoto(f, 1600)], 'nota.jpg', { type: 'image/jpeg' }); } catch (e) { f = D.file; } foto = await api.comprovante.upload(f); }
+          preso = await prender();
+          const q = pjPor(p.id), i = pjItens(q).find(z => z.id === preso.id), x = itInfo(q, i), z = x.orc && pesPor(q, x.orc.p), nome = `${i.t}${z ? ' · ' + z.n : ''}`, ds = datas(), vs = DIVIDE(v, ds.length), sg0 = sugerir(i.t, 'despesa'), sg = sg0 && !obraIds().has(sg0.categoria_id) ? sg0 : null; // gasto do projeto é seu, não do controle separado
+          const cat = D.cat || (sg && sg.categoria_id) || (ultProj && ultProj.categoria_id) || S.cats.find(y => y.nome === 'A classificar' && !y.pai_id)?.id || null;
+          for (let k = 0; k < ds.length; k++) feitos.push(await api.lanc.save({ tipo: 'despesa', valor: vs[k], data: ds[k], descricao: ds.length > 1 ? `${nome} (parcela ${k + 1}/${ds.length})` : nome, observacao: c ? `Compra em ${D.d.split('-').reverse().join('/')}` : null, conta_id: c ? c.conta_id : D.onde, conta_destino_id: null, categoria_id: cat,
+            pago: !c && D.pago && ds[k] <= h, etiquetas: ['proj:' + p.id, ...(i.parte ? ['parte:' + i.parte] : []), 'item:' + i.id, ...(c ? [c.etiqueta] : [])], comprovante_path: k === 0 ? foto : null }));
+          if (!c) store.set('fin_last_conta', D.onde);
+          closeSheet(); await refresh();
+          const pagos = feitos.length && (c || (D.pago && ds[0] <= h)); if (pagos && x0 && x0.ag.length) await itAbater(p.id, i.id);
+          toast(c ? 'Lançado na fatura do cartão' : ds.length > 1 ? `${ds.length} parcelas lançadas` : pagos ? 'Gasto lançado' : 'Está em A pagar');
+        } catch (e) {
+          console.error(e); for (const l of feitos) if (l && l.id) await api.lanc.remove(l.id).catch(() => {}); // nada fica pela metade
+          if (preso) await preso.voltar().catch(() => {});
+          toast('Não consegui lançar: ' + (e.message || e)); travar(false); b.textContent = orc ? 'Fechar e lançar' : 'Lançar';
         } };
+    });
+  }
+  // gastos do projeto que ainda não dizem de qual material ou serviço são. Parcela de conta fixa e de plano já têm o seu lugar.
+  const pjSolto = (p, l) => !!lig(p).it && l.tipo === 'despesa' && !pjTag(l, 'plano') && !(l.fixa_id && pjPlanos(p).some(q => q.fx === l.fixa_id)) && !pjItens(p).some(i => i.id === pjTag(l, 'item'));
+  const pjSoltos = p => pjLancs(p).filter(l => pjSolto(p, l));
+  // compra parcelada no cartão é uma compra só: uma linha com o total e uma nota
+  function pjJunta(ls) {
+    const g = new Map(), out = [];
+    ls.forEach(l => { const n = tagCartao(l) && pjTag(l, 'item') && parcelaDe(l.descricao); if (!n) return out.push(l); const [k, de] = n.split('/').map(Number), ch = [pjTag(l, 'item'), tagCartao(l), l.observacao, l.descricao.replace(/\s*\(?parcela.*$/i, ''), de].join('|'), y = g.get(ch);
+      if (!y) { const z = { l, k, v: +l.valor, i: out.length }; g.set(ch, z); out.push(z); } else { y.v += +l.valor; if (k < y.k) { y.k = k; y.l = l; } } });
+    return out.map(z => z.l ? { ...z.l, valor: r2(z.v), descricao: z.l.descricao.replace(/\(?parcela \d+\/(\d+)\)?/i, '($1x)') } : z);
+  }
+  function gastoLinha(p, l) { // gasto do projeto dizendo de onde é: etapa › item
+    const solto = pjSolto(p, l), i = pjItens(p).find(x => x.id === pjTag(l, 'item')), e = p.partes.find(x => x.id === pjParteDe(p, l)), c = tagCartao(l), d = c && compraDe(l) || l.data;
+    if (l.tipo !== 'despesa') return itemLanc(l, { m: catMap(), cm: contaMap(), showDate: true });
+    return `<button class="et-ln" data-action="${solto && !p.fim_em ? 'pj-soltar' : 'editar'}" data-id="${l.id}"><b>${esc(l.descricao || catLabel(l.categoria_id, catMap()))}</b><b class="num">${fmtP(l.valor)}</b><small>${plDia(d)}${c ? ' · cartão' : ''}${e || i ? ` · ${[e && e.n, i && i.t].filter(Boolean).map(esc).join(' › ')}` : ''}</small>${solto ? '<em class="at">solto, ligar</em>' : l.comprovante_path ? '<em class="ok">com nota</em>' : ''}</button>`;
+  }
+  function pjLigarSolto(p, l) {
+    let et = pjParteDe(p, l) || '', it = '', novo = false, tp = 'm', t = l.descricao || '';
+    openSheet('', body => {
+      const des = () => { const its = itDaEtapa(p, et); body.innerHTML = `${shTit('De que foi este gasto?')}<div class="lp-que"><b>${esc(l.descricao || 'Gasto')}</b><small>${fmt(l.valor)} · ${plDia(l.data)}</small></div>
+        ${p.partes.length ? `<div class="field-label">Etapa</div><div class="chips wrap" style="padding-top:0">${etOrdem(p).map(e => `<button class="chip ${et === e.id ? 'on' : ''}" data-et="${e.id}">${esc(e.n)}</button>`).join('')}</div>` : ''}
+        <div class="field-label">Material ou serviço</div><div class="chips wrap" style="padding-top:0">${its.map(y => `<button class="chip ${it === y.id ? 'on' : ''}" data-it="${y.id}">${esc(y.t)}</button>`).join('')}<button class="chip lp-novo ${novo ? 'on' : ''}" data-act="novo">+ Outro</button></div>
+        ${novo ? `<div class="seg lp-tp"><button data-tp="s" class="${tp === 's' ? 'on' : ''}">Serviço</button><button data-tp="m" class="${tp === 'm' ? 'on' : ''}">Material</button></div><input class="input" id="ls-t" maxlength="80" aria-label="Nome" value="${esc(t)}">` : ''}
+        <button class="btn bx-cheio" data-act="ok" ${it || novo ? '' : 'disabled'}>Ligar</button><button class="pb-mais" data-act="abrir">Abrir o lançamento</button>`; };
+      des();
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const el = $('#ls-t', body); if (el) t = el.value;
+        if (b.dataset.et) { et = et === b.dataset.et ? '' : b.dataset.et; it = ''; return des(); }
+        if (b.dataset.it) { it = it === b.dataset.it ? '' : b.dataset.it; novo = false; return des(); }
+        if (b.dataset.tp) { tp = b.dataset.tp; return des(); }
+        if (b.dataset.act === 'novo') { novo = !novo; it = ''; return des(); }
+        if (b.dataset.act === 'abrir') return editarPorId(l.id);
+        if (b.dataset.act !== 'ok') return closeSheet();
+        if (novo && !t.trim()) return toast('Escreva o que foi'); b.disabled = true; const id = it || uuid().slice(0, 8);
+        try {
+          if (novo && !(await pjEditar(p.id, q => { q.itens = [...pjItens(q), { id, t: t.trim(), v: +l.valor, parte: et, n: '', k: false, tp, q: '' }]; }))) { b.disabled = false; return; }
+          await pjMarcar(l.id, p.id, et, id); closeSheet(); await refresh(); await itAbater(p.id, id);
+          const falta = pjSoltos(pjPor(p.id)).length; toast(falta ? `Ligado. ${falta === 1 ? 'Falta 1 gasto solto.' : `Faltam ${falta} gastos soltos.`}` : 'Ligado');
+        } catch (e) { toast('Não consegui ligar: ' + (e.message || e)); b.disabled = false; } };
     });
   }
   // orçamento: a pessoa pode já estar na lista ou nascer aqui
@@ -1260,17 +1364,18 @@
     openSheet(`${shTit(o ? 'Orçamento' : 'Novo orçamento')}<label class="field-label" for="oc-p">${tp === 'p' ? 'Quem faz o serviço' : 'De qual loja ou fornecedor'}</label><input class="input" id="oc-p" maxlength="60" autocomplete="off" placeholder="${tp === 'p' ? 'Ex.: Antônio pedreiro' : 'Ex.: depósito do bairro'}" value="${esc(pes ? pes.n : '')}">
       ${ps.length ? `<div class="chips wrap" style="padding-top:8px">${ps.slice(-8).map(x => `<button class="chip" data-nome="${esc(x.n)}">${esc(x.n)}</button>`).join('')}</div>` : ''}
       <label class="field-label" for="oc-v">Quanto pediu</label><input class="input num" id="oc-v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${o ? moneyInput(o.v) : ''}">
+      <label class="field-label" for="oc-t">Telefone (para ligar ou chamar no WhatsApp)</label><input class="input" id="oc-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(pes && pes.tel || '')}">
       ${fechado ? '<p class="faint bx-nota">Este é o orçamento fechado. Se mudar o valor, confira o que está em A pagar.</p>' : ''}
       <div class="btn-row">${o && !fechado ? '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>' : ''}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
-        if (b.dataset.nome) { $('#oc-p', body).value = b.dataset.nome; return $('#oc-v', body).focus(); }
+        if (b.dataset.nome) { $('#oc-p', body).value = b.dataset.nome; $('#oc-t', body).value = (ps.find(x => x.n === b.dataset.nome) || {}).tel || ''; return $('#oc-v', body).focus(); }
         const salvar = (fn, msg, desf) => pjEditar(p.id, q => { const y = pjItens(q).find(z => z.id === i.id); if (!y) throw new Error('esse item não existe mais'); fn(y, q); }, msg, desf);
         if (b.dataset.act === 'tirar') { b.disabled = true; if (await salvar(y => { y.orcs = (y.orcs || []).filter(z => z.id !== o.id); }, 'Orçamento tirado', () => salvar(y => { y.orcs = [...(y.orcs || []), o]; }))) closeSheet(); else b.disabled = false; return; }
-        const nome = $('#oc-p', body).value.trim(), v = parseMoney($('#oc-v', body).value);
+        const nome = $('#oc-p', body).value.trim(), v = parseMoney($('#oc-v', body).value), tel = $('#oc-t', body).value.trim();
         if (!nome) return toast('Escreva o nome'); if (!(v > 0)) return toast('Digite o valor');
         b.disabled = true;
-        const ok = await salvar((y, q) => { q.pessoas = q.pessoas || []; let z = q.pessoas.find(w => semAcento(w.n) === semAcento(nome)); if (!z) q.pessoas.push(z = { id: uuid().slice(0, 8), n: nome, tp, o: '', tel: '' });
+        const ok = await salvar((y, q) => { q.pessoas = q.pessoas || []; let z = q.pessoas.find(w => semAcento(w.n) === semAcento(nome)); if (!z) q.pessoas.push(z = { id: uuid().slice(0, 8), n: nome, tp, o: '', tel: '' }); if (tel) z.tel = tel;
           const d = { id: o ? o.id : uuid().slice(0, 8), p: z.id, v: r2(v) }; y.orcs = o ? (y.orcs || []).map(w => w.id === o.id ? d : w) : [...(y.orcs || []), d]; }, 'Orçamento salvo');
         if (ok) closeSheet(); else b.disabled = false; };
     });
@@ -1280,17 +1385,27 @@
     const its = pjItens(p).filter(i => (i.orcs || []).some(o => o.p === z.id)), meus = its.map(i => ({ i, x: itInfo(p, i) })).filter(y => y.x.orc && y.x.orc.p === z.id);
     return { its, meus, fe: r2(meus.reduce((t, y) => t + y.x.fe, 0)), pago: r2(meus.reduce((t, y) => t + y.x.pago, 0)), falta: r2(meus.reduce((t, y) => t + y.x.falta, 0)) };
   }
+  // WhatsApp e ligação com um toque. O texto só vai pronto: quem envia é a pessoa.
+  const telNum = z => String(z && z.tel || '').replace(/\D/g, '').replace(/^0+/, '');
+  const zapLink = (z, txt = '') => { const n = telNum(z); return n.length < 10 ? '' : `https://wa.me/${n.length <= 11 ? '55' + n : n}${txt ? '?text=' + encodeURIComponent(txt) : ''}`; };
+  const CT_ZAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.700 13.600L3 21l4.500-1.200A9 9 0 1 0 12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.700 7.800c.5-.4 1-.2 1.300.4l.6 1.300c.2.400 0 .8-.6 1.400.6 1.300 1.600 2.300 3 2.900.6-.7 1-.9 1.500-.6l1.300.7c.5.3.6.8.2 1.300-1 1.200-2.300 1.200-4 .4-2-.9-3.500-2.500-4.200-4.500-.4-1.400-.1-2.500.9-3.300Z" fill="currentColor"/></svg>';
+  const CT_TEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3.500l1.700 4.300-2.200 1.500a12 12 0 0 0 6.200 6.200l1.500-2.200L20 15.500V19a1.500 1.500 0 0 1-1.600 1.500A15.500 15.500 0 0 1 3.500 5.600 1.500 1.500 0 0 1 5 4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+  function contato(z, txt = '') {
+    if (!z) return ''; const n = telNum(z), w = zapLink(z, txt);
+    return n.length < 8 ? `<button class="ct ct-mais" data-action="pj-pes" data-id="${z.id}">+ Telefone</button>` : `${w ? `<a class="ct zap" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(z.n)}">${CT_ZAP}</a>` : ''}<a class="ct" href="tel:${n.length > 11 ? '+' : ''}${n}" aria-label="Ligar para ${esc(z.n)}">${CT_TEL}</a>`;
+  }
+  const pedirPreco = i => `Olá! Pode me passar o preço de ${i.t}${i.q ? ` (${i.q})` : ''}?`;
   function viewPessoas(p) {
     const tp = S.pjPes === 'p' ? 'p' : 'f', ps = (p.pessoas || []).filter(z => z.tp === tp);
     return `<div class="chips" role="group" aria-label="Quem mostrar"><button class="chip ${tp === 'f' ? 'on' : ''}" data-action="pj-pes-tp" data-tp="f">Fornecedores</button><button class="chip ${tp === 'p' ? 'on' : ''}" data-action="pj-pes-tp" data-tp="p">Prestadores</button></div>
-      <div class="list" style="margin-top:12px">${ps.map(z => { const c = pesInfo(p, z), n = c.its.length; return `<button class="et-ln" data-action="pj-pes" data-id="${z.id}"><b>${esc(z.n)}</b><b class="num">${c.fe ? fmtP(c.fe) : ''}</b><small>${esc(z.o || (tp === 'f' ? 'fornecedor' : 'prestador'))}</small>${c.meus.length ? (c.falta ? `<em>falta ${fmtP(c.falta)}</em>` : '<em class="ok">pago</em>') : n ? `<em>${n} orçamento${n > 1 ? 's' : ''}</em>` : ''}</button>`; }).join('') || `<div class="empty" style="padding:16px">${tp === 'f' ? 'As lojas e depósitos aparecem aqui quando você anota um orçamento.' : 'Pedreiro, eletricista e outros aparecem aqui quando você anota um orçamento.'}</div>`}</div>
+      <div class="list" style="margin-top:12px">${ps.map(z => { const c = pesInfo(p, z), n = c.its.length; return `<div class="ps-ln"><button class="et-ln" data-action="pj-pes" data-id="${z.id}"><b>${esc(z.n)}</b><b class="num">${c.fe ? fmtP(c.fe) : ''}</b><small>${esc(z.o || (tp === 'f' ? 'fornecedor' : 'prestador'))}</small>${c.meus.length ? (c.falta ? `<em>falta ${fmtP(c.falta)}</em>` : '<em class="ok">pago</em>') : n ? `<em>${n} orçamento${n > 1 ? 's' : ''}</em>` : ''}</button><span class="ps-ct">${contato(z)}</span></div>`; }).join('') || `<div class="empty" style="padding:16px">${tp === 'f' ? 'As lojas e depósitos aparecem aqui quando você anota um orçamento.' : 'Pedreiro, eletricista e outros aparecem aqui quando você anota um orçamento.'}</div>`}</div>
       ${p.fim_em ? '' : `<button class="btn ghost bx-cheio" data-action="pj-pes" data-id="">${tp === 'f' ? 'Novo fornecedor' : 'Novo prestador'}</button>`}`;
   }
   function pjPesSheet(p, z) {
-    const novo = !z, c = z && pesInfo(p, z), num = z && String(z.tel || '').replace(/\D/g, ''); let tp = z ? z.tp : S.pjPes === 'p' ? 'p' : 'f', tirar = false;
+    const novo = !z, c = z && pesInfo(p, z), num = telNum(z); let tp = z ? z.tp : S.pjPes === 'p' ? 'p' : 'f', tirar = false;
     openSheet(`${shTit(novo ? (tp === 'f' ? 'Novo fornecedor' : 'Novo prestador') : esc(z.n))}
       ${c && c.meus.length ? `<div class="bx-tri"><div><span class="g">Fechado</span><b class="num">${fmtP(c.fe)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(c.pago)}</b></div><div><span>Falta</span><b class="num">${fmtP(c.falta)}</b></div></div>` : ''}
-      ${num && num.length >= 8 ? `<div class="btn-row"><a class="btn ghost" href="tel:${num}">Ligar</a>${num.length >= 10 ? `<a class="btn ghost" href="https://wa.me/${num.length <= 11 ? '55' + num : num}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>` : ''}
+      ${num && num.length >= 8 ? `<div class="btn-row">${zapLink(z) ? `<a class="btn verde ct-b" href="${esc(zapLink(z))}" target="_blank" rel="noopener">${CT_ZAP} WhatsApp</a>` : ''}<a class="btn ghost ct-b" href="tel:${num.length > 11 ? '+' : ''}${num}">${CT_TEL} Ligar</a></div>` : ''}
       ${c && c.its.length ? `<div class="field-label">Orçamentos dele</div><div class="list">${c.its.map(i => `<button class="et-ln" data-i="${i.id}"><b>${esc(i.t)}</b><b class="num">${fmtP((i.orcs.find(o => o.p === z.id) || {}).v)}</b><small>${c.meus.some(y => y.i.id === i.id) ? 'fechado' : i.f ? 'fechei com outro' : 'a decidir'}</small></button>`).join('')}</div>` : ''}
       <label class="field-label" for="ps-n">Nome</label><input class="input" id="ps-n" maxlength="60" autocomplete="off" value="${esc(z ? z.n : '')}">
       <div class="grid2"><div><label class="field-label" for="ps-o">O que faz ou vende</label><input class="input" id="ps-o" maxlength="60" autocomplete="off" placeholder="${tp === 'f' ? 'Ex.: areia e cimento' : 'Ex.: pedreiro'}" value="${esc(z && z.o || '')}"></div><div><label class="field-label" for="ps-t">Telefone</label><input class="input" id="ps-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(z && z.tel || '')}"></div></div>
@@ -1309,7 +1424,7 @@
   }
   function abrirItemPj(p, id) { const i = pjItens(p).find(x => x.id === id); if (!i) return; S.pjI = id; S.pjEt = i.parte || ''; go('proj-item'); }
   // ---------- notas: o comprovante do próprio lançamento ----------
-  const pjPagos = p => pjLancs(p).filter(l => l.tipo === 'despesa' && (l.pago || tagCartao(l)));
+  const pjPagos = p => pjJunta(pjLancs(p).filter(l => l.tipo === 'despesa' && (l.pago || tagCartao(l))));
   const papelNota = ok => `<svg viewBox="0 0 44 50" aria-hidden="true"><path d="M6 3h32v44l-5-4-6 4-5-4-6 4-5-4-5 4Z" fill="${ok ? '#fff' : 'none'}" stroke="${ok ? '#141414' : 'currentColor'}" stroke-width="2.5" stroke-linejoin="round" ${ok ? '' : 'stroke-dasharray="4 4"'}/>${ok ? '<path d="M12 12h20M12 19h20M12 26h12" stroke="#9aa7b5" stroke-width="2.5"/><path d="m24 34 4 4 8-9" fill="none" stroke="#1c7a3b" stroke-width="3.5"/>' : '<path d="M22 17v14M15 24h14" stroke="currentColor" stroke-width="3"/>'}</svg>`;
   function notaLinhaPj(p, l) {
     const d = tagCartao(l) && compraDe(l) || l.data, dentro = `${papelNota(!!l.comprovante_path)}<span><b>${esc(l.descricao || catLabel(l.categoria_id, catMap()))}</b><small>${plDia(d)}${l.comprovante_path ? '' : S.pjNotaEnv === l.id ? ' · guardando…' : ' · guardar a nota'}</small></span><b class="num">${fmtP(l.valor)}</b>`;
@@ -1319,7 +1434,7 @@
     const ls = pjPagos(p), sem = ls.filter(l => !l.comprovante_path), com = ls.filter(l => l.comprovante_path), gs = lig(p).et ? [...etOrdem(p).map(e => [e.n, com.filter(l => pjParteDe(p, l) === e.id)]), ['Sem etapa', com.filter(l => !pjParteDe(p, l))]] : [['Guardadas', com]];
     return `${sem.length ? `<div class="section-title">Falta a nota (${sem.length})</div><div class="list">${sem.map(l => notaLinhaPj(p, l)).join('')}</div><p class="faint bx-nota">Toque para tirar a foto ou escolher o PDF.</p>` : com.length ? bxMini('oculos', '', '', 'Tudo com nota. Nem eu consegui sumir com uma.') : '<div class="card empty" style="padding:16px">Cada pagamento do projeto aparece aqui, para você guardar a nota dele.</div>'}
       ${gs.filter(g => g[1].length).map(g => `<div class="section-title">${esc(g[0])}</div><div class="list">${g[1].map(l => notaLinhaPj(p, l)).join('')}</div>`).join('')}
-      ${p.fim_em ? '' : '<button class="btn ghost bx-cheio" data-action="pj-gastar">Pagamento que ainda não lancei</button>'}`;
+      ${p.fim_em ? '' : '<button class="btn ghost bx-cheio" data-action="pj-gastar">Lançar um gasto com a nota</button>'}`;
   }
   async function pjNotaGuardar(id, file) {
     if (!file) return; const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -1341,8 +1456,8 @@
   function pjResolver(p) {
     if (p.fim_em) return ''; const L = lig(p), h = hoje(), lim = addDays(h, 45);
     const dec = !L.it ? [] : etOrdem(p).filter(e => !e.ok && e.ini && e.ini <= lim).flatMap(e => itDaEtapa(p, e.id).map(i => ({ e, i, x: itInfo(p, i) }))).filter(z => z.x.aberto).slice(0, 3);
-    const sem = L.no ? pjPagos(p).filter(l => !l.comprovante_path) : []; if (!dec.length && !sem.length) return '';
-    return `<div class="section-title">O que resolver agora</div><div class="list">${dec.map(z => `<button class="et-ln" data-action="pj-item-ver" data-id="${z.i.id}"><b>${!L.pe ? 'Pôr o valor' : z.x.orcs.length ? 'Escolher o orçamento' : 'Pedir preço'}: ${esc(z.i.t)}</b><em class="${z.e.ini <= h ? 'at' : ''}">${z.e.ini <= h ? 'já começou' : `começa ${fmtCurto(z.e.ini)}`}</em><small>${esc(z.e.n)}</small></button>`).join('')}${sem.length ? `<button class="et-ln" data-action="pj-aba" data-a="notas"><b>Guardar a nota</b><em class="at">${sem.length} sem nota</em><small>${esc(sem[0].descricao || 'Pagamento')}${sem.length > 1 ? ' e outras' : ''}</small></button>` : ''}</div>`;
+    const sem = L.no ? pjPagos(p).filter(l => !l.comprovante_path) : []; const sol = pjSoltos(p); if (!dec.length && !sem.length && !sol.length) return '';
+    return `<div class="section-title">O que resolver agora</div><div class="list">${sol.length ? `<button class="et-ln" data-action="pj-soltar"><b>Ligar gasto solto</b><em class="at">${sol.length === 1 ? '1 solto' : `${sol.length} soltos`}</em><small>Dizer de qual material ou serviço ele é</small></button>` : ''}${dec.map(z => `<button class="et-ln" data-action="pj-item-ver" data-id="${z.i.id}"><b>${!L.pe ? 'Pôr o valor' : z.x.orcs.length ? 'Escolher o orçamento' : 'Pedir preço'}: ${esc(z.i.t)}</b><em class="${z.e.ini <= h ? 'at' : ''}">${z.e.ini <= h ? 'já começou' : `começa ${fmtCurto(z.e.ini)}`}</em><small>${esc(z.e.n)}</small></button>`).join('')}${sem.length ? `<button class="et-ln" data-action="pj-aba" data-a="notas"><b>Guardar a nota</b><em class="at">${sem.length} sem nota</em><small>${esc(sem[0].descricao || 'Pagamento')}${sem.length > 1 ? ' e outras' : ''}</small></button>` : ''}</div>`;
   }
   function pjCompleto(p, k) { // previsto, fechado e pago, com tudo que ainda falta sair
     const falta = r2(pjItens(p).reduce((t, i) => t + itInfo(p, i).falta, 0) + pjPlanos(p).reduce((t, q) => t + plInfo(p, q).falta, 0)), fe = r2(k.sp + falta), passa = r2(fe - k.total);
@@ -1368,12 +1483,12 @@
       case 'pj-mat-sug': a.disabled = true; return pjEditar(p.id, q => { q.itens = [...pjItens(q), { id: uuid().slice(0, 8), t: a.dataset.t, v: 0, parte: S.pjEt, n: '', k: false, tp: a.dataset.tp, q: '' }]; });
       case 'pj-item-ver': return i && abrirItemPj(p, i.id);
       case 'pj-mat-mudar': return i && pjMatSheet(p, i);
-      case 'pj-pagar': return i && pjPagarSheet(p, i);
-      case 'pj-it-marcar': return i && pjMarcarSheet(p, 'despesa', i);
+      case 'pj-pagar': return i && pjLancarSheet(p, { item: i });
+      case 'pj-lancar': return pjLancarSheet(p, a.dataset.et !== undefined ? { et: S.pjEt } : {});
+      case 'pj-soltar': { const l = a.dataset.id ? pjLancs(p).find(x => x.id === a.dataset.id) : pjSoltos(p)[0]; return l && pjLigarSolto(p, l); }
       case 'pj-ag-pagar': a.disabled = true; return pjAgPagar(a.dataset.id);
-      case 'pj-agendar': return i && pjAgendarSheet(p, i);
       case 'pj-orc': return i && (!p.fim_em || a.dataset.id) && pjOrcSheet(p, i, (i.orcs || []).find(o => o.id === a.dataset.id));
-      case 'pj-fechar': { const o = i && (i.orcs || []).find(x => x.id === a.dataset.id); return o && pjAgendarSheet(p, i, o); }
+      case 'pj-fechar': { const o = i && (i.orcs || []).find(x => x.id === a.dataset.id); return o && pjLancarSheet(p, { item: i, orc: o }); }
       case 'pj-reabrir': { if (!i) return; const x = itInfo(p, i);
         if (!a.dataset.c) { a.dataset.c = '1'; a.textContent = x.ag.length ? `Confirmar? ${x.ag.length === 1 ? 'A conta sai' : `As ${x.ag.length} contas saem`} de A pagar` : 'Confirmar?'; return; }
         a.disabled = true; try { await itLimparAg(x.ag); } catch (e) { toast('Não consegui tirar de A pagar: ' + (e.message || e)); return refresh(); }
@@ -1768,7 +1883,7 @@
       case 'pl-novo': return plForm(p, null, { t: S.pjIt.t, v: S.pjIt.v, parte: S.pjIt.parte });
       case 'pl-abrir': { const q = pjPlanos(p).find(x => x.id === a.dataset.id); return q && plSheet(p, q); }
       case 'pj-guardar': return pjGuardarSheet(p);
-      case 'pj-gastar': return pjGastarSheet(p);
+      case 'pj-gastar': return lig(p).it ? pjLancarSheet(p) : pjGastarSheet(p);
       case 'pj-parte': return pjParteSheet(p, a.dataset.id);
       case 'pj-todos': S.pjTodos = !S.pjTodos; return render();
       case 'pj-extra': return pjEditar(p.id, q => { const e = a.dataset.e; q.ex.on = q.ex.on.includes(e) ? q.ex.on.filter(x => x !== e) : pjModelo(q).x.map(x => x[0]).filter(x => x === e || q.ex.on.includes(x)); });
@@ -6103,6 +6218,7 @@
     if (t.dataset.destino) { F.conta_destino_id = t.dataset.destino; if (!F.id) { F.pane = null; renderLancSheet(body); return; } $$('[data-destino]', body).forEach(b => b.classList.toggle('on', b.dataset.destino === F.conta_destino_id)); return; }
     syncForm(body);
     if (t.dataset.tipo) { F.tipo = t.dataset.tipo; F.showAll = false; if (['conta', 'para', 'onde'].includes(F.pane)) F.pane = null; if (F.tipo !== 'despesa') F.parte = null; if (!F.id && F.tipo !== 'despesa' && F.cartao) { F.cartao = null; F.cartaoNovo = false; F.pago = F.data <= hoje(); } if (F.categoria_id) { const c = catMap()[F.categoria_id]; const tt = c && topCat(c).tipo; if (F.tipo === 'transferencia' || (F.tipo === 'receita') !== (tt === 'receita')) F.categoria_id = null; } if (!F.id && F.lado === 'obra') aplicarContaObra(); renderLancSheet(body); return; }
+    if (t.dataset.lado && F.tipo === 'despesa' && !F.id && lig(pjPor(t.dataset.lado) || {}).it) { syncForm(body); const q = pjPor(t.dataset.lado), d = { v: F.cents / 100, t: F.descricao, d: F.data, onde: F.cartao ? 'c:' + F.cartao : F.conta_id && !contaObra(F.conta_id) ? F.conta_id : undefined }; return pjLancarSheet(q, d); }
     if (t.dataset.lado) { escolherLado(t.dataset.lado); renderLancSheet(body); return; }
     if (t.dataset.proj) { F.proj = F.proj === t.dataset.proj ? null : t.dataset.proj; F.parte = null; renderLancSheet(body); return; }
     if (t.dataset.parte) { F.parte = F.parte === t.dataset.parte ? null : t.dataset.parte; if (F.pane === 'onde' && F.parte) F.pane = null; renderLancSheet(body); return; }
