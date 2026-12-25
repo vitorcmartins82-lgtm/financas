@@ -1740,3 +1740,13 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ps-ln { display: flex; align-items: center; border-bottom: 1px solid var(--line); } .ps-ln:last-child { border-bottom: 0; } .ps-ln .et-ln { flex: 1; min-width: 0; border-bottom: 0; } .ps-ln .ps-ct { padding-right: 12px; }
 .ps-ct { display: flex; gap: 8px; flex: none; } .ct { width: 44px; height: 44px; display: grid; place-items: center; border: 2px solid var(--stk, #141414); border-radius: 14px; background: var(--card-2); color: var(--text); } .ct svg { width: 23px; height: 23px; } .ct.zap { background: #4cb563; color: #141414; } .ct-mais { width: auto; padding: 0 10px; border-style: dashed; font-size: 13px; font-weight: 600; }
 .or-c:has(.ps-ct) { flex-wrap: wrap; } .or-c:has(.ps-ct) > :first-child { flex: 1 1 100%; } .ct-b { display: flex; align-items: center; justify-content: center; gap: 8px; } .ct-b svg { width: 22px; height: 22px; }
+
+/* v2.60: conta do controle separado, visível e fora da soma */
+.pr-sep { margin: 0 18px 14px; padding-top: 10px; border-top: 1px dashed currentColor; font-size: 13px; }
+.pr-sep > span { opacity: .85; }
+.pr-sep button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 0; background: none; border: 0; color: inherit; font: inherit; font-size: 15px; text-align: left; }
+.pr-sep .cn { flex: 1; min-width: 0; }
+.pr-sep em, .ln-conta em { font-style: normal; }
+.ln-conta { gap: 10px; }
+.ln-conta .cn { flex: 1; min-width: 0; text-align: left; }
+.ln-conta small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
