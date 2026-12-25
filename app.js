@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.55.0';
+  const VERSION = '2.56.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -820,7 +820,7 @@
     if (view === 'porcat' && !['porcat', 'catdet'].includes(S.view)) { S.pcVolta = S.view === 'fixas' || S.view === 'categorias' || S.view === 'painel' || S.view === 'mais' || S.view === 'mes' ? S.view : 'lancamentos'; S.fatia = { ...S.fatia, pc: null }; }
     if (view === 'gordura' && S.view !== 'lancamentos') S.goVolta = 'mais';
     S.view = view;
-    if (view !== 'lancamentos') { S.lnBusca = false; S.busca = ''; S.buscaRes = null; }
+    if (view !== 'lancamentos') { S.lnVer = null; S.lnBusca = false; S.busca = ''; S.buscaRes = null; }
     history.replaceState(null, '', '#' + (view === 'lancamentos' && jeitoNovo() && S.caixa === 'obra' ? 'caixaobra' : view));
     render();
     window.scrollTo(0, 0);
@@ -4208,15 +4208,31 @@
     });
     return [...abertas, ...out];
   }
-  function lnDados(mm, lista = S.lancMes) {
+  // dinheiro do controle separado que só passa pela sua conta: gasto dele pago por você, reembolso e transferência para a conta dele
+  const TAGS_OBRA = ['obra', 'emprestimo-obra', 'obra-a-reembolsar', 'reembolsado-obra'];
+  const lnDaObra = (l, ids) => recurso('obra') && (isObra(l, ids) || (l.etiquetas || []).some(e => TAGS_OBRA.includes(e)) || (l.tipo === 'transferencia' && contaObra(l.conta_id) !== contaObra(l.conta_destino_id)));
+  // o que somar em Lançamentos: meu (sem o controle separado) | obra (só ele) | tudo (o que passou pela sua conta)
+  const lnVer = () => recurso('obra') && S.lnVer || 'meu';
+  function lnSepara(xs, ver) {
+    if (ver !== 'meu' || S.caixa !== 'pessoal' || !recurso('obra')) return apSepara(xs);
+    const idsO = obraIds(), meus = new Set(apContas().map(c => c.id)), dela = xs.filter(l => lnDaObra(l, idsO)), fora = new Set(dela), R = apSepara(xs.filter(l => !fora.has(l)));
+    dela.forEach(l => {
+      const entra = l.tipo === 'transferencia' ? meus.has(l.conta_destino_id) : l.tipo === 'receita'; if (!meus.has(l.conta_id) && !(l.tipo === 'transferencia' && entra)) return;
+      const E = R[entra && !tagCartao(l) ? 'receber' : 'pagar'].extra; (E.obra = E.obra || []).push(l);
+    });
+    return R;
+  }
+  function lnDados(mm, lista = S.lancMes, ver = lnVer()) {
     const m0 = mesDe(hoje()), { ini, fim } = mesRange(mm); if (!lista) return null;
     const pend = mm >= m0 ? apItens(mm) : lista.filter(l => !l.pago); if (!pend) { apCarregar(mm); return null; }
     const pagos = lista.filter(l => l.pago && l.data >= ini && l.data <= fim), acertos = pagos.filter(isAjuste);
-    const F = apSepara(apLiquida(pagos.filter(l => !isAjuste(l)))), A = apSepara(mm >= m0 ? pend.filter(l => apDoMes(l, mm)) : apLiquida(pend)), X = apSepara(acertos);
+    const F = lnSepara(apLiquida(pagos.filter(l => !isAjuste(l))), ver), A = lnSepara(mm >= m0 ? pend.filter(l => apDoMes(l, mm)) : apLiquida(pend), ver), X = apSepara(acertos);
     const soma = xs => r2(xs.reduce((t, x) => t + +x.valor, 0)), R = {};
     ['receber', 'pagar'].forEach(k => {
       const fe = lnFaturas(F[k].itens).sort((a, b) => b.data.localeCompare(a.data)), fa = A[k].itens.sort((a, b) => a.data.localeCompare(b.data)), extra = {};
       [F[k].extra, A[k].extra].forEach(E => Object.keys(E).forEach(e => { extra[e] = (extra[e] || []).concat(E[e]); }));
+      // a fatura aparece sem as compras do controle separado: diz quanto ficou de fora
+      (extra.obra || []).forEach(l => { const f = tagCartao(l) && [...fe, ...fa].find(x => x.fatura && x.tag === tagCartao(l) && x.data === l.data && !!x.pago === !!l.pago); if (f) f.fora = r2((f.fora || 0) + (l.tipo === 'receita' ? -l.valor : +l.valor)); });
       const ac = X[k].itens; if (ac.length) extra.acerto = ac;
       R[k] = { feito: fe, falta: fa, extra, crus: [...F[k].crus, ...A[k].crus], tFeito: soma(fe), tFalta: soma(fa), atr: fa.filter(x => x.data < hoje()).length };
     });
@@ -4270,7 +4286,7 @@
     const m = catMap(), cm = contaMap(), h = hoje(), ent = o.lado ? o.lado === 'receber' : x.tipo === 'receita', atr = !x.pago && x.data < h;
     const dia = `<span class="ln-dia"><b>${fmtCurto(x.data)}</b><small>${x.data.slice(0, 4)}</small></span>`;
     let nome, sub, ac, vz = 0;
-    if (x.fatura) { nome = 'Fatura ' + nomeCartao(x.tag); sub = `${x.n} compra${x.n > 1 ? 's' : ''}`; ac = `data-action="ver-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}"`; }
+    if (x.fatura) { nome = 'Fatura ' + nomeCartao(x.tag); sub = `${x.n} compra${x.n > 1 ? 's' : ''}${Math.abs(x.fora || 0) > 0.004 ? ` · sem ${fmt(x.fora)} de ${esc(CX())}` : ''}`; ac = `data-action="ver-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}"`; }
     else {
       nome = x.tipo === 'transferencia' ? x.descricao || 'Transferência' : lnNome(x) || catLabel(x.categoria_id, m);
       sub = x.tipo === 'transferencia' ? `${esc(cm[x.conta_id]?.nome || '?')} → ${esc(cm[x.conta_destino_id]?.nome || '?')}` : x.virtual ? 'conta fixa' : isObra(x) ? (o.edita ? esc(cm[x.conta_id]?.nome || '') : '') : esc((m[x.categoria_id] || {}).nome || 'A classificar');
@@ -4300,10 +4316,22 @@
     return `<div class="ln-duo">${b('receber', '↓', 'Entradas', 'já entrou na conta', 'ainda vai entrar')}${b('pagar', '↑', 'Saídas', 'já saiu da conta', 'ainda vai sair')}</div>`;
   }
   const lnCaixa = () => { const dv = dividaObra(); return `<div class="ln-cx"><span>${CXi()} ${esc(CX())} tem hoje</span><b class="num">${fmt(saldoObra())}</b>${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}</div>`; };
+  const LN_VER = { meu: 'Só o seu dinheiro', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
+  const lnFiltro = () => !recurso('obra') ? '' : `<div class="pl-modos ln-ver" role="group" aria-label="O que somar">${[['meu', 'Só meu'], ['obra', esc(CXc())], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${lnVer() === k ? 'on' : ''}" data-action="ln-ver" data-v="${k}" aria-pressed="${lnVer() === k}">${n}</button>`).join('')}</div><p class="ln-dica ln-ver-d">${LN_VER[lnVer()]}</p>`;
+  // discreto: quanto do controle separado passou pela sua conta e ficou fora da soma
+  function lnFora(R) {
+    const t = k => r2((R[k].extra.obra || []).reduce((s, l) => s + (l.tipo === 'receita' && tagCartao(l) ? -l.valor : +l.valor), 0)), e = t('receber'), p = t('pagar');
+    return e || p ? `<button class="ln-link ln-fora" data-action="ln-ver" data-v="tudo"><span>${CXi()} ${esc(CX())} fora desta soma<small>${[e && `entrou ${fmt(e)}`, p && `saiu ${fmt(p)}`].filter(Boolean).join(' · ')}</small></span><em>somar ›</em></button>` : '';
+  }
   function viewLn() {
+    // o filtro "obra" mostra os números da tela do controle separado sem sair de Lançamentos
+    if (S.caixa === 'pessoal' && lnVer() === 'obra' && !S.lnBusca && !S.busca) { S.caixa = 'obra'; try { return lnTela(true); } finally { S.caixa = 'pessoal'; } }
+    return lnTela(false);
+  }
+  function lnTela(filtrada) {
     const mm = S.mes, R = lnDados(mm), lado = S.lnLado, obra = S.caixa === 'obra', nm = mesCurto(mm), m = catMap();
     const busca = S.lnBusca || S.busca;
-    const cab = `${topbar(obra ? esc(CX()) : 'Lançamentos', obra ? 'Dinheiro separado do seu' : '', obra ? '' : `<button class="icon-btn" data-action="ln-busca" aria-label="Buscar" aria-pressed="${!!busca}">${busca ? ICON.x : ICON.search}</button>`, obra ? 'projetos' : '')}
+    const tela = obra && !filtrada, cab = `${topbar(tela ? esc(CX()) : 'Lançamentos', tela ? 'Dinheiro separado do seu' : '', tela ? '' : `<button class="icon-btn" data-action="ln-busca" aria-label="Buscar" aria-pressed="${!!busca}">${busca ? ICON.x : ICON.search}</button>`, tela ? 'projetos' : '')}
       ${busca ? `<label class="search">${ICON.search}<input id="busca" type="search" placeholder="Nome, lugar ou #etiqueta, em todos os meses" value="${esc(S.busca)}" autocomplete="off"></label><div id="ln-res">${lnResultado()}</div>` : ''}`;
     if (busca) return cab;
     const nav = `${caixaSeg()}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
@@ -4317,9 +4345,9 @@
     } else {
       const nc = obra ? 0 : S.atual.filter(l => noCaixa(l) && isAClassificar(l, m)).length;
       corpo = `<p class="ln-dica">Toque em Entradas ou Saídas para ver a lista com as datas.</p>
-        ${obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `${mm >= mesDe(hoje()) ? cardAPagar(apItens(mm), mm) : ''}<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
+        ${obra && !tela ? '<button class="ln-link" data-go="caixaobra"><span>Cartão, trocar de lado e ajustes</span><em>abrir ›</em></button>' : obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `${mm >= mesDe(hoje()) ? cardAPagar(apItens(mm), mm) : ''}<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
     }
-    return `${cab}${nav}${obra ? lnCaixa() : ''}${lnDuo(R)}${corpo}`;
+    return `${cab}${nav}${tela ? '' : lnFiltro()}${obra ? lnCaixa() : ''}${lnDuo(R)}${!obra && lnVer() === 'meu' && !lado ? lnFora(R) : ''}${corpo}`;
   }
   function lnResultado() {
     if (S.busca.length < 2) return '<div class="empty">Escreva pelo menos 2 letras.</div>';
@@ -4360,7 +4388,7 @@
   // por que o gasto do mês não é igual ao que sai da conta: cada diferença com nome, e a soma sempre fecha
   function gastoPonte(mm) {
     const H = S.pcHist && S.pcHist.lista; if (!H) return null; const m = catMap(), cm = contaMap(), ids = obraIds();
-    const R = lnDados(mm, H.map(l => l._o || l).filter(l => mesDe(l.data) === mm)); if (!R) return null;
+    const R = lnDados(mm, H.map(l => l._o || l).filter(l => mesDe(l.data) === mm), 'meu'); if (!R) return null;
     const val = l => l.tipo === 'receita' && tagCartao(l) ? -l.valor : +l.valor;
     const A = new Map(H.filter(l => mesDe(l.data) === mm && ehGasto(l, m, ids)).map(l => [l.id, l])), B = new Map(R.pagar.crus.map(l => [l.id, l])), D = {};
     const poe = (k, v) => { D[k] = r2((D[k] || 0) + v); };
@@ -4431,6 +4459,7 @@
   }
   function lnAcao(a) {
     switch (a.dataset.action) {
+      case 'ln-ver': S.lnVer = a.dataset.v; return render();
       case 'ln-lado': S.lnLado = S.lnLado === a.dataset.l ? null : a.dataset.l; return render();
       case 'ln-busca': { const on = !(S.lnBusca || S.busca); S.lnBusca = on; S.busca = ''; S.buscaRes = null; render(); if (on) $('#busca').focus(); return; }
       case 'ln-pessoa': return lnPessoa(a.dataset.id);
