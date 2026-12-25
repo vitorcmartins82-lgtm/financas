@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.56.0';
+  const VERSION = '2.57.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -212,6 +212,7 @@
           const t = termo.replace(/[%_,()]/g, ' ').trim();
           return q(sb.from('lancamentos').select('*').or(`descricao.ilike.%${t}%,observacao.ilike.%${t}%`).order('data', { ascending: false }).limit(200));
         },
+        porFixa: id => q(sb.from('lancamentos').select('*').eq('fixa_id', id).order('data', { ascending: false }).limit(500)),
         porEtiqueta: tag => q(sb.from('lancamentos').select('*').contains('etiquetas', [tag]).order('data', { ascending: false }).limit(500)),
         async todos() { const out = []; for (let i = 0; i < 200000; i += 1000) { const r = await q(sb.from('lancamentos').select('*').order('data').order('id').range(i, i + 999)); out.push(...r); if (r.length < 1000) break; } return out; },
         async totaisCategorias(ids) {
@@ -402,6 +403,7 @@
         pendentes: async ate => clone(db.lanc.filter(l => !l.pago && l.data <= ate)).sort((a, b) => a.data.localeCompare(b.data)),
         uso: async desde => { const m = {}; db.lanc.filter(l => l.data >= desde && l.categoria_id).forEach(l => { m[l.categoria_id] = (m[l.categoria_id] || 0) + 1; }); return m; },
         busca: async t => { const s = t.toLowerCase(); return clone(db.lanc.filter(l => (l.descricao || '').toLowerCase().includes(s) || (l.observacao || '').toLowerCase().includes(s))).sort(sortLanc).slice(0, 200); },
+        porFixa: async id => clone(db.lanc.filter(l => l.fixa_id === id)).sort(sortLanc),
         porEtiqueta: async tag => clone(db.lanc.filter(l => (l.etiquetas || []).includes(tag))).sort(sortLanc),
         todos: async () => clone(db.lanc).sort((a, b) => a.data.localeCompare(b.data)),
         totaisCategorias: async ids => db.lanc.filter(l => l.pago && ids.includes(l.categoria_id)).reduce((t, l) => { if (l.tipo === 'receita') t.rec += +l.valor; else if (l.tipo === 'despesa') t.desp += +l.valor; return t; }, { rec: 0, desp: 0 }),
@@ -838,23 +840,30 @@
   const r2 = v => Math.round((+v || 0) * 100) / 100;
   const fmtP = v => { const n = r2(v); return n % 1 ? fmt(n) : fmt(n).replace(/,00$/, ''); }; // nos projetos, valor redondo sem centavos
   const pjTag = (l, k) => { const t = (l.etiquetas || []).find(x => x.startsWith(k + ':')); return t ? t.slice(k.length + 1) : null; };
-  const semTagProj = ts => (ts || []).filter(t => !/^(proj|parte):/.test(t));
+  const semTagProj = ts => (ts || []).filter(t => !/^(proj|parte|plano):/.test(t));
   const pjPor = id => (S.projetos || []).find(p => p.id === id) || null;
   const pjAtivos = () => (S.projetos || []).filter(p => !p.fim_em);
   const pjModelo = p => ART.MD[p.mod] || ART.MD.zero;
   const pjLancs = p => (S.pjLanc || {})[p.id] || [];
-  const pjValor = l => l.tipo === 'despesa' ? +l.valor : l.tipo === 'receita' ? -l.valor : 0;
+  const pjValor = l => l.tipo === 'despesa' ? +l.valor : 0; // receita do projeto é entrada (pjConta().ent), não desconta do gasto
   const pjGasto = (p, parte) => r2(pjLancs(p).filter(l => parte === undefined || (p.partes.some(x => x.id === pjTag(l, 'parte')) ? pjTag(l, 'parte') : null) === parte).reduce((t, l) => t + pjValor(l), 0));
   function pjConta(p) {
-    const h = hoje(), total = +p.total || 0, sv = r2((p.guardado || []).reduce((t, g) => t + +g.v, 0)), sp = pjGasto(p), apagar = r2(pjLancs(p).filter(l => !l.pago).reduce((t, l) => t + pjValor(l), 0));
-    const base = sv > 0 ? sv : total, tem = r2(base - sp), falta = Math.max(0, r2(total - sv)), dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+    const h = hoje(), total = +p.total || 0, sv = r2((p.guardado || []).reduce((t, g) => t + +g.v, 0)), sp = pjGasto(p), soma = pago => r2(pjLancs(p).filter(l => l.tipo === 'receita' && !!l.pago === pago).reduce((t, l) => t + +l.valor, 0)), ent = soma(true), areceber = soma(false), junto = r2(sv + ent), apagar = r2(pjLancs(p).filter(l => !l.pago).reduce((t, l) => t + pjValor(l), 0));
+    // com parcelas o dinheiro vai entrando mês a mês: a conta é contra o total, e não contra o que já foi separado
+    const cx = junto > 0 && !pjPlanos(p).length, base = cx ? junto : total, tem = r2(base - sp), falta = Math.max(0, r2(total - junto)), dias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
     const rolando = !!(p.ini && p.fim && p.ini <= h && h <= p.fim), resta = rolando ? dias(h, p.fim) + 1 : 0;
-    return { total, sv, sp, apagar, tem, falta, rolando, dia: rolando ? Math.max(0, Math.floor(tem / resta)) : 0, nDia: rolando ? dias(p.ini, h) + 1 : 0, nDias: rolando ? dias(p.ini, p.fim) + 1 : 0, meses: p.ini && p.ini > h ? Math.max(1, mesesAte(p.ini.slice(0, 7))) : 0 };
+    return { cx, total, sv, ent, areceber, junto, sp, apagar, tem, falta, rolando, dia: rolando ? Math.max(0, Math.floor(tem / resta)) : 0, nDia: rolando ? dias(p.ini, h) + 1 : 0, nDias: rolando ? dias(p.ini, p.fim) + 1 : 0, meses: p.ini && p.ini > h ? Math.max(1, mesesAte(p.ini.slice(0, 7))) : 0 };
   }
   async function carregarProjLanc(ids) {
     const novo = { ...(S.pjLanc || {}) };
     await Promise.all(ids.map(async id => { try { novo[id] = await api.lanc.porEtiqueta('proj:' + id); } catch (e) { console.warn('projeto', e); } }));
-    S.pjLanc = novo;
+    // parcela ligada a uma conta fixa: o lançamento já existe por causa da fixa. Quando é paga, conta no projeto; nada é gravado nela.
+    const fx = { ...(S.pjFx || {}) }, planos = ids.flatMap(id => { const p = pjPor(id); return p ? pjPlanos(p).filter(q => q.fx).map(q => ({ id, q })) : []; });
+    await Promise.all(planos.map(async ({ id, q }) => { try {
+      const ls = fx[q.fx] = await api.lanc.porFixa(q.fx), ja = new Set((novo[id] || []).map(l => l.id));
+      novo[id] = [...(novo[id] || []), ...ls.filter(l => l.pago && !ja.has(l.id) && !pjTag(l, 'proj')).map(l => ({ ...l, etiquetas: [...(l.etiquetas || []), 'proj:' + id, ...(q.parte ? ['parte:' + q.parte] : [])] }))].sort((x, y) => y.data.localeCompare(x.data));
+    } catch (e) { console.warn('parcelas do projeto', e); } }));
+    S.pjFx = fx; S.pjLanc = novo;
   }
   // sempre parte da lista que está no servidor: outro aparelho pode ter mudado o projeto. Se a leitura falhar, não grava nada.
   async function pjMudar(fn, msg, desfazer) {
@@ -902,8 +911,8 @@
     return `<div class="bx-ini"><div class="bx-ini-c">${ART.scn.casa()}<div>${ART.bich(f.m, calmo ? '' : f.a || '', calmo ? '' : f.t || '')}</div></div><div class="bx-ini-f"><q>${f.q}</q><p><b>Dica:</b> ${f.d}</p><div class="bx-fb">${f.go ? `<button ${jogoGo(f.go)}>Ver isso ›</button>` : ''}${fs.length > 1 ? `<button data-action="bx-mais">${calmo ? 'Próximo aviso' : 'Fala mais'}</button>` : ''}</div></div></div>`;
   }
   function pjCard(p) {
-    const k = pjConta(p), mx = Math.max(k.total, k.sv, k.sp, 1);
-    return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.sv ? `ainda tenho ${fmtP(k.tem)}` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.sv ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
+    const k = pjConta(p), mx = Math.max(k.total, k.junto, k.sp, 1);
+    return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.cx ? `ainda tenho ${fmtP(k.tem)}` : pjPlanos(p).length ? `faltam ${fmtP(k.tem)} para o total` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.cx ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
   }
   // ---------- colchão: é a meta de reserva que já existe em Metas, com lugar próprio em Projetos ----------
   const metaReserva = () => (S.metas || []).find(x => /reserva|emerg|colch/i.test(x.nome));
@@ -974,34 +983,35 @@
     return falasProjeto2(p, k, M, base);
   }
   function falasProjeto2(p, k, M, base) {
-    if (k.tem < 0) return [{ m: 'calmo', q: `Passou um pouco do que você ${k.sv ? 'guardou' : 'planejou'}. Acontece.`, d: k.sv ? `Faltam ${fmtP(-k.tem)}. Dá para guardar esse valor ou cortar algo que ainda não foi pago.` : `Passou ${fmtP(-k.tem)}. Dá para cortar algo que ainda não foi pago ou aumentar o total em Mudar.` }];
+    if (k.tem < 0) return [{ m: 'calmo', q: `Passou um pouco do que você ${k.cx ? 'guardou' : 'planejou'}. Acontece.`, d: k.cx ? `Faltam ${fmtP(-k.tem)}. Dá para guardar esse valor ou cortar algo que ainda não foi pago.` : `Passou ${fmtP(-k.tem)}. Dá para cortar algo que ainda não foi pago ou aumentar o total em Mudar.` }];
     if (k.rolando) { const f = { ...base, m: 'oculos', q: 'Chegou o dia! Eu só vim pela comida.', d: `Dá para gastar até ${fmtP(k.dia)} por dia, de hoje até ${fmtCurto(p.fim)}, sem passar.` };
       if (k.dia < k.total / k.nDias * 0.4) return [{ ...f, m: 'calmo', q: 'Vamos com calma nos próximos dias.' }];
       return [f, ...M.l.map(([m, q, d]) => ({ ...base, m, q, d }))]; }
     const guardar = k.meses && k.falta ? ` Guardando ${fmtP(Math.ceil(k.falta / k.meses))} por mês, fecha até ${fmtCurto(p.ini)}.` : '';
     const f = !k.falta ? { ...base, m: 'come', q: 'Fechou! Vou fingir que eu ajudei.', d: 'Você guardou tudo que planejou. O que entrar a mais vira folga.' }
-      : k.sv ? { ...base, m: 'maroto', q: `Estou de olho nesses ${fmtP(k.tem)}. De olho, não de boca.`, d: `Faltam ${fmtP(k.falta)}.${guardar}` }
+      : k.junto ? { ...base, m: 'maroto', q: `Estou de olho nesses ${fmtP(k.cx ? k.tem : k.junto)}. De olho, não de boca.`, d: `Faltam ${fmtP(k.falta)}.${guardar}` }
       : { ...base, m: 'maroto', q: 'Projeto novinho e nem uma moeda para eu morder.', d: `${guardar.trim() || 'Comece com qualquer valor. Até R$ 20 já tira o projeto da conversa.'}` };
     return [f, ...M.l.map(([m, q, d]) => ({ ...base, m, q, d }))];
   }
   function viewProjeto() {
     const p = pjPor(S.pjId); if (!p) return viewProjetos();
-    const k = pjConta(p), fs = falasProjeto(p, k), f = bxVez(fs), pr = Math.min(1, k.total ? k.sv / k.total : 0), x = k.rolando ? 0.5 : pr * 0.92, mx = Math.max(k.total, k.sv, k.sp, 1), pc = v => Math.max(0, Math.min(100, v / mx * 100));
-    const placa = p.fim_em ? 'Encerrado' : k.rolando ? `Dia ${k.nDia} de ${k.nDias}` : pr >= 1 ? 'Tudo guardado!' : k.sv ? `${Math.floor(pr * 100)}% guardado` : k.sp ? `${Math.round(k.sp / (k.total || 1) * 100)}% gasto` : 'Vamos começar';
+    const k = pjConta(p), fs = falasProjeto(p, k), f = bxVez(fs), pr = Math.min(1, k.total ? k.junto / k.total : 0), x = k.rolando ? 0.5 : pr * 0.92, mx = Math.max(k.total, k.junto, k.sp, 1), pc = v => Math.max(0, Math.min(100, v / mx * 100));
+    const placa = p.fim_em ? 'Encerrado' : k.rolando ? `Dia ${k.nDia} de ${k.nDias}` : pr >= 1 ? (k.ent ? 'Entrou tudo!' : 'Tudo guardado!') : k.junto ? `${Math.floor(pr * 100)}% ${k.ent ? 'entrou' : 'guardado'}` : k.sp ? `${Math.round(k.sp / (k.total || 1) * 100)}% gasto` : 'Vamos começar';
     const partes = p.partes.map((c, i) => ({ c, i, v: pjGasto(p, c.id) })), solto = pjGasto(p, null), ls = pjLancs(p), m = catMap(), cm = contaMap(), n = S.pjTodos ? ls.length : 5;
-    const abertos = pjItens(p).filter(i => !i.k).length, abas = `<div class="seg bx-abas"><button class="${S.pjAba === 'itens' ? '' : 'on'}" data-action="pj-aba" data-a="resumo">Dinheiro</button><button class="${S.pjAba === 'itens' ? 'on' : ''}" data-action="pj-aba" data-a="itens">Itens${abertos ? ` (${abertos})` : ''}</button></div>`;
-    const temSolto = ls.some(l => !p.partes.some(q => q.id === pjTag(l, 'parte')));
+    const abertos = pjItens(p).filter(i => !i.k).length + pjPlanos(p).filter(q => plInfo(p, q).datas.length).length, abas = `<div class="seg bx-abas"><button class="${S.pjAba === 'itens' ? '' : 'on'}" data-action="pj-aba" data-a="resumo">Até agora</button><button class="${S.pjAba === 'itens' ? 'on' : ''}" data-action="pj-aba" data-a="itens">Planejado${abertos ? ` (${abertos})` : ''}</button></div>`;
+    const temSolto = ls.some(l => l.tipo === 'despesa' && !p.partes.some(q => q.id === pjTag(l, 'parte')));
     return `${topbar(esc(p.nome), '', `<button class="icon-btn" data-action="pj-mudar" aria-label="Mudar o projeto">✏️</button>`, 'projetos')}
       ${bxCena(ART.scn[ART.scn[p.mod] ? p.mod : 'zero'](), placa, x, f)}${bxFala(f, x, fs.length > 1)}
       ${abas}${S.pjAba === 'itens' ? viewProjItens(p) : `
-      <div class="card bx-c"><span>${k.sv ? 'Ainda tenho' : 'Ainda posso gastar'}</span><div class="bx-big num ${k.tem < 0 ? 'neg' : 'pos'}">${k.tem < 0 ? '−' : ''}${fmtP(Math.abs(k.tem))}</div>
-        <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.sv ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
-        <div class="bx-tri"><div><span>Planejei</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">Guardei</span><b class="num">${fmtP(k.sv)}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(k.sp)}</b></div></div>
-        ${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>
-      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-guardar">Guardei</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
+      <div class="card bx-c"><span>${k.cx ? 'Ainda tenho' : pjPlanos(p).length ? 'Falta para o total' : 'Ainda posso gastar'}</span><div class="bx-big num ${k.tem < 0 ? 'neg' : 'pos'}">${k.tem < 0 ? '−' : ''}${fmtP(Math.abs(k.tem))}</div>
+        <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.cx ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
+        <div class="bx-tri"><div><span>Planejei</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">${k.ent ? 'Entrou' : 'Guardei'}</span><b class="num">${fmtP(k.junto)}</b></div><div><span class="s">Gastei</span><b class="num">${fmtP(k.sp)}</b></div></div>
+        ${k.junto && !k.cx ? `<small class="muted">${k.junto >= k.sp ? `Do que entrou, sobram ${fmtP(r2(k.junto - k.sp))}.` : `Saíram ${fmtP(r2(k.sp - k.junto))} a mais do que entrou.`}</small>` : ''}${k.ent && k.sv ? `<small class="muted">Entrou soma ${fmtP(k.ent)} que você recebeu e ${fmtP(k.sv)} que separou.</small>` : ''}${k.areceber > 0.004 ? `<small class="muted">Ainda vai entrar ${fmtP(k.areceber)}.</small>` : ''}${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>
+      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
+      ${plResumo(p)}
       <div class="section-title">Para onde vai</div>
       <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} planejados` : `de ${fmtP(c.v)} planejados`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>
-      ${ls.length ? `<div class="section-title">Gastos do projeto</div><div class="list">${ls.slice(0, n).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar os ${ls.length} gastos`}</button>` : ''}` : ''}
+      ${ls.length ? `<div class="section-title">${k.ent || k.areceber ? 'Entradas e gastos do projeto' : 'Gastos do projeto'}</div><div class="list">${ls.slice(0, n).map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar todos (${ls.length})`}</button>` : ''}` : ''}
       ${p.ex.on.map(e => pjExtra(p, e)).join('')}
       <button class="btn ghost bx-cheio" data-go="proj-extras">${p.ex.on.length ? 'Mudar os extras' : 'Quero mais coisas neste projeto'}</button>`}`;
   }
@@ -1009,19 +1019,22 @@
   const pjItens = p => p.itens || [];
   function pjItensConta(p) {
     const its = pjItens(p), abertos = its.filter(i => !i.k), falta = r2(abertos.reduce((t, i) => t + (+i.v || 0), 0));
-    return { its, abertos, feitos: its.filter(i => i.k), falta, semPreco: abertos.filter(i => !i.v).length, sobra: r2(pjConta(p).tem - falta) };
+    const k = pjConta(p), parc = r2(pjPlanos(p).reduce((t, q) => t + plInfo(p, q).falta, 0)), comP = pjPlanos(p).length > 0;
+    return { parc, comP, total: r2(falta + parc), sobra: r2(k.tem - falta - parc), its, abertos, feitos: its.filter(i => i.k), falta, semPreco: abertos.filter(i => !i.v).length };
   }
   function viewProjItens(p) {
     const I = pjItensConta(p), D = S.pjIt = S.pjIt && S.pjIt.id === p.id ? S.pjIt : { id: p.id, t: '', v: '', parte: '' };
     const sug = (ART.ITENS[p.mod] || ART.ITENS.zero).filter(t => !I.its.some(i => semAcento(i.t) === semAcento(t)));
     const linha = i => { const pt = p.partes.find(x => x.id === i.parte); return `<div class="bx-it"><button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-it-ok" data-id="${i.id}">${i.k ? '✓' : ''}</button><button class="bx-itm" data-action="pj-it-abrir" data-id="${i.id}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b><span class="num ${i.v ? '' : 'muted'}">${i.v ? fmtP(i.v) : 'sem preço'}</span>${pt || i.n ? `<small>${[pt && pt.n, i.n].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</button></div>`; };
-    return `${p.fim_em ? '' : `<div class="card bx-c"><label for="it-t"><b>O que precisa comprar ou pagar?</b></label>
+    const form = `${p.fim_em ? '' : `<div class="card bx-c"><label for="it-t"><b>O que precisa comprar ou pagar?</b></label>
         <input class="input" id="it-t" data-pji="t" maxlength="80" autocomplete="off" enterkeyhint="next" placeholder="Ex.: ${esc((sug[0] || 'transporte').toLowerCase())}" value="${esc(D.t)}" style="margin-top:8px">
         <div class="bx-add"><input class="input num" id="it-v" data-pji="v" inputmode="decimal" autocomplete="off" placeholder="Quanto custa (se souber)" aria-label="Quanto custa" value="${esc(D.v)}"><button class="btn" data-action="pj-it-add">Incluir</button></div>
         ${p.partes.length ? `<div class="chips wrap it-pt" role="group" aria-label="Em qual parte">${p.partes.map(x => `<button class="chip ${D.parte === x.id ? 'on' : ''}" aria-pressed="${D.parte === x.id}" data-action="pj-it-parte" data-id="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}
-        ${!I.its.length ? `<p class="muted" style="margin-top:12px">Ou toque numa ideia:</p><div class="chips wrap">${sug.map(t => `<button class="chip it-sug" data-action="pj-it-sug" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}</div>`}
-      ${I.its.length ? `<div class="it-res ${I.sobra < 0 ? 'neg' : ''}"><div><span>Falta comprar</span><b class="num">${fmtP(I.falta)}</b></div><div><span>${I.sobra < 0 ? 'Vai passar' : 'Depois sobra'}</span><b class="num">${fmtP(Math.abs(I.sobra))}</b></div>${I.semPreco ? `<small>${I.semPreco === 1 ? '1 item ainda está sem preço' : `${I.semPreco} itens ainda estão sem preço`} e não entra${I.semPreco === 1 ? '' : 'm'} nessa conta.</small>` : ''}</div>` : bxMini('maroto', pjModelo(p).a, pjModelo(p).t, 'Lista vazia é a minha preferida: ninguém lembra de nada.', 'Anote o que falta. Eu somo e digo se cabe no projeto.')}
-      ${I.abertos.length ? `<div class="section-title">Falta</div><div class="list">${I.abertos.map(linha).join('')}</div>` : I.its.length ? '<div class="card empty" style="padding:16px">Tudo resolvido. Nada falta na lista.</div>' : ''}
+        <button class="btn ghost bx-cheio pl-add" data-action="pl-novo">É em parcelas, uma por mês</button>
+        ${!I.its.length && !I.comP ? `<p class="muted" style="margin-top:12px">Ou toque numa ideia:</p><div class="chips wrap">${sug.map(t => `<button class="chip it-sug" data-action="pj-it-sug" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}</div>`}`, resumo = `${I.its.length || I.comP ? `<div class="it-res ${I.sobra < 0 ? 'neg' : ''}"><div><span>${I.comP ? 'Falta pagar' : 'Falta comprar'}</span><b class="num">${fmtP(I.total)}</b></div><div><span>${I.sobra < 0 ? (I.comP ? 'Passa do planejado' : 'Vai passar') : 'Depois sobra'}</span><b class="num">${fmtP(Math.abs(I.sobra))}</b></div>${I.semPreco ? `<small>${I.semPreco === 1 ? '1 item ainda está sem preço' : `${I.semPreco} itens ainda estão sem preço`} e não entra${I.semPreco === 1 ? '' : 'm'} nessa conta.</small>` : ''}</div>` : bxMini('maroto', pjModelo(p).a, pjModelo(p).t, 'Lista vazia é a minha preferida: ninguém lembra de nada.', 'Anote o que falta. Eu somo e digo se cabe no projeto.')}`;
+    // com parcelas, primeiro o que falta pagar; o formulário vem depois
+    return `${I.comP ? resumo + plLista(p) + '<div class="section-title">Incluir</div>' + form : form + resumo}
+      ${I.abertos.length ? `<div class="section-title">${I.comP ? 'Uma vez só' : 'Falta'}</div><div class="list">${I.abertos.map(linha).join('')}</div>` : I.its.length ? '<div class="card empty" style="padding:16px">Tudo resolvido. Nada falta na lista.</div>' : ''}
       ${I.feitos.length ? `<div class="section-title">Já resolvi</div><div class="list it-feitos">${I.feitos.map(linha).join('')}</div>` : ''}`;
   }
   async function pjItAdd(p, t, v) {
@@ -1055,6 +1068,126 @@
         const t = $('#ie-t', body).value.trim(), v = parseMoney($('#ie-v', body).value), n = $('#ie-n', body).value.trim();
         if (!t) { b.disabled = false; return toast('Escreva o que é'); }
         if (await pjItEditar(p, i.id, x => { Object.assign(x, { t, v: v > 0 ? r2(v) : 0, n, parte }); }, 'Item salvo')) closeSheet(); else b.disabled = false; };
+    });
+  }
+
+  // ---------- parcelas planejadas (v2.57). projetos[].planos = { id, t, v, n, pagas, ini, parte, fx, desde }.
+  // Com fx, as parcelas SÃO as da conta fixa: valor, datas e pagamento vêm dela, então não contam duas vezes em A pagar nem na previsão.
+  // Sem fx, é só plano do projeto: cada parcela paga vira um lançamento com a etiqueta plano:<id>. ----------
+  const pjPlanos = p => p.planos || [];
+  const plFixa = q => q.fx ? (S.fixas || []).find(f => f.id === q.fx) || null : null;
+  const plMeses = (x, y) => (+y.slice(0, 4) - +x.slice(0, 4)) * 12 + (+y.slice(5, 7) - +x.slice(5, 7)) + 1;
+  function plInfo(p, q) {
+    const f = plFixa(q); let datas = [], n = Math.max(1, +q.n || 1), pagas;
+    if (f) {
+      const ls = ((S.pjFx || {})[f.id] || []).filter(l => l.tipo === 'despesa');
+      datas = ls.filter(l => !l.pago).map(l => ({ d: l.data, v: +l.valor }));
+      const max = f.fim ? 600 : Math.max(0, n - (+q.pagas || 0) - ls.filter(l => l.pago && (l.competencia || l.data).slice(0, 7) >= (q.desde || '')).length);
+      if (f.ativa) for (let m = f.gerada_ate ? addMeses(mesDe(f.gerada_ate), 1) : mesDe(f.inicio); datas.length < max; m = addMeses(m, 1)) { const d = diaNoMes(m, f.dia_vencimento); if (f.fim && d > f.fim) break; if (d >= f.inicio) datas.push({ d, v: +f.valor }); }
+      datas.sort((x, y) => x.d.localeCompare(y.d)); if (!f.fim) datas = datas.slice(0, max);
+      n = Math.max(n, datas.length); pagas = n - datas.length;
+    } else {
+      const feitas = pjLancs(p).filter(l => pjTag(l, 'plano') === q.id).length; pagas = Math.min(n, (+q.pagas || 0) + feitas);
+      for (let i = 0; i < n - pagas; i++) datas.push({ d: somaMeses(q.ini || hoje(), feitas + i), v: +q.v });
+    }
+    return { f, n, pagas, datas, prox: datas[0] || null, falta: r2(datas.reduce((t, x) => t + x.v, 0)), v: f ? +f.valor : +q.v };
+  }
+  function plResumo(p) {
+    const xs = pjPlanos(p).map(q => plInfo(p, q)).filter(i => i.prox); if (!xs.length || p.fim_em) return '';
+    const prox = xs.map(i => i.prox).sort((x, y) => x.d.localeCompare(y.d))[0], qt = xs.reduce((t, i) => t + i.datas.length, 0);
+    return `<button class="pl-res" data-action="pj-aba" data-a="itens"><span>Ainda vai sair em parcelas</span><b class="num">${fmtP(r2(xs.reduce((t, i) => t + i.falta, 0)))}</b><small>${qt === 1 ? 'falta 1 parcela' : `faltam ${qt} parcelas`} · próxima ${plDia(prox.d)}, ${fmt(prox.v)}</small></button>`;
+  }
+  const plDia = d => d.slice(0, 4) === hoje().slice(0, 4) ? fmtCurto(d) : `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  function plLista(p) {
+    const qs = pjPlanos(p); if (!qs.length) return '';
+    return `<div class="section-title">Em parcelas</div><div class="list">${qs.map(q => { const i = plInfo(p, q); return `<button class="pl-ln" data-action="pl-abrir" data-id="${q.id}"><b>${esc(q.t)}</b><span class="num">${i.prox ? fmt(i.v) + '/mês' : 'quitado'}</span><i class="bx-pote"><i style="width:${i.pagas / i.n * 100}%"></i></i><small>${i.pagas} de ${i.n} pagas${i.prox ? ` · próxima ${plDia(i.prox.d)}` : ''}</small></button>`; }).join('')}</div>`;
+  }
+  function plSheet(p, q) {
+    const i = plInfo(p, q), pt = p.partes.find(x => x.id === q.parte); let todas = false, tirar = false;
+    const html = () => { let ano = ''; const xs = todas ? i.datas : i.datas.slice(0, 6);
+      return `${shTit(esc(q.t))}<div class="bx-tri pl-tri"><div><span class="s">Pagas</span><b class="num">${i.pagas} de ${i.n}</b></div><div><span>Falta pagar</span><b class="num">${fmt(i.falta)}</b></div></div>
+      ${pt ? `<p class="faint bx-nota">Parte: ${esc(pt.n)}</p>` : ''}
+      <p class="muted pl-exp">${i.f ? `Vem da conta fixa <b>${esc(i.f.descricao)}</b>. Ela já aparece em A pagar, então não conta duas vezes. Quando você marcar a parcela como paga lá, ela conta aqui.` : 'Fica só no projeto: não aparece em A pagar nem na previsão. Ao pagar, toque em Paguei e o gasto é lançado.'}</p>
+      ${!i.f && i.prox && !p.fim_em ? `<button class="btn bx-cheio" data-act="pagar">Paguei a parcela ${i.pagas + 1}</button>` : ''}
+      ${xs.length ? `<div class="field-label">Próximas parcelas</div><div class="list">${xs.map((x, k) => { const a = x.d.slice(0, 4), cab = a !== ano ? `<div class="pl-ano">${a}</div>` : ''; ano = a; return `${cab}<div class="pl-pc"><span>${i.pagas + k + 1}ª</span><span>${fmtCurto(x.d)}</span><b class="num">${fmt(x.v)}</b></div>`; }).join('')}</div>${i.datas.length > 6 ? `<button class="pb-mais" data-act="todas">${todas ? 'Mostrar menos' : `Mostrar as ${i.datas.length} parcelas`}</button>` : ''}` : '<div class="card empty" style="padding:16px">Tudo pago.</div>'}
+      <div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 42%">${tirar ? 'Confirmar?' : 'Tirar'}</button><button class="btn ghost" data-act="mudar">Mudar</button></div>
+      ${i.f ? '<p class="faint bx-nota">Tirar daqui não mexe na conta fixa.</p>' : ''}`; };
+    openSheet(html(), body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        switch (b.dataset.act) {
+          case 'fechar': return closeSheet();
+          case 'todas': todas = !todas; body.innerHTML = html(); return;
+          case 'pagar': return abrirLancamento(null, { proj: p.id, plano: { id: q.id, t: `${q.t} (parcela ${i.pagas + 1}/${i.n})`, v: q.v, parte: q.parte } });
+          case 'mudar': return plForm(p, q);
+          case 'tirar': if (!tirar) { tirar = true; body.innerHTML = html(); return; }
+            b.disabled = true; if (await pjEditar(p.id, y => { y.planos = pjPlanos(y).filter(x => x.id !== q.id); }, 'Parcelas tiradas do projeto', () => pjEditar(p.id, y => { y.planos = [...pjPlanos(y), q]; }).then(plRecarregar))) { closeSheet(); await plRecarregar(p.id); } else b.disabled = false;
+        } };
+    });
+  }
+  const plRecarregar = async () => { await carregarProjLanc([S.pjId]); render(); };
+  // contas fixas que ainda não estão em nenhum projeto; as que têm data para acabar (consórcio, financiamento) vêm primeiro
+  const plLivres = menos => { const usadas = new Set((S.projetos || []).flatMap(pjPlanos).filter(x => x.id !== menos).map(x => x.fx).filter(Boolean)), tem = f => f.fim || /cons[oó]rcio|financ|empr[eé]st/i.test(f.descricao || '') ? 0 : 1;
+    return (S.fixas || []).filter(f => f.ativa && f.tipo === 'despesa' && !usadas.has(f.id) && !contaObra(f.conta_id)).sort((x, y) => tem(x) - tem(y) || x.descricao.localeCompare(y.descricao)); };
+  function plTotalFixa(f) { const c = consInfo(); return c && c.f.id === f.id && c.total ? c.total : f.fim ? plMeses(f.inicio, f.fim) : 0; }
+  function plForm(p, q, pre) {
+    const novo = !q, ii = novo ? null : plInfo(p, q), livres = plLivres(q && q.id), h = hoje();
+    const contas = S.contas.filter(c => c.ativa && !contaObra(c.id) && !contaBenef(c));
+    let D = novo ? { t: '', v: '', n: '', pagas: '', prox: diaNoMes(addMeses(mesDe(h), 1), +h.slice(8)), parte: '', fx: '', aviso: false, conta: (contas.find(c => c.id === store.get('fin_last_conta', null)) || contas[0] || {}).id, ...pre }
+      : { t: q.t, v: moneyInput(ii.v), n: ii.n, pagas: ii.pagas, prox: ii.prox ? ii.prox.d : q.ini, parte: q.parte || '', fx: ii.f ? q.fx : '', aviso: false, conta: (contas[0] || {}).id }, igual = null;
+    openSheet('', body => {
+      const ler = () => { ['t', 'v', 'n', 'pagas', 'prox', 'conta', 'fx'].forEach(k => { const el = $('#pl-' + k, body); if (el) D[k] = el.value; }); };
+      const ligar = f => { const n = plTotalFixa(f), x = plInfo(p, { fx: f.id, n: n || 600, pagas: 0, desde: mesDe(h) }); D.fx = f.id; D.t = D.t || f.descricao; D.v = moneyInput(f.valor); if (n) { D.n = n; D.pagas = f.fim ? Math.max(0, n - x.datas.length) : ''; } };
+      const des = () => { const f = D.fx && S.fixas.find(x => x.id === D.fx);
+        body.innerHTML = `${shTit(novo ? 'Despesa em parcelas' : 'Mudar as parcelas')}
+          ${livres.length ? `<label class="field-label" for="pl-fx">Já está nas suas contas fixas?</label><select class="input" id="pl-fx"><option value="">Não, é uma despesa nova</option>${livres.map(x => `<option value="${x.id}" ${x.id === D.fx ? 'selected' : ''}>${esc(x.descricao)} · ${fmt(x.valor)}</option>`).join('')}</select>` : ''}
+          <label class="field-label" for="pl-t">O que é</label><input class="input" id="pl-t" maxlength="80" autocomplete="off" placeholder="Ex.: consórcio do carro" value="${esc(D.t)}">
+          ${f ? `<p class="muted pl-exp">${fmt(f.valor)} todo dia ${f.dia_vencimento}. Valor, datas e pagamento vêm da conta fixa, para não contar duas vezes.</p>` : ''}
+          <div class="grid2">${f ? '' : `<div><label class="field-label" for="pl-v">Valor de cada uma</label><input class="input num" id="pl-v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(D.v)}"></div>`}
+            <div><label class="field-label" for="pl-n">Quantas parcelas</label><input class="input num" id="pl-n" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="Ex.: 12" value="${esc(D.n)}"></div>
+            ${f && f.fim ? '' : `<div><label class="field-label" for="pl-pagas">Já paguei</label><input class="input num" id="pl-pagas" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="0" value="${esc(D.pagas)}"></div>`}
+            ${f ? '' : `<div><label class="field-label" for="pl-prox">Próxima vence</label><input class="input" type="date" id="pl-prox" value="${esc(D.prox)}"></div>`}</div>
+          ${p.partes.length ? `<div class="field-label">Em qual parte?</div><div class="chips wrap" style="padding-top:0">${p.partes.map(x => `<button class="chip ${x.id === D.parte ? 'on' : ''}" aria-pressed="${x.id === D.parte}" data-p="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}
+          ${f || !contas.length ? '' : `<button class="pl-av" role="switch" aria-checked="${D.aviso}" data-act="aviso"><span><b>Mostrar também em A pagar</b><small>Cria uma conta fixa que termina na última parcela.</small></span><span class="switch ${D.aviso ? 'on' : ''}"></span></button>${D.aviso ? `<label class="field-label" for="pl-conta">Sai de qual conta?</label><select class="input" id="pl-conta">${contas.map(c => `<option value="${c.id}" ${c.id === D.conta ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>` : ''}`}
+          ${igual ? `<div class="card bx-c"><b>Já existe uma conta fixa com esse valor</b><p class="muted">${esc(igual.descricao)}, ${fmt(igual.valor)} todo dia ${igual.dia_vencimento}. É a mesma despesa?</p><div class="btn-row"><button class="btn" data-act="mesma">É a mesma</button><button class="btn ghost" data-act="outra">É outra</button></div></div>` : '<button class="btn bx-cheio" data-act="ok">Salvar</button>'}`;
+        const s = $('#pl-fx', body); if (s) s.onchange = () => { const v = s.value; ler(); igual = null; const x = S.fixas.find(y => y.id === v); if (x) carregarFx(v).then(() => { ligar(x); des(); }); else { D.fx = ''; des(); } }; };
+      const carregarFx = async id => { try { S.pjFx = { ...(S.pjFx || {}), [id]: await api.lanc.porFixa(id) }; } catch (e) { toast('Não consegui ler as parcelas dessa conta fixa: ' + (e.message || e)); } };
+      let certo = false; des();
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        ler();
+        if (b.dataset.p) { D.parte = D.parte === b.dataset.p ? '' : b.dataset.p; return des(); }
+        if (b.dataset.act === 'aviso') { D.aviso = !D.aviso; return des(); }
+        if (b.dataset.act === 'mesma') { const x = igual; igual = null; await carregarFx(x.id); ligar(x); return des(); }
+        if (b.dataset.act === 'outra') { igual = null; certo = true; des(); b.dataset.act = 'ok'; }
+        if (b.dataset.act !== 'ok') return;
+        const f = D.fx && S.fixas.find(x => x.id === D.fx), t = D.t.trim(), n = parseInt(D.n, 10), v = f ? +f.valor : r2(parseMoney(D.v)), atual = f && plInfo(p, { fx: f.id, n, pagas: 0, desde: mesDe(h) }), pagas = f && f.fim ? Math.max(0, n - atual.datas.length) : Math.max(0, parseInt(D.pagas, 10) || 0);
+        if (!t) return toast('Escreva o que é');
+        if (!(v > 0)) return toast('Digite o valor de cada parcela');
+        if (!(n >= 1 && n <= 600)) return toast('Digite quantas parcelas são ao todo');
+        if (pagas > n) return toast('As já pagas não podem passar do total');
+        if (!f && !D.prox) return toast('Diga quando vence a próxima');
+        if (!f && !certo) { igual = livres.find(x => Math.abs(x.valor - v) < 0.01) || null; if (igual) return des(); }
+        const bt = $('[data-act="ok"]', body) || b; bt.disabled = true; bt.textContent = 'Salvando…';
+        const feitas = novo ? 0 : pjLancs(p).filter(l => pjTag(l, 'plano') === q.id).length;
+        const dados = { t, v, n, parte: D.parte, fx: f ? f.id : null, ini: f ? (atual.prox ? atual.prox.d : h) : !novo && ii.prox && D.prox === ii.prox.d && q.ini ? q.ini : somaMeses(D.prox, -feitas), pagas: f ? pagas : Math.max(0, pagas - feitas), desde: f ? (!novo && q.fx === f.id && q.pagas === pagas ? q.desde : mesDe(h)) : null };
+        if (f && !f.fim) { const jaMes = ((S.pjFx || {})[f.id] || []).some(l => l.pago && (l.competencia || l.data).slice(0, 7) >= dados.desde); if (jaMes && dados.desde === mesDe(h)) dados.desde = addMeses(mesDe(h), 1); }
+        let criada = null;
+        try {
+          if (!f && D.aviso && n > pagas) {
+            const fim = mesRange(mesDe(somaMeses(D.prox, n - pagas - 1))).fim;
+            criada = await api.fixas.save({ descricao: t, tipo: 'despesa', valor: v, dia_vencimento: +D.prox.slice(8), categoria_id: null, conta_id: D.conta, inicio: D.prox, fim, debito_auto: false, ativa: true });
+            Object.assign(dados, { fx: criada.id, desde: mesDe(D.prox) }); S.fixas.push(criada); // a tela do projeto já procura por ela
+          }
+          const id = novo ? uuid().slice(0, 8) : q.id;
+          if (!(await pjEditar(p.id, y => { y.planos = novo ? [...pjPlanos(y), { id, ...dados }] : pjPlanos(y).map(x => x.id === id ? { ...x, ...dados } : x); }, criada ? 'Parcelas no projeto e em A pagar' : 'Parcelas salvas'))) throw new Error('o projeto não foi salvo');
+          if (novo) S.pjIt = null;
+          closeSheet();
+          if (criada) { await api.gerarFixas(mesRange(addMeses(mesDe(h), 1)).fim); await refresh(); } else await plRecarregar();
+        } catch (e) {
+          if (criada && !pjPlanos(pjPor(p.id) || {}).some(x => x.fx === criada.id)) await api.fixas.remove(criada.id).catch(() => {});
+          console.error(e); toast('Não consegui salvar: ' + (e.message || e)); bt.disabled = false; bt.textContent = 'Salvar';
+        }
+      };
     });
   }
 
@@ -1221,24 +1354,30 @@
         if (await pjEditar(p.id, q => { q.guardado = [...(q.guardado || []), { id: uuid().slice(0, 8), v, data: hoje() }]; })) { closeSheet(); if (antes > 0 && !pjConta(pjPor(p.id)).falta) festa(); } else b.disabled = false; };
     });
   }
+  function pjEntrarSheet(p) {
+    openSheet(`${shTit('Entrou dinheiro no projeto')}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Recebi dinheiro novo</b><small>Alguém mandou, vendi algo ou entrou capital. Lança a receita na sua conta.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Marcar uma entrada que veio do banco ou que você já lançou.</small></button><button class="bx-esc" data-act="guardar"><b>Separei do que eu já tinha</b><small>Só anota no projeto. Nenhum saldo muda.</small></button></div>`, body => {
+      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const k = b.dataset.act; if (k === 'novo') abrirLancamento(null, { proj: p.id, tipo: 'receita' }); else if (k === 'marcar') pjMarcarSheet(p, 'receita'); else if (k === 'guardar') pjGuardarSheet(p); else closeSheet(); };
+    });
+  }
   function pjGastarSheet(p) {
     openSheet(`${shTit('Gastei no projeto')}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Lançar um gasto novo</b><small>Entra nos seus lançamentos e já conta no projeto.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Marcar um gasto que veio do banco ou que você já lançou.</small></button></div>`, body => {
       body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'novo') abrirLancamento(null, { proj: p.id }); else if (b.dataset.act === 'marcar') pjMarcarSheet(p); else closeSheet(); };
     });
   }
   async function pjMarcar(id, proj, parte) { // troca só as etiquetas do projeto; o resto do lançamento fica como está
-    const l = await api.lanc.get(id), et = [...semTagProj(l.etiquetas), ...(proj ? ['proj:' + proj] : []), ...(proj && parte ? ['parte:' + parte] : [])];
+    const l = await api.lanc.get(id), pl = proj && pjTag(l, 'proj') === proj && pjTag(l, 'plano'), et = [...semTagProj(l.etiquetas), ...(proj ? ['proj:' + proj] : []), ...(pl ? ['plano:' + pl] : []), ...(proj && parte ? ['parte:' + parte] : [])];
     await api.lanc.save({ id, etiquetas: et });
     [S.hist, S.atual, S.pend, S.lancMes, S.cartAbertos, S.buscaRes].forEach(xs => (xs || []).forEach(x => { if (x.id === id) x.etiquetas = et; }));
   }
-  function pjMarcarSheet(p) {
+  function pjMarcarSheet(p, tipo = 'despesa') {
+    const ent = tipo === 'receita', partes = ent ? [] : p.partes, fxs = new Set(pjPlanos(p).map(q => q.fx).filter(Boolean));
     const h = hoje(), idsN = new Map(); [...(S.cartAbertos || []), ...(S.hist || []), ...(S.atual || [])].forEach(l => idsN.set(l.id, l));
     const compra = l => { const d = tagCartao(l) && compraDe(l); return d || l.data; };
-    const todos = [...idsN.values()].filter(l => l.tipo === 'despesa' && !isAjuste(l) && !(l.etiquetas || []).includes('fatura-paga') && compra(l) <= h).sort((a, b) => compra(b).localeCompare(compra(a)));
-    let parte = p.partes[0] ? p.partes[0].id : null, q = '', mudou = false; const m = catMap(), cm = contaMap();
-    openSheet(`${shTit('Marcar gastos')}<div class="field-label">Em qual parte?</div><div class="chips wrap" id="pm-p" style="padding-top:0"></div><input class="input" id="pm-q" placeholder="Procurar pelo nome" aria-label="Procurar" autocomplete="off" style="margin:10px 0"><div class="list" id="pm-l"></div><div class="btn-row"><button class="btn" data-act="fechar">Pronto</button></div>`, body => {
+    const todos = [...idsN.values()].filter(l => l.tipo === tipo && !(l.fixa_id && fxs.has(l.fixa_id)) && !isAjuste(l) && !(l.etiquetas || []).includes('fatura-paga') && compra(l) <= h).sort((a, b) => compra(b).localeCompare(compra(a)));
+    let parte = partes[0] ? partes[0].id : null, q = '', mudou = false; const m = catMap(), cm = contaMap();
+    openSheet(`${shTit(ent ? 'Marcar entradas' : 'Marcar gastos')}${ent ? '' : '<div class="field-label">Em qual parte?</div><div class="chips wrap" id="pm-p" style="padding-top:0"></div>'}<input class="input" id="pm-q" placeholder="Procurar pelo nome" aria-label="Procurar" autocomplete="off" style="margin:10px 0"><div class="list" id="pm-l"></div><div class="btn-row"><button class="btn" data-act="fechar">Pronto</button></div>`, body => {
       const des = () => {
-        $('#pm-p', body).innerHTML = [...p.partes, { id: '', n: 'Sem parte' }].map(x => `<button class="chip ${(parte || '') === x.id ? 'on' : ''}" data-p="${x.id}">${esc(x.n)}</button>`).join('');
+        if (!ent) $('#pm-p', body).innerHTML = [...p.partes, { id: '', n: 'Sem parte' }].map(x => `<button class="chip ${(parte || '') === x.id ? 'on' : ''}" data-p="${x.id}">${esc(x.n)}</button>`).join('');
         const xs = todos.filter(l => { const o = pjTag(l, 'proj'); return (!o || o === p.id || !pjPor(o)) && (!q || semAcento(`${l.descricao || ''} ${catLabel(l.categoria_id, m)}`).includes(q)); }).slice(0, 40);
         $('#pm-l', body).innerHTML = xs.map(l => { const on = pjTag(l, 'proj') === p.id, pt = on && p.partes.find(x => x.id === pjTag(l, 'parte')); return `<button class="bx-ln av ${on ? 'on' : ''}" aria-pressed="${on}" data-l="${l.id}">${avLanc(l, m, cm)}<b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><span class="num">${fmt(l.valor)}</span><small>${fmtCurto(compra(l))}${on ? ` · ✓ ${esc(pt ? pt.n : 'no projeto')}` : ''}</small></button>`; }).join('') || '<div class="empty" style="padding:16px">Nada encontrado nos últimos 4 meses.</div>';
       };
@@ -1252,7 +1391,7 @@
     }, () => { if (mudou) carregarProjLanc([p.id]).then(() => { S.bxLn = 0; render(); }); });
   }
   function pjParteSheet(p, pid) {
-    const c = p.partes.find(x => x.id === pid), ls = pjLancs(p).filter(l => { const t = pjTag(l, 'parte'); return c ? t === pid : !p.partes.some(x => x.id === t); }), m = catMap(), cm = contaMap();
+    const c = p.partes.find(x => x.id === pid), ls = pjLancs(p).filter(l => { const t = pjTag(l, 'parte'); return l.tipo !== 'despesa' ? false : c ? t === pid : !p.partes.some(x => x.id === t); }), m = catMap(), cm = contaMap();
     openSheet(`${shTit(c ? esc(c.n) : 'Sem parte')}${c ? `<label class="field-label" for="pp-v">Quanto quero gastar com isso (se quiser)</label><div class="bx-add"><input class="input num" id="pp-v" inputmode="decimal" placeholder="0,00" value="${c.v ? moneyInput(c.v) : ''}"><button class="btn" data-act="ok">Salvar</button></div>` : '<p class="faint bx-nota">Toque num gasto para escolher a parte dele.</p>'}
       <div class="field-label">Gastos</div><div class="list">${ls.map(l => itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>`, body => {
       body.onclick = async ev => { const it = ev.target.closest('.item'); if (it) return editarPorId(it.dataset.id); const b = ev.target.closest('button'); if (!b) return;
@@ -1263,9 +1402,9 @@
   }
   // linha "É de um projeto?" no lançamento
   function projLancHtml() {
-    if (F.tipo !== 'despesa') return ''; const ps = (S.projetos || []).filter(p => !p.fim_em || p.id === F.proj); if (!ps.length) return '';
+    if (F.tipo === 'transferencia') return ''; const ps = (S.projetos || []).filter(p => !p.fim_em || p.id === F.proj); if (!ps.length) return '';
     const p = ps.find(x => x.id === F.proj);
-    return `<div class="field-label"><span>É de um projeto?</span></div><div class="chips" style="padding-top:0">${ps.map(x => `<button class="chip ${x === p ? 'on' : ''}" data-proj="${x.id}">${esc(x.nome)}</button>`).join('')}</div>${p && p.partes.length ? `<div class="chips" style="padding-top:6px">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}`;
+    return `<div class="field-label"><span>É de um projeto?</span></div><div class="chips" style="padding-top:0">${ps.map(x => `<button class="chip ${x === p ? 'on' : ''}" data-proj="${x.id}">${esc(x.nome)}</button>`).join('')}</div>${p && p.partes.length && F.tipo === 'despesa' ? `<div class="chips" style="padding-top:6px">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}`;
   }
 
   // ---------- ligar e desligar o jeito novo ----------
@@ -1308,6 +1447,9 @@
       case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto')) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
       case 'pj-apagar': { if (!S.pjApagar) { S.pjApagar = true; return render(); } S.pjApagar = false;
         if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', () => pjMudar(l => [p, ...l.filter(x => x.id !== p.id)], 'Projeto de volta'))) { S.pjD = null; go('projetos'); } return; }
+      case 'pj-entrar': return pjEntrarSheet(p);
+      case 'pl-novo': return plForm(p, null, { t: S.pjIt.t, v: S.pjIt.v, parte: S.pjIt.parte });
+      case 'pl-abrir': { const q = pjPlanos(p).find(x => x.id === a.dataset.id); return q && plSheet(p, q); }
       case 'pj-guardar': return pjGuardarSheet(p);
       case 'pj-gastar': return pjGastarSheet(p);
       case 'pj-parte': return pjParteSheet(p, a.dataset.id);
@@ -2990,7 +3132,7 @@
     }
     if (opts.fatura) { const d = diaCompra(l); meta = `${d ? `<b class="cp-dia">${fmtCurto(d)}</b>` : l.fixa_id ? 'todo mês' : 'sem o dia da compra'} · ${esc(catLabel(l.categoria_id, m))}`; }
     else if (opts.showDate) { const d = !l._o && l.tipo !== 'transferencia' && tagCartao(l) && diaCompra(l); meta = d && d !== l.data ? `compra ${fmtCurto(d)} · fatura ${fmtCurto(l.data)} · ${meta}` : `${fmtCurto(l.data)} · ${meta}`; }
-    const pj = pjPor(pjTag(l, 'proj')), tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (pj && S.view !== 'projeto' ? `<span class="tag">📁 ${esc(pj.nome)}</span>` : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|proj:|parte:|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
+    const pj = pjPor(pjTag(l, 'proj')), tags = (ehDaCasa(l) ? '<span class="tag">🏠 casa</span>' : '') + (pj && S.view !== 'projeto' ? `<span class="tag">📁 ${esc(pj.nome)}</span>` : '') + (l.etiquetas || []).filter(t => !/^(imp-|cartao-|proj:|parte:|plano:|fatura-paga$|casa$|nao-casa$)/.test(t)).map(t => `<span class="tag">#${esc(t)}</span>`).join('');
     const rec = l.tipo === 'receita';
     const status = l._o ? (l._o.pago ? '' : `<span class="badge ${l.venc < h ? 'late' : 'pend'}">fatura ${fmtCurto(l.venc)}</span>`) : !l.pago ? (l.data < h ? '<span class="badge late">atrasado</span>' : `<span class="badge pend">${rec ? 'a receber' : 'a pagar'}</span>`) : (opts.showPaid ? `<span class="badge ok">✓ ${rec ? 'recebido' : 'pago'}</span>` : '');
     const cls = l.tipo === 'receita' ? 'pos' : l.tipo === 'despesa' ? '' : 'muted';
@@ -5266,14 +5408,35 @@
   // Formulário de lançamento (3 toques: +, valor, categoria → Salvar)
   // =====================================================================
   let F = null;
+  function contaDoLado(obra, last) {
+    const ativas = S.contas.filter(c => c.ativa), lado = ativas.filter(c => !jeitoNovo() || contaObra(c.id) === obra), xs = lado.length ? lado : ativas;
+    return (xs.find(c => c.id === last) || xs.find(c => !contaBenef(c)) || xs[0]).id;
+  }
+  // "Para onde vai" do lançamento novo: o seu dinheiro (padrão), o controle separado ou um projeto
+  const temLado = () => jeitoNovo() && (temObraConta() || pjAtivos().length > 0);
+  const temObraConta = () => recurso('obra') && S.contas.some(c => c.ativa && contaObra(c.id));
+  function escolherLado(k) {
+    const eraObra = F.lado === 'obra', obra = k === 'obra';
+    F.proj = k === 'obra' || k === 'meu' ? null : k; F.parte = null; F.lado = obra ? 'obra' : 'meu';
+    if (obra !== eraObra) {
+      Object.assign(F, { cartao: null, cartaoNovo: false, categoria_id: null, catManual: false, catAuto: false, sugInfo: '', contaManual: false, pago: F.data <= hoje(), conta_id: contaDoLado(obra, store.get('fin_last_conta', null)) });
+      if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null;
+      aplicarContaObra();
+    }
+    const p = F.proj && pjPor(F.proj); F.pane = p && F.tipo === 'despesa' && p.partes.length ? 'onde' : null;
+  }
+  function ladoHtml() {
+    const op = (k, ic, n, on) => `<button class="lc-op ${on ? 'on' : ''}" data-lado="${k}" aria-pressed="${on}"><span>${ic}</span><span>${esc(n)}</span></button>`, p = F.proj && pjPor(F.proj);
+    return `<div class="lc-pane"><div class="field-label"><span>${F.tipo === 'receita' ? 'Para onde entrou' : 'Para onde vai esse gasto'}</span></div><div class="lc-ops">${op('meu', '🙂', 'Meu', F.lado === 'meu' && !p)}${temObraConta() ? op('obra', CXi(), CX(), F.lado === 'obra') : ''}${pjAtivos().map(x => op(x.id, '📁', x.nome, F.proj === x.id)).join('')}</div>
+      ${p && F.tipo === 'despesa' && p.partes.length ? `<div class="field-label"><span>Em qual parte?</span></div><div class="chips wrap" style="padding-top:0">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}</div>`;
+  }
   function abrirLancamento(l, opts) {
     closeSheet(true);
     const contasAtivas = S.contas.filter(c => c.ativa);
     if (!contasAtivas.length) { toast('Cadastre uma conta primeiro'); go('contas'); return; }
     const last = (id => S.contas.some(c => c.id === id) ? id : null)(store.get('fin_last_conta', null));
     // no jeito novo, o "+" é do seu dinheiro; dentro do controle separado, é das contas dele
-    const lado = contasAtivas.filter(c => !jeitoNovo() || contaObra(c.id) === (S.caixa === 'obra')), opcoes = lado.length ? lado : contasAtivas;
-    const contaPadrao = (opcoes.find(c => c.id === last) || opcoes.find(c => !contaBenef(c)) || opcoes[0]).id;
+    const obra = S.caixa === 'obra' && !(opts && opts.proj), contaPadrao = contaDoLado(obra, last);
     F = l ? {
       id: l.id, tipo: l.tipo, cents: Math.round(l.valor * 100), categoria_id: l.categoria_id, conta_id: l.conta_id,
       conta_destino_id: l.conta_destino_id, data: l.data, descricao: l.descricao || '', observacao: l.observacao || '',
@@ -5283,11 +5446,15 @@
       id: null, tipo: 'despesa', cents: 0, categoria_id: null, conta_id: contaPadrao, conta_destino_id: null, data: hoje(),
       descricao: '', observacao: '', etiquetas: '', pago: true, comprovante_path: null, file: null, showAll: false, showMore: false, confirmDel: false
     };
+    F.lado = !l && jeitoNovo() && obra ? 'obra' : 'meu';
     if (!l) aplicarContaObra();
+    if (!l && opts && opts.tipo) F.tipo = opts.tipo;
     F.cartao = l ? (tagCartao(l) || null) : null; F.cartaoOrig = F.cartao; F.cartaoNovo = false;
     // casa: null = segue a categoria ("sempre da casa"); true/false = escolhido neste gasto
     { const t = l ? (l.etiquetas || []) : []; F.casa = t.includes('casa') ? true : t.includes('nao-casa') ? false : null; F.casaTags = t.filter(x => x === 'casa' || x === 'nao-casa'); F.etiquetas = t.filter(x => x !== 'casa' && x !== 'nao-casa').join(', '); }
-    F.proj = l ? pjTag(l, 'proj') : (opts && opts.proj) || null; F.parte = l ? pjTag(l, 'parte') : null; if (!l && opts && opts.item) { const i = opts.item, q = pjPor(F.proj); F.pjItem = { p: F.proj, i: i.id }; F.descricao = i.t; F.cents = Math.round((+i.v || 0) * 100); F.parte = q && q.partes.some(x => x.id === i.parte) ? i.parte : null; } F.etiquetas = semTagProj(F.etiquetas.split(',').map(x => x.trim()).filter(Boolean)).join(', ');
+    F.proj = l ? pjTag(l, 'proj') : (opts && opts.proj) || null; F.parte = l ? pjTag(l, 'parte') : null; F.plano = l ? pjTag(l, 'plano') : null; F.planoProj = F.plano ? F.proj : null;
+    if (!l && opts && opts.plano) { const x = opts.plano, q = pjPor(F.proj); F.plano = x.id; F.planoProj = F.proj; F.descricao = x.t; F.cents = Math.round(x.v * 100); F.parte = q && q.partes.some(y => y.id === x.parte) ? x.parte : null; }
+    if (!l && opts && opts.item) { const i = opts.item, q = pjPor(F.proj); F.pjItem = { p: F.proj, i: i.id }; F.descricao = i.t; F.cents = Math.round((+i.v || 0) * 100); F.parte = q && q.partes.some(x => x.id === i.parte) ? i.parte : null; } F.etiquetas = semTagProj(F.etiquetas.split(',').map(x => x.trim()).filter(Boolean)).join(', ');
     F.orig = l ? { pago: !!l.pago, origem: l.origem || null } : null;
     if (!l && opts && opts.cartao) { const c = listaCartoes().find(x => x.etiqueta === opts.cartao); if (c) { F.cartao = c.etiqueta; F.cartaoNovo = true; F.conta_id = c.conta_id; F.pago = false; } }
     openSheet('', body => renderLancSheet(body), () => { F = null; });
@@ -5333,7 +5500,7 @@
     const inp0 = $('#f-desc', body); if (!inp0) return;
     F.descricao = inp0.value;
     const sg = $('#f-sug', body);
-    if (F.catManual) return;
+    if (F.catManual || (!F.id && F.lado === 'obra')) return;
     const r = sugerir(F.descricao, F.tipo);
     if (!r) {
       if (F.catAuto) { F.categoria_id = null; F.catAuto = false; }
@@ -5341,7 +5508,7 @@
       $$('[data-cat]', body).forEach(b => b.classList.toggle('on', b.dataset.cat === F.categoria_id));
       return;
     }
-    const mudouConta = !F.id && !F.contaManual && r.conta_id && r.conta_id !== F.conta_id && S.contas.some(c => c.id === r.conta_id && c.ativa);
+    const mudouConta = !F.id && !F.contaManual && r.conta_id && !(jeitoNovo() && contaObra(r.conta_id)) && r.conta_id !== F.conta_id && S.contas.some(c => c.id === r.conta_id && c.ativa);
     if (mudouConta) F.conta_id = r.conta_id;
     F.categoria_id = r.categoria_id; F.catAuto = true;
     F.sugInfo = `✨ ${esc(catLabel(r.categoria_id))}${r.fonte === 'historico' ? (r.vezes > 1 ? ` · como nas outras ${r.vezes} vezes` : ' · como da última vez') : ''}${mudouConta ? ` · conta ${esc(contaMap()[r.conta_id]?.nome || '')}` : ''}`;
@@ -5466,11 +5633,11 @@
     const cm = contaMap(), h = hoje(), b = (p, t, on = false) => `<button class="chip ${F.pane === p || on ? 'on' : ''}" data-pane="${p}" aria-expanded="${F.pane === p}">${t}</button>`;
     const c = F.cartao && listaCartoes().find(x => x.etiqueta === F.cartao), nomeC = id => cm[id] ? `${icConta(cm[id])} ${esc(cm[id].nome)}` : 'Escolher conta', pj = F.proj && pjPor(F.proj);
     const dia = F.data === h ? 'Hoje' : F.data === addDays(h, -1) ? 'Ontem' : fmtCurto(F.data), pend = F.pago || F.cartao ? '' : F.tipo === 'receita' ? ' · a receber' : ' · a pagar';
-    const extra = pj ? '📁 ' + esc(pj.nome) : F.descricao ? '✍️ ' + esc(F.descricao.length > 14 ? F.descricao.slice(0, 13) + '…' : F.descricao) : '✍️ Detalhes';
+    const extra = pj && !temLado() ? '📁 ' + esc(pj.nome) : F.descricao ? '✍️ ' + esc(F.descricao.length > 14 ? F.descricao.slice(0, 13) + '…' : F.descricao) : '✍️ Detalhes';
     return `${F.tipo === 'transferencia' ? b('conta', `De ${nomeC(F.conta_id)}`) + b('para', `Para ${F.conta_destino_id ? nomeC(F.conta_destino_id) : 'qual conta?'}`) : b('conta', c ? `${logoCartao(c, 18) || '💳'} ${esc(c.nome)}` : nomeC(F.conta_id))}${b('data', `📅 ${dia}${pend}`)}${b('mais', extra)}`;
   }
   function renderLancNovo(body, contas) {
-    const m = catMap(), h = hoje(), p = F.pane, nv = jeitoNovo(), obra = S.caixa === 'obra', vCat = F.tipo !== 'transferencia' && !p;
+    const m = catMap(), h = hoje(), p = F.pane, nv = jeitoNovo(), obra = nv ? F.lado === 'obra' : S.caixa === 'obra', vCat = F.tipo !== 'transferencia' && !p;
     const dono = c => !nv || contaObra(c.id) === obra; // no "+" normal, as contas do controle separado ficam de fora
     const chipCat = c => { const v = catVisual(c.id, m), on = F.categoria_id === c.id; return `<button class="cat ${on ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${on}"><span class="e" style="background:${hexA(v.cor, .18)}">${esc(c.icone || v.icone)}</span><span class="l">${esc(c.nome.replace(/, bares e lanchonetes$/, '').replace(/ de alimentos$/, ''))}</span></button>`; };
     const fora = nv && !obra || !recurso('obra') ? obraIds() : new Set(), sel = m[F.categoria_id];
@@ -5489,13 +5656,14 @@
     const cartoes = F.tipo === 'despesa' ? listaCartoes().filter(c => !nv || cartaoObra(c) === obra) : [];
     const casaOn = F.casa === null ? casaAuto(F.categoria_id) : F.casa;
     const miolo = F.showAll && vCat ? '' : p === 'conta' ? `<div class="lc-pane"><div class="field-label"><span>${F.tipo === 'transferencia' ? 'De qual conta' : F.tipo === 'receita' ? 'Em qual conta' : 'De onde saiu'}</span></div><div class="lc-ops">${conta('data-conta', F.cartao ? null : F.conta_id)}${cartoes.map(c => `<button class="lc-op ${F.cartao === c.etiqueta ? 'on' : ''}" data-cartao="${esc(c.etiqueta)}">${logoCartao(c, 22) || '💳'}<span>${esc(c.nome)}</span></button>`).join('')}</div></div>`
+      : p === 'onde' ? ladoHtml()
       : p === 'para' ? `<div class="lc-pane"><div class="field-label"><span>Para qual conta</span></div><div class="lc-ops">${conta('data-destino', F.conta_destino_id)}</div></div>`
       : p === 'data' ? `<div class="lc-pane"><div class="field-label"><span>${F.cartao ? 'Dia da compra' : 'Dia'}</span></div><div class="chips wrap" style="padding-top:0">${[[h, 'Hoje'], [addDays(h, -1), 'Ontem'], [addDays(h, -2), 'Anteontem']].map(([d, n]) => `<button class="chip ${F.data === d ? 'on' : ''}" data-data="${d}">${n}</button>`).join('')}</div>
           <label class="field-label" for="f-data">Outro dia</label><input type="date" id="f-data" class="input" value="${F.data}">
           ${F.cartao ? '' : `<div class="field-label"><span>${F.tipo === 'receita' ? 'Já caiu?' : 'Já saiu da conta?'}</span></div><button class="chip ${F.pago ? 'on' : ''}" data-act="pago">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button>`}</div>`
       : p === 'mais' ? `<div class="lc-pane"><label class="field-label" for="f-desc">Descrição</label><input class="input" id="f-desc" placeholder="Ex.: ifood, posto, farmácia" value="${esc(F.descricao)}" autocomplete="off"><div id="f-sug" class="sug">${F.sugInfo || ''}</div>
           <label class="field-label" for="f-frase">Ou escreva tudo de uma vez</label><input class="input frase" id="f-frase" placeholder="50 ifood ontem" value="${esc(F.frase || '')}" autocomplete="off" enterkeyhint="done">
-          ${projLancHtml()}
+          ${temLado() ? '' : projLancHtml()}
           ${S.casa && F.tipo === 'despesa' ? `<div class="cs-chip-row"><button class="chip ${casaOn ? 'on' : ''}" data-act="casa">🏠 ${casaOn ? 'Da casa' : 'É da casa?'}</button><span class="muted">${casaOn ? `Aparece na casa para ${esc(S.casa.membros.filter(x => x.user_id !== S.casa.eu.user_id).map(x => x.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>` : ''}
           <label class="field-label" for="f-tags">Etiquetas e observação</label><input class="input" id="f-tags" placeholder="Separadas por vírgula (ex.: viagem Natal)" value="${esc(F.etiquetas)}" autocomplete="off">
           <textarea class="input" id="f-obs" placeholder="Observação" aria-label="Observação" style="margin-top:8px">${esc(F.observacao)}</textarea>
@@ -5505,6 +5673,7 @@
     const rol = $('.lc-pane', body), y = rol && F._pane === p ? rol.scrollTop : 0; F._pane = p;
     body.innerHTML = `<div class="lc">
       <div class="lc-topo"><div class="seg">${[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferir']].map(([k, n]) => `<button class="${k} ${F.tipo === k ? 'on' : ''}" data-tipo="${k}" aria-pressed="${F.tipo === k}">${n}</button>`).join('')}</div><button class="icon-btn" data-act="fechar" aria-label="Fechar">${ICON.x}</button></div>
+      ${temLado() && F.tipo !== 'transferencia' ? (() => { const q = F.proj && pjPor(F.proj), pt = q && q.partes.find(x => x.id === F.parte); return `<button class="lc-lado ${q || obra ? 'on' : ''}" data-pane="onde" aria-expanded="${p === 'onde'}"><span>Para:</span> <b>${q ? `📁 ${esc(q.nome)}${pt ? ` · ${esc(pt.n)}` : ''}` : obra ? `${CXi()} ${esc(CX())}` : 'Meu'}</b> ▾</button>`; })() : ''}
       <button class="amount-display" data-act="teclado" aria-label="Valor"><span class="v num ${F.tipo} ${F.cents ? '' : 'zero'}" id="f-valor">${fmt(F.cents / 100)}</span></button>
       ${dica ? `<div class="lc-dica">${dica}</div>` : ''}
       ${cats}
@@ -5560,8 +5729,10 @@
     else { F.cartao = null; F.cartaoNovo = false; if (r.conta_id) F.conta_id = r.conta_id; F.pago = F.data <= hoje(); }
     if (r.conta_id || r.cartao) F.contaManual = true;
     F.catManual = false;
-    const sg = sugerir(F.descricao, F.tipo);
-    if (sg) { F.categoria_id = sg.categoria_id; F.catAuto = true; if (!r.conta_id && !r.cartao && sg.conta_id && S.contas.some(c => c.id === sg.conta_id && c.ativa)) F.conta_id = sg.conta_id; }
+    if (jeitoNovo() && (r.conta_id || r.cartao)) { F.lado = contaObra(F.conta_id) ? 'obra' : 'meu'; if (F.lado === 'obra') F.proj = F.parte = null; }
+    const sg = !F.id && F.lado === 'obra' ? null : sugerir(F.descricao, F.tipo);
+    if (sg) { F.categoria_id = sg.categoria_id; F.catAuto = true; if (!r.conta_id && !r.cartao && sg.conta_id && !(jeitoNovo() && contaObra(sg.conta_id)) && S.contas.some(c => c.id === sg.conta_id && c.ativa)) F.conta_id = sg.conta_id; }
+    else if (F.lado === 'obra' && !F.id) { F.categoria_id = null; aplicarContaObra(); }
     else if (F.catAuto) { F.categoria_id = null; F.catAuto = false; }
     const cm = contaMap();
     F.sugInfo = `✍️ Entendi: <b>${F.tipo === 'receita' ? 'receita' : 'despesa'} ${fmt(F.cents / 100)}</b>${F.descricao ? ` · ${esc(F.descricao)}` : ''}${F.categoria_id ? ` · ${esc(catLabel(F.categoria_id))}` : ''} · ${F.cartao ? '💳 ' + esc(nomeCartao(F.cartao)) : esc(cm[F.conta_id]?.nome || '')}${F.data !== hoje() ? ` · ${fmtCurto(F.data)}` : ''}. Confira e toque em Lançar.`;
@@ -5613,9 +5784,10 @@
     if (t.dataset.conta) { F.contaManual = true; F.conta_id = t.dataset.conta; if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null; if (!F.id) { aplicarContaObra(); F.pane = F.tipo === 'transferencia' && !F.conta_destino_id ? 'para' : null; renderLancSheet(body); return; } if (aplicarContaObra()) { syncForm(body); renderLancSheet(body); return; } $$('[data-conta]', body).forEach(b => b.classList.toggle('on', b.dataset.conta === F.conta_id)); return; }
     if (t.dataset.destino) { F.conta_destino_id = t.dataset.destino; if (!F.id) { F.pane = null; renderLancSheet(body); return; } $$('[data-destino]', body).forEach(b => b.classList.toggle('on', b.dataset.destino === F.conta_destino_id)); return; }
     syncForm(body);
-    if (t.dataset.tipo) { F.tipo = t.dataset.tipo; F.showAll = false; if (['conta', 'para'].includes(F.pane)) F.pane = null; if (!F.id && F.tipo !== 'despesa' && F.cartao) { F.cartao = null; F.cartaoNovo = false; F.pago = F.data <= hoje(); } if (F.categoria_id) { const c = catMap()[F.categoria_id]; const tt = c && topCat(c).tipo; if (F.tipo === 'transferencia' || (F.tipo === 'receita') !== (tt === 'receita')) F.categoria_id = null; } renderLancSheet(body); return; }
+    if (t.dataset.tipo) { F.tipo = t.dataset.tipo; F.showAll = false; if (['conta', 'para', 'onde'].includes(F.pane)) F.pane = null; if (F.tipo !== 'despesa') F.parte = null; if (!F.id && F.tipo !== 'despesa' && F.cartao) { F.cartao = null; F.cartaoNovo = false; F.pago = F.data <= hoje(); } if (F.categoria_id) { const c = catMap()[F.categoria_id]; const tt = c && topCat(c).tipo; if (F.tipo === 'transferencia' || (F.tipo === 'receita') !== (tt === 'receita')) F.categoria_id = null; } if (!F.id && F.lado === 'obra') aplicarContaObra(); renderLancSheet(body); return; }
+    if (t.dataset.lado) { escolherLado(t.dataset.lado); renderLancSheet(body); return; }
     if (t.dataset.proj) { F.proj = F.proj === t.dataset.proj ? null : t.dataset.proj; F.parte = null; renderLancSheet(body); return; }
-    if (t.dataset.parte) { F.parte = F.parte === t.dataset.parte ? null : t.dataset.parte; renderLancSheet(body); return; }
+    if (t.dataset.parte) { F.parte = F.parte === t.dataset.parte ? null : t.dataset.parte; if (F.pane === 'onde' && F.parte) F.pane = null; renderLancSheet(body); return; }
     if (t.dataset.data) { F.data = t.dataset.data; F.pago = F.data <= hoje() ? F.pago : false; if (!F.id) F.pane = null; renderLancSheet(body); return; }
     switch (t.dataset.act) {
       case 'fechar': closeSheet(); break;
@@ -5663,7 +5835,7 @@
       // casa: sem casa ligada, mantém o que já estava; com casa, grava só se a escolha for diferente da categoria
       if (!S.casa || F.tipo !== 'despesa') payload.etiquetas.push(...(F.casaTags || []));
       else if (F.casa !== null) { const auto = casaAuto(categoria_id); if (F.casa && !auto) payload.etiquetas.push('casa'); else if (!F.casa && auto) payload.etiquetas.push('nao-casa'); }
-      if (F.proj) payload.etiquetas.push('proj:' + F.proj, ...(F.parte ? ['parte:' + F.parte] : []));
+      if (F.proj && (F.id || F.tipo !== 'transferencia')) payload.etiquetas.push('proj:' + F.proj, ...(F.parte ? ['parte:' + F.parte] : []), ...(F.plano && F.planoProj === F.proj && F.tipo === 'despesa' ? ['plano:' + F.plano] : []));
       if (F.tipo === 'despesa' && F.cartao) {
         const c = listaCartoes().find(x => x.etiqueta === F.cartao);
         if (c) {
@@ -5684,7 +5856,7 @@
           return;
         }
       }
-      const novo = !F.id, tipo = F.tipo, doItem = novo && tipo === 'despesa' && F.pjItem;
+      const novo = !F.id, tipo = F.tipo, doItem = novo && tipo === 'despesa' && F.pjItem && F.pjItem.p === F.proj && F.pjItem;
       const junto = F.id && F.orig && !F.orig.pago && payload.pago ? holeriteJunto({ ...payload, id: F.id }) : [];
       await api.lanc.save(payload);
       for (const x of junto) await api.lanc.save({ id: x.id, pago: true });
@@ -6738,7 +6910,7 @@
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
     if (/^(ln|go)-/.test(a.dataset.action)) { lnAcao(a); return; }
-    if (/^(pj-|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
+    if (/^(pj-|pl-(novo|abrir)$|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
       case 'editar': editarPorId(id); break;
