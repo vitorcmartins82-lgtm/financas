@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.59.0';
+  const VERSION = '2.60.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -4550,15 +4550,15 @@
       const NOME = { previsto: 'Previsto x gasto', fluxo: `Fluxo de ${mesNome}`, apagar: 'A pagar', areceber: 'A receber', agenda: 'Próximos 7 dias', vasco: 'Placar do Vasco', previsao: 'Fim do mês', obra: CX(), ultimos: 'Últimos gastos' };
       // hero: só o total; os logos das contas em fila, a lista abre ao tocar
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
-      const abertoS = S.pbAberto === 'saldo';
+      const abertoS = S.pbAberto === 'saldo', sep = NV && P.modo !== 'obra' ? contasSep() : [];
       const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
       let hero = '';
       if (bOn.includes('saldo')) {
         const dv = P.modo === 'pessoal' && !NV ? dividaObra() : 0;
         hero = `<section class="pl-saldo vasco pr-hero ${P.modo === 'obra' ? 'obra' : ''}">
           <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>
-            <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''} ▾`}</em></span></button>
-          ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') : ''}
+            <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''}${sep.length ? ` + ${esc(sep.map(c => c.nome).join(', '))}` : ''} ▾`}</em></span></button>
+          ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') + (sep.length ? `<div class="pr-sep"><span>${CXi()} ${esc(CX())} · não soma no seu dinheiro</span>${sep.map(c => `<button data-action="ver-conta" data-id="${c.id}">${logoConta(c, 28)}<span class="cn">${esc(c.nome)}</span><b class="num">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('')}</div>` : '') : ''}
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
       const onde = !NV && bOn.includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
@@ -4892,6 +4892,9 @@
   }
   const lnCaixa = () => { const dv = dividaObra(); return `<div class="ln-cx"><span>${CXi()} ${esc(CX())} tem hoje</span><b class="num">${fmt(saldoObra())}</b>${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}</div>`; };
   const LN_VER = { meu: 'Só o seu dinheiro', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
+  // as contas do controle separado, com saldo; o toque abre o extrato igual ao do banco
+  const contasSep = () => S.contas.filter(c => c.ativa && contaObra(c.id) && !/^cart[aã]o/i.test(c.nome));
+  const lnContasSep = () => contasSep().map(c => `<button class="ln-link ln-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c, 30)}<span class="cn">${esc(c.nome)}<small>ver extrato</small></span><b class="num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('');
   const lnFiltro = () => !recurso('obra') ? '' : `<div class="pl-modos ln-ver" role="group" aria-label="O que somar">${[['meu', 'Só meu'], ['obra', esc(CXc())], ['tudo', 'Tudo']].map(([k, n]) => `<button class="${lnVer() === k ? 'on' : ''}" data-action="ln-ver" data-v="${k}" aria-pressed="${lnVer() === k}">${n}</button>`).join('')}</div><p class="ln-dica ln-ver-d">${LN_VER[lnVer()]}</p>`;
   // discreto: quanto do controle separado passou pela sua conta e ficou fora da soma
   function lnFora(R) {
@@ -4922,7 +4925,7 @@
       corpo = `<p class="ln-dica">Toque em Entradas ou Saídas para ver a lista com as datas.</p>
         ${obra && !tela ? '<button class="ln-link" data-go="caixaobra"><span>Cartão, trocar de lado e ajustes</span><em>abrir ›</em></button>' : obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `${mm >= mesDe(hoje()) ? cardAPagar(apItens(mm), mm) : ''}<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
     }
-    return `${cab}${nav}${tela ? '' : lnFiltro()}${obra ? lnCaixa() : ''}${lnDuo(R)}${!obra && lnVer() === 'meu' && !lado ? lnFora(R) : ''}${corpo}`;
+    return `${cab}${nav}${tela ? '' : lnFiltro()}${obra ? lnCaixa() : ''}${lnDuo(R)}${obra && !lado ? lnContasSep() : ''}${!obra && lnVer() === 'meu' && !lado ? lnFora(R) : ''}${corpo}`;
   }
   function lnResultado() {
     if (S.busca.length < 2) return '<div class="empty">Escreva pelo menos 2 letras.</div>';
@@ -5667,7 +5670,7 @@
     if (S.view === 'conta') render();
   }
   function abrirExtrato(id, mes) {
-    S.cx = { id, mes: mes || mesDe(hoje()), lista: null, volta: S.view === 'conta' ? (S.cx && S.cx.volta) : S.view };
+    S.cx = { id, mes: mes || mesDe(hoje()), lista: null, volta: S.view === 'conta' ? (S.cx && S.cx.volta) : S.view === 'lancamentos' && jeitoNovo() && S.caixa === 'obra' ? 'caixaobra' : S.view };
     S.view = 'conta'; history.replaceState(null, '', '#contas'); render(); window.scrollTo(0, 0);
     carregarConta();
   }
