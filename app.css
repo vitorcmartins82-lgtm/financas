@@ -1766,3 +1766,14 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .et-ln .et-din { grid-column: 1 / -1; color: var(--text); font-size: 14px; margin-top: 2px; } .et-ln small.ok { color: var(--green); } .et-ln .et-pas { grid-column: 1 / -1; }
 .an-r { margin: 0 0 14px; }
 .et-pas .ad { font-style: normal; color: var(--red); }
+
+/* v2.62: viagem */
+.vi-c { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); } .vi-c > b { display: block; font-size: 18px; } .vi-c > span, .vi-c > small { display: block; margin-top: 3px; } .vi-c > em { display: block; margin-top: 8px; font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent); } .vi-c:disabled { opacity: 1; }
+.re-l { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; padding-top: 9px; font-size: 15px; } .re-l > span { color: var(--muted); } .re-l > b, .re-l > a { overflow-wrap: anywhere; } .re-l > a { color: var(--accent); }
+.ro-d { padding: 4px 0 8px; border-bottom: 1px solid var(--line); } .ro-t { display: flex; align-items: center; gap: 8px; } .ro-t > small { color: var(--muted); flex: 1; } .ro-t > button { min-height: 44px; padding: 0 4px; font-weight: 600; font-size: 14px; color: var(--accent); }
+.ro-d.hoje .ro-t > b { color: var(--accent); }
+.ro-l { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; align-items: baseline; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 9px 12px; text-align: left; font: inherit; color: var(--text); background: var(--card); border: 1.5px solid var(--stk, var(--line)); border-radius: 14px; }
+.ro-l time { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; } .ro-l span > b { display: block; overflow-wrap: anywhere; } .ro-l small { color: var(--muted); font-size: 13px; } .ro-l .ok, .et-ln small .ok { color: var(--green); } .ro-l .ad, .et-ln .ad { font-style: normal; color: var(--red); }
+.bx-abas.mais button:nth-last-child(n+5), .bx-abas.mais button:nth-last-child(n+5) ~ button { font-size: 13px; padding: 0 1px; }
+.chips[hidden], .seg[hidden] { display: none; }
+.sheet .grid2 > div { min-width: 0; } .sheet .grid2 input[type="date"], .sheet .grid2 input[type="time"] { min-width: 0; max-width: 100%; }
