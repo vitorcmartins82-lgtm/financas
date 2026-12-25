@@ -1476,16 +1476,8 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 /* =====================================================================
    v2.50: jeito novo (Início com o Bichim) e Projetos
    ===================================================================== */
-.bx-cena { position: relative; height: 212px; overflow: hidden; border: 2.5px solid var(--stk, #141414); border-radius: 20px; }
-.bx-cena > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.bx-bi { position: absolute; bottom: 4px; width: 148px; height: 148px; transition: left .7s ease-out; }
-.bx-bi svg { width: 100%; height: 100%; overflow: visible; animation: bx-bob 2.6s ease-in-out infinite; transform-origin: 50% 90%; }
 @keyframes bx-bob { 50% { transform: translateY(-5px) rotate(-2deg); } }
-.bx-placa { position: absolute; top: 12px; left: 12px; background: #fff; color: #141414; border: 2.5px solid #141414; border-radius: 12px; padding: 4px 11px; font-weight: 600; font-size: 14px; transform: rotate(-2deg); }
-.bx-fala { position: relative; background: #fff; color: #141414; border: 2.5px solid #141414; border-radius: 20px; box-shadow: 4px 4px 0 var(--sh, #141414); padding: 14px 16px 8px; margin: -26px 12px 18px; z-index: 1; }
-.bx-fala::before { content: ""; position: absolute; top: -13px; left: calc(var(--x, 80px) - 12px); width: 21px; height: 21px; background: #fff; border: solid #141414; border-width: 2.5px 0 0 2.5px; transform: rotate(45deg); }
-.bx-fala q, .bx-mini q { quotes: none; display: block; font: 600 19px/1.25 Fredoka, sans-serif; text-wrap: pretty; }
-.bx-fala p { margin: 7px 0 6px; font-size: 15px; } .bx-fala p b { color: #1d7a38; }
+.bx-mini q { quotes: none; display: block; font: 600 19px/1.25 Fredoka, sans-serif; text-wrap: pretty; }
 .bx-fb { display: flex; flex-wrap: wrap; gap: 0 18px; } .bx-fb button { font-weight: 700; color: #b8274b; min-height: 44px; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
 .bx-mini { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 8px; background: #ffd23f; color: #141414; border: 2.5px solid #141414; border-radius: 20px; box-shadow: 4px 4px 0 var(--sh, #141414); padding: 8px 14px 8px 6px; margin: 10px 0 18px; }
 .bx-mini svg { width: 100px; height: 100px; overflow: visible; } .bx-mini p { font-size: 14.5px; margin: 5px 0 0; }
@@ -1519,7 +1511,7 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bx-fotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } .bx-foto { text-align: left; min-width: 0; align-self: start; } .bx-foto img, .bx-sf { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 2.5px solid var(--stk, #141414); border-radius: 14px; background: var(--card-2); color: var(--muted); font-size: 13px; } .bx-foto b { display: block; margin-top: 5px; line-height: 1.25; overflow-wrap: anywhere; } .bx-foto small { display: block; color: var(--muted); font-size: 13px; }
 .bx-ff { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 @media (max-width: 380px) { .bx-big { font-size: 32px; } }
-@media (prefers-reduced-motion: reduce) { .bx-bi, .bx-bi svg, .bx-pote i { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bx-pote i { animation: none; transition: none; } }
 .topbar .icon-btn { flex: none; }
 
 /* v2.51: abas e itens do projeto, apresentação do Bichim e troféus ilustrados (só no jeito novo) */
@@ -1795,3 +1787,8 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .sheet h2 > .olho { display: none; }
 .oculto .sheet.tem-valor h2 > .olho { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-left: auto; margin-right: 8px; }
 @media (max-width: 350px) { .topbar h1 { font-size: 22px; } .topbar { gap: 8px; } }
+
+/* v2.65: no projeto os números vêm primeiro, com a situação ao lado */
+.pj-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .pj-cab > span { min-width: 0; }
+.pj-cab em { flex: 0 1 auto; min-width: 0; font-style: normal; font-weight: 600; font-size: 13px; background: #ffd23f; color: #141414; border: 2px solid #141414; border-radius: 10px; padding: 2px 9px; overflow-wrap: anywhere; }
+.bx-dois + .bx-ini { margin-top: 18px; }
