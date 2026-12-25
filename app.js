@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.60.0';
+  const VERSION = '2.60.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -5808,6 +5808,23 @@
   // Sheet (painel inferior)
   // =====================================================================
   let sheetClose = null;
+  // com o teclado aberto, o painel cabe na parte da tela que sobra (no iPhone o teclado cobre a página sem encolhê-la)
+  const vv = window.visualViewport;
+  function sheetTeclado() {
+    const sh = $('#sheet-root .sheet'); if (!sh) return;
+    const kb = vv ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0, on = !!vv && vv.scale < 1.05 && window.innerHeight - vv.height > 80;
+    sh.classList.toggle('teclado', on);
+    if (on) { sh.style.setProperty('--kb', Math.max(0, kb) + 'px'); sh.style.setProperty('--vvh', Math.round(vv.height) + 'px'); }
+  }
+  if (vv) { vv.addEventListener('resize', sheetTeclado); vv.addEventListener('scroll', sheetTeclado); }
+  // puxar o topo do painel para baixo também fecha
+  function sheetPuxar(sh) {
+    let y0 = null, dy = 0;
+    const fim = () => { if (y0 === null) return; y0 = null; sh.style.transition = ''; sh.style.transform = ''; if (dy > 90) closeSheet(); dy = 0; };
+    sh.addEventListener('touchstart', e => { if (e.touches.length === 1 && window.innerWidth < 700 && e.target.closest('.grab, .sheet-body > h2') && !e.target.closest('button, input')) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
+    sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; }, { passive: false });
+    sh.addEventListener('touchend', fim); sh.addEventListener('touchcancel', () => { dy = 0; fim(); });
+  }
   function openSheet(html, mount, onClose) {
     closeSheet(true);
     const root = $('#sheet-root');
@@ -5815,6 +5832,7 @@
     const bd = $('.backdrop', root), sh = $('.sheet', root);
     requestAnimationFrame(() => { bd.classList.add('show'); sh.classList.add('show'); });
     bd.onclick = () => closeSheet();
+    sheetPuxar(sh); sheetTeclado();
     sheetClose = onClose || null;
     document.body.style.overflow = 'hidden';
     if (mount) mount($('.sheet-body', root));
