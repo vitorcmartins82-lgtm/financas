@@ -1785,3 +1785,7 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bx-abas.mais:has(button:nth-child(5)) { display: flex; gap: 1px; }
 .bx-abas.mais:has(button:nth-child(5)) button { flex: 1 1 auto; min-width: 0; font-size: 13px; padding: 0 5px; }
 @media (max-width: 370px) { .bx-abas.mais:has(button:nth-child(5)) button { font-size: 12px; padding: 0 3px; } }
+/* v2.64: valores escondidos. O campo mostra o número enquanto a pessoa está nele */
+.oculto input[inputmode="decimal"]:not(:focus) { -webkit-text-security: disc; }
+@supports not (-webkit-text-security: disc) { .oculto input[inputmode="decimal"]:not(:focus):not(:placeholder-shown) { filter: blur(7px); } }
+.olho[aria-pressed="true"] { color: var(--accent); }
