@@ -1758,3 +1758,11 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .sheet .grab, .sheet-body > h2 { touch-action: none; }
 @media (max-width: 699px) { .sheet.teclado { bottom: var(--kb, 0px); max-height: calc(var(--vvh) - 8px); padding-bottom: 12px; } .sheet.teclado .lc { height: calc(var(--vvh) - 46px); } .sheet.teclado .lc .amount-display, .sheet.teclado .lc .lc-lado { display: none; } }
 .ct-logo-b.btn { flex: 1; width: auto; min-width: 0; }
+
+/* v2.61: andamento do projeto e das etapas */
+.an-l { display: grid; grid-template-columns: 1fr auto; align-items: baseline; } .an-l > .bx-pote { grid-column: 1 / -1; height: 18px; margin: 4px 0 10px; } .an-l > b { font-size: 18px; }
+.an-c > small { display: block; margin-top: 4px; font-size: 13px; } .an-c > small.at { color: var(--red); }
+.an-q { margin-top: 14px; } .an-q > span { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; } .an-q .seg button { height: 44px; min-width: 0; padding: 0; }
+.et-ln .et-din { grid-column: 1 / -1; color: var(--text); font-size: 14px; margin-top: 2px; } .et-ln small.ok { color: var(--green); } .et-ln .et-pas { grid-column: 1 / -1; }
+.an-r { margin: 0 0 14px; }
+.et-pas .ad { font-style: normal; color: var(--red); }
