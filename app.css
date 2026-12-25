@@ -1667,3 +1667,32 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ln-hoje span { background: var(--text); color: var(--bg); border-radius: 12px; padding: 7px 12px; font: 600 15px Fredoka, Inter, sans-serif; }
 .ln-duo:has(.on) .ln-b:not(.on) u { border-color: var(--text); background: transparent; } .ln-duo:has(.on) .ln-b:not(.on) s { background: var(--text); }
 @media (max-width: 359px) { .ln-dg { padding-left: 50px; } .ln-cartao { padding: 2px 8px; } .ln-cartao .ln-i { gap: 7px; } .ln-cartao .ln-m > b, .ln-cartao .ln-v > b { font-size: 13.5px; } .ln-av .avatar { width: 28px; height: 28px; font-size: 14px; } }
+
+/* ---------- v2.55: lançar numa tela só ---------- */
+.sheet:has(.lc) { overflow: hidden; }
+.lc { display: flex; flex-direction: column; height: min(calc(94dvh - 50px - var(--safe-b)), 640px); min-height: 0; }
+.lc > * { flex: none; }
+.lc-topo { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; align-items: center; } .lc-topo .seg button { height: 34px; } .lc-topo .icon-btn { width: 44px; height: 44px; }
+.lc .amount-display { display: block; width: 100%; padding: 8px 0 4px; } .lc .amount-display .v { font-size: 38px; line-height: 1.15; }
+.lc-dica { text-align: center; font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
+.lc .catgrid { gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .lc .cat { min-height: 62px; padding: 6px 2px 5px; gap: 3px; font-size: 11px; line-height: 1.12; letter-spacing: -.02em; } .lc .cat .e { width: 28px; height: 28px; font-size: 16px; } .lc .cat .l { max-width: none; margin: 0 -2px; overflow-wrap: normal; }
+.lc-res { padding: 9px 4px 7px 0; } .lc-res .chip { height: 40px; padding: 0 12px; color: var(--text); } .lc-res .chip.on { color: #fff; }
+.lc .keypad { flex: 1 1 0; min-height: 168px; margin-top: 0; gap: 6px; grid-template-rows: repeat(4, minmax(0, 1fr)); } .lc .keypad button { height: auto; }
+.lc .btn-row { margin-top: 10px; padding: 0 4px 4px 0; } .lc .btn-row .ghost { flex: 0 0 34%; }
+.lc-pane, .lc-todas { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 6px 0; }
+.lc-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lc-op { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 8px 12px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); color: var(--text); font-weight: 600; font-size: 15px; text-align: left; } .lc-op span:last-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.2; } .lc-op.on { border-color: var(--accent); background: var(--accent-soft); }
+.lc-foto { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+@media (max-height: 600px) { .lc { height: calc(96dvh - 34px - var(--safe-b)); } .sheet:has(.lc) { max-height: 97dvh; padding-top: 4px; } .sheet:has(.lc) .grab { margin: 2px auto 5px; } .lc .amount-display { padding: 3px 0 0; } .lc .amount-display .v { font-size: 32px; } .lc .cat { min-height: 50px; padding: 3px 1px 2px; gap: 1px; font-size: 11px; } .lc .cat .l { -webkit-line-clamp: 1; } .lc .keypad { min-height: 150px; gap: 5px; } .lc .cat .e { width: 26px; height: 26px; } .lc-res { padding: 6px 4px 5px 0; } .lc-dica { font-size: 12px; margin-bottom: 4px; } .lc .btn { height: 46px; } .lc .btn-row { margin-top: 7px; } }
+
+/* ---------- v2.55: Início com o saldo em cima e o Bichim ao lado da fala ---------- */
+.bx-ini { display: grid; grid-template-columns: 112px minmax(0, 1fr); background: #fff; color: #141414; border: 2.5px solid #141414; border-radius: 20px; box-shadow: 4px 4px 0 var(--sh, #141414); overflow: hidden; margin: 0 0 18px; }
+.bx-ini-c { position: relative; border-right: 2.5px solid #141414; min-height: 132px; overflow: hidden; } .bx-ini-c > svg { position: absolute; inset: 0; width: 100%; height: 100%; } .bx-ini-c > div { position: absolute; left: 3px; right: 3px; bottom: 2px; } .bx-ini-c > div svg { display: block; width: 100%; height: auto; overflow: visible; }
+.bx-ini-f { padding: 12px 14px 4px; min-width: 0; } .bx-ini-f q { quotes: none; display: block; font: 600 17px/1.25 Fredoka, sans-serif; text-wrap: pretty; } .bx-ini-f p { margin: 5px 0 0; font-size: 14.5px; line-height: 1.4; } .bx-ini-f p b { color: #1d7a38; }
+
+/* ---------- v2.55: gasto do mês x saídas, nota de quem acabou de chegar ---------- */
+.go-ponte { background: var(--card); border: 2px solid var(--stk, var(--line)); border-radius: 16px; padding: 2px 14px; margin: 0 0 12px; } .go-ponte > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; } .go-ponte > small { display: block; margin-bottom: 8px; } .go-ponte > div b { white-space: nowrap; } .go-ponte .tot { font-weight: 700; }
+.no-novo { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; } .no-novo svg { width: 96px; height: auto; overflow: visible; } .no-novo b { font: 600 19px/1.2 Fredoka, sans-serif; } .no-novo p { margin: 5px 0 0; font-size: 15px; }
+.no-sem { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 6px; } .no-sem i { height: 14px; border: 2px solid var(--stk, #141414); border-radius: 8px; background: var(--card-2); } .no-sem i.on { background: #4cb563; }
+.no-lin strong small { font: 600 13.5px Inter, sans-serif; color: var(--muted); }
+@media (max-width: 380px) { .lc-dica { font-size: 11.5px; } .lc .keypad { min-height: 150px; } }
