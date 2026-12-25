@@ -1715,3 +1715,18 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bx-c > small.muted { display: block; margin-top: 6px; }
 .it-res > div { min-width: 0; } .it-res b { font-size: clamp(16px, 5vw, 22px); }
 .lc-lado { flex: none; }
+
+/* v2.58: projeto que cresce (etapas, materiais e serviços, orçamentos e pessoas, notas) */
+.et-ln { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: baseline; width: 100%; min-height: 48px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: left; color: var(--text); font: inherit; } .et-ln:last-child { border-bottom: 0; }
+.et-ln > b { overflow-wrap: anywhere; } .et-ln > b.feito { color: var(--muted); } .et-ln > .num { white-space: nowrap; text-align: right; } .et-ln small { grid-column: 1; color: var(--muted); font-size: 13px; } .et-ln em { grid-column: 2; font-style: normal; font-weight: 600; font-size: 13px; text-align: right; white-space: nowrap; }
+.et-ln .et-bar { grid-column: 1 / -1; height: 12px; margin: 5px 0 2px; } .et-ln .et-pas { grid-column: 1 / -1; }
+.et-ln .at, .or-c .at, .bx-c > small.at { color: var(--red); } .et-ln .ok, .or-c .ok { color: var(--green); } .bx-c > small.at { display: block; margin-top: 6px; }
+.et-tri { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; } .et-tri b { white-space: nowrap; }
+.et-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .et-topo button { min-height: 44px; margin: -10px 0; font-weight: 600; color: var(--accent, #d93a63); text-decoration: underline; text-underline-offset: 3px; }
+.et-som { margin: 14px 2px; font-size: 14px; color: var(--muted); } .et-som .chip { margin-top: 8px; }
+.bx-abas.mais button { font-size: 14px; padding: 0 4px; }
+.or-c { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 8px 14px; border-bottom: 1px solid var(--line); } .or-c:last-child { border-bottom: 0; } .or-c.on { background: var(--green-soft); } .or-c > :first-child { flex: 1; min-width: 0; text-align: left; } .or-c b { overflow-wrap: anywhere; } .or-c small { display: block; color: var(--muted); font-size: 14px; } .or-c em { font-style: normal; font-weight: 600; font-size: 14px; } .or-c .chip { flex: none; min-height: 44px; }
+.nt-ln { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; color: var(--text); cursor: pointer; } .nt-ln:last-child { border-bottom: 0; } .nt-ln svg { width: 40px; height: 46px; } .nt-ln.falta svg { color: var(--red); } .nt-ln small { display: block; color: var(--muted); font-size: 13px; } .nt-ln span > b { overflow-wrap: anywhere; } .nt-ln .num { white-space: nowrap; }
+.nt-f { position: absolute; width: 1px; height: 1px; opacity: 0; } .nt-ln:focus-within { outline: 3px solid var(--red); outline-offset: -3px; } .nt-ver { margin: 12px 0; text-align: center; } .nt-ver img { max-width: 100%; max-height: 60vh; border-radius: 14px; }
+.lig-l .meta { white-space: normal; overflow: visible; } .lig-l .item { padding-left: 14px; padding-right: 14px; } label.btn { display: flex; align-items: center; justify-content: center; position: relative; }
+@media (max-width: 359px) { .et-tri { gap: 8px; } .et-tri b { font-size: 14.5px; } .et-tri > div > span { font-size: 13px; } }
