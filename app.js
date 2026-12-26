@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.71.0';
+  const VERSION = '2.72.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -126,10 +126,17 @@
   // =====================================================================
   function supaBackend() {
     const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'fin-auth' }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'fin-auth' },
+      global: { fetch: async (url, o = {}) => {
+        // sem sinal, o login pode não se renovar e o pedido sairia sem dono: o banco responderia "vazio" como se não houvesse nada
+        const u = String(url.url || url), aberto = /\/rpc\/roteiro_amostra/.test(u);
+        if (uid && !aberto && /\/(rest|storage)\/v1\//.test(u) && new Headers(o.headers || {}).get('Authorization') === 'Bearer ' + CFG.SUPABASE_KEY) throw erroRede();
+        try { return await fetch(url, o); } catch (e) { if (e && e.name === 'AbortError') throw e; throw erroRede(); }
+      } }
     });
-    const q = async p => { const { data, error } = await p; if (error) throw error; return data; };
+    const q = async p => { const { data, error } = await p; if (error) throw ehRede(error) ? erroRede() : error; return data; };
     let uid = null;
+    const guardado = () => { const x = store.get('fin-auth', null); return (x && x.user) || null; }; // quem estava logado neste aparelho
     // v2.48.1 configurações na tabela "preferencias" (supabase/005_preferencias.sql), não mais dentro do login:
     // o que está no login viaja em todo pedido e, grande demais, faz o servidor recusar a busca no banco e as fotos.
     const NO_LOGIN = ['nome', 'senha_ok', 'email', 'email_verified', 'phone_verified', 'sub']; // pequenos, continuam no login
@@ -173,10 +180,17 @@
     });
     return {
       demo: false,
-      async session() { const { data } = await sb.auth.getSession(); uid = data.session?.user?.id || null; return data.session?.user || null; },
-      onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => { const antes = uid; uid = s?.user?.id || null; if (uid !== antes) { prefP = null; renovou = false; } cb(ev, s?.user || null); }); },
+      uid: () => uid,
+      // sem internet, vale o login guardado no aparelho. Se ele não valer mais, o Supabase já o apagou daqui.
+      async session() {
+        const g = guardado(); let u = null;
+        if (!g || navigator.onLine !== false) try { const { data } = await (g ? comPrazo(sb.auth.getSession(), 4000) : sb.auth.getSession()); u = data.session?.user || null; } catch (e) { if (!ehRede(e)) throw e; }
+        this.semLogin = !u; u = u || guardado(); uid = u ? u.id : null; return u;
+      },
+      async sinal() { try { await comPrazo(fetch(CFG.SUPABASE_URL + '/auth/v1/health', { headers: { apikey: CFG.SUPABASE_KEY }, cache: 'no-store' }), 6000); if (!uid) return true; const { data } = await comPrazo(sb.auth.getSession(), 35000); return !!data.session; } catch (e) { return false; } }, // há rede e o login já se renovou
+      onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => { const antes = uid; uid = s?.user?.id || (ev !== 'SIGNED_OUT' && guardado()?.id) || null; if (uid !== antes) { prefP = null; renovou = false; } cb(ev, s?.user || null); }); },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; uid = data.user.id; return data.user; },
-      signOut: () => sb.auth.signOut(),
+      async signOut() { const { error } = await sb.auth.signOut(); if (error) { localStorage.removeItem('fin-auth'); location.reload(); } }, // sem internet, sai pelo menos deste aparelho
       resetPw: email => q(sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })),
       updatePw: password => q(sb.auth.updateUser({ password })),
       seed: () => q(sb.rpc('criar_dados_iniciais')),
@@ -192,7 +206,7 @@
         const gravar = list => prefSet('cartoes', list);
         const ord = l => l.sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(b.nome));
         return {
-          async list() { try { const r = await tabela.list(); meta = false; return r; } catch (e) { meta = true; return ord(await ler()); } },
+          async list() { try { const r = await tabela.list(); meta = false; return r; } catch (e) { if (ehRede(e)) throw e; meta = true; return ord(await ler()); } },
           async save(o) {
             if (meta === null) await this.list();
             if (!meta) return tabela.save(o);
@@ -224,6 +238,7 @@
           return r.reduce((t, l) => { if (l.tipo === 'receita') t.rec += +l.valor; else if (l.tipo === 'despesa') t.desp += +l.valor; return t; }, { rec: 0, desp: 0 });
         },
         dicionario: () => q(sb.from('lancamentos').select('descricao,categoria_id,conta_id,tipo').not('descricao', 'is', null).order('data', { ascending: false }).limit(3000)),
+        novo: o => q(sb.from('lancamentos').insert(o).select().single()), // já vem com o número (id): repetir o envio não cria outro
         save: async o => { const { id, ...rest } = o; if (id) return q(sb.from('lancamentos').update(rest).eq('id', id).select().single()); return q(sb.from('lancamentos').insert(rest).select().single()); },
         remove: id => q(sb.from('lancamentos').delete().eq('id', id)),
         marcarPagos: (ids, pago) => q(sb.from('lancamentos').update({ pago }).in('id', ids)),
@@ -553,7 +568,173 @@
     }
   }
 
-  const api = DEMO ? demoBackend() : supaBackend();
+  // =====================================================================
+  // v2.72 Sem internet: guarda no aparelho a última leitura e os lançamentos feitos sem sinal
+  // =====================================================================
+  const MSG_REDE = 'sem internet, confira a conexão';
+  const erroRede = () => Object.assign(new Error(MSG_REDE), { semRede: true });
+  const ehRede = e => !!e && (e.semRede === true || String(e.message || e).includes(MSG_REDE));
+  const comPrazo = (p, ms) => { let t; return Promise.race([p, new Promise((_, nao) => { t = setTimeout(() => nao(erroRede()), ms); })]).finally(() => clearTimeout(t)); };
+  // caixinha do navegador (IndexedDB): um pacote por pessoa. Se o navegador não deixar, o app segue como antes.
+  const caixinha = (() => {
+    let db = null;
+    const abre = () => db || (db = new Promise((ok, nao) => { const r = indexedDB.open('bichim-aparelho', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => nao(r.error); }).catch(e => { db = null; throw e; }));
+    const faz = async (modo, fn) => { const d = await abre(); return new Promise((ok, nao) => { const t = d.transaction('kv', modo), r = fn(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => nao(t.error); }); };
+    return { get: k => faz('readonly', s => s.get(k)), set: (k, v) => faz('readwrite', s => s.put(v, k)), del: k => faz('readwrite', s => s.delete(k)) };
+  })();
+  function comMemoria(b) {
+    const copia = v => v == null ? v : JSON.parse(JSON.stringify(v)), igual = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+    const N = { fora: false, t: 0, visto: 0, enviando: false, velho: false, aoMudar: () => {} };
+    let M = null, dono = null, abrindo = null, tmr = null;
+    const velhas = new Set(); // configurações que vieram da memória: só podem ser gravadas se o servidor ainda estiver igual
+
+    // ---- sinal
+    const voltou = () => { N.visto = Date.now(); if (N.fora) { N.fora = false; N.aoMudar(); } };
+    const caiu = () => { N.t = Date.now(); N.visto = 0; if (!N.fora) { N.fora = true; N.aoMudar(); } };
+    const semSinal = () => (N.fora ? Date.now() - N.t < 15000 || navigator.onLine === false : navigator.onLine === false && Date.now() - N.visto > 60000);
+
+    // ---- memória
+    async function mem() {
+      const u = b.uid(); if (M && dono === u) return M;
+      if (!abrindo || abrindo.u !== u) { const p = (async () => { let x = null; if (u) try { x = await caixinha.get(u); } catch (e) { console.warn('memória', e); } if (b.uid() === u) { M = x || { k: {}, l: {}, per: [], pend: '', ts: 0 }; dono = u; velhas.clear(); } return M; })(); p.u = u; abrindo = p; }
+      return abrindo;
+    }
+    const grava = () => { clearTimeout(tmr); const u = dono, x = M; if (!u || !x) return; tmr = setTimeout(() => { if (M === x) caixinha.set(u, x).catch(e => console.warn('memória', e)); }, 400); };
+    // busca no servidor; se não houver sinal, devolve o que o aparelho lembra
+    async function ler(fn, lembrar, guardar) {
+      const x = await mem(), tem = lembrar(x);
+      const daMemoria = e => { if (tem === undefined) throw e; N.velho = true; return copia(lembrar(x)); };
+      if (semSinal()) { if (!N.fora) caiu(); return daMemoria(erroRede()); }
+      let v;
+      try { v = await (tem === undefined ? fn() : comPrazo(fn(), 7000)); } catch (e) { if (!ehRede(e)) throw e; caiu(); return daMemoria(e); }
+      voltou(); if (M === x) { guardar(x, copia(v)); grava(); }
+      return v;
+    }
+    const nome = (k, fn) => ler(fn, x => x.k[k], (x, v) => { x.k[k] = v ?? null; });
+    // quem grava exige sinal, e o que foi lido da memória não passa por cima do que mudou em outro aparelho
+    const gravar = async fn => { if (semSinal()) throw erroRede(); try { const r = await fn(); voltou(); return r; } catch (e) { if (ehRede(e)) caiu(); throw e; } };
+
+    // ---- fila: fica no localStorage, que grava na hora, mesmo se o app fechar em seguida
+    const chave = () => 'fin_fila_' + b.uid();
+    const fila = () => (b.uid() && store.get(chave(), [])) || [];
+    const filaGrava = l => { if (l.length) localStorage.setItem(chave(), JSON.stringify(l)); else localStorage.removeItem(chave()); N.aoMudar(); };
+    const linha = x => ({ user_id: b.uid(), observacao: null, etiquetas: [], fixa_id: null, competencia: null, origem: 'manual', hash_importacao: null, comprovante_path: null, criado_em: x.em, ...x.p, _fila: true, ...(x.erro ? { _erro: x.erro } : {}) });
+    const junta = (l, ok, ordem) => { const ja = new Set(l.map(x => x.id)), mais = fila().map(linha).filter(x => !ja.has(x.id) && ok(x)); return mais.length ? [...l, ...mais].sort(ordem) : l; };
+    const desc = (x, y) => y.data.localeCompare(x.data) || String(y.criado_em).localeCompare(String(x.criado_em)), asc = (x, y) => x.data.localeCompare(y.data);
+    const conta1 = (saldos, contas, l, sinal = 1) => { // o que um lançamento pago faz no saldo (mesma conta que o banco faz)
+      if (!l.pago) return; const poe = (id, v) => { const c = (contas || []).find(y => y.id === id); if (c && id in saldos && l.data >= c.data_saldo_inicial) saldos[id] = Math.round((saldos[id] + v * sinal) * 100) / 100; };
+      poe(l.conta_id, l.tipo === 'receita' ? +l.valor : -l.valor); if (l.tipo === 'transferencia') poe(l.conta_destino_id, +l.valor);
+    };
+    // já está no servidor: entra na memória, para não sumir se o sinal cair antes da próxima leitura
+    const entrou = async l => { const x = await mem(); if (x.l[l.id]) return; x.l[l.id] = copia(l); if (x.k.saldos) conta1(x.k.saldos, x.k.contas, l); grava(); };
+
+    // ---- lançamentos por período
+    const cobre = (x, ini, fim) => { const h = hoje(); if (ini > h) return x.per.length > 0; const f = fim < h ? fim : h; return x.per.some(([de, ate]) => de <= ini && (ate >= f || ate >= x.dia)); };
+    const somaPer = (x, ini, fim) => { const l = [...x.per, [ini, fim]].sort((p, q) => p[0].localeCompare(q[0])), out = []; l.forEach(p => { const u = out[out.length - 1]; if (u && p[0] <= addDays(u[1], 1)) { if (p[1] > u[1]) u[1] = p[1]; } else out.push([...p]); }); x.per = out; x.dia = hoje(); };
+    // o servidor manda no máximo 1.000 linhas: uma resposta desse tamanho pode estar cortada, então ela só acrescenta
+    const troca = (x, sai, v) => { Object.keys(x.l).forEach(id => { if (sai(x.l[id])) delete x.l[id]; }); v.forEach(l => { x.l[l.id] = l; }); };
+    const L = {
+      ...b.lanc,
+      range: async (ini, fim) => junta(await ler(() => b.lanc.range(ini, fim), x => cobre(x, ini, fim) ? Object.values(x.l).filter(l => l.data >= ini && l.data <= fim).sort(desc) : undefined, (x, v) => { if (v.length >= 1000) return troca(x, () => false, v); troca(x, l => l.data >= ini && l.data <= fim, v); somaPer(x, ini, fim); }), l => l.data >= ini && l.data <= fim, desc),
+      pendentes: async ate => junta(await ler(() => b.lanc.pendentes(ate), x => x.pend ? Object.values(x.l).filter(l => !l.pago && l.data <= ate).sort(asc) : undefined, (x, v) => { troca(x, l => v.length < 1000 && !l.pago && l.data <= ate, v); if (ate > x.pend) x.pend = ate; }), l => !l.pago && l.data <= ate, asc),
+      uso: desde => nome('uso', () => b.lanc.uso(desde)),
+      dicionario: () => nome('dic', () => b.lanc.dicionario()),
+      porFixa: id => nome('fixa:' + id, () => b.lanc.porFixa(id)),
+      porEtiqueta: async tag => junta(await nome('tag:' + tag, () => b.lanc.porEtiqueta(tag)), l => (l.etiquetas || []).includes(tag), desc),
+      busca: async t => { const s = t.toLowerCase(); return junta(await gravar(() => b.lanc.busca(t)), l => `${l.descricao || ''} ${l.observacao || ''}`.toLowerCase().includes(s), desc); },
+      todos: async () => junta(await gravar(() => b.lanc.todos()), () => true, asc),
+      async totaisCategorias(ids) { const r = { ...(await nome('totais', () => b.lanc.totaisCategorias(ids))) }; fila().forEach(({ p }) => { if (p.pago && ids.includes(p.categoria_id)) { if (p.tipo === 'receita') r.rec += +p.valor; else if (p.tipo === 'despesa') r.desp += +p.valor; } }); return r; },
+      get: async id => { const f = fila().find(x => x.p.id === id); return f ? linha(f) : ler(() => b.lanc.get(id), x => x.l[id], (x, v) => { x.l[id] = v; }); },
+      // lançamento novo do "+": vai para o servidor ou, sem sinal, para a fila. item = pagamento de um item de projeto, para acertar o A pagar depois
+      async guardar(o, item) {
+        const p = { ...o, id: uuid() };
+        if (!semSinal()) try { const l = await comPrazo(b.lanc.novo(p), 10000); voltou(); await entrou(l); return l; } catch (e) { if (!ehRede(e)) throw e; }
+        caiu(); const x = { p, em: new Date().toISOString(), ...(item ? { item } : {}) };
+        try { filaGrava([...fila(), x]); } catch (e) { throw new Error('sem internet e sem espaço neste aparelho. Anote o gasto e lance depois'); }
+        try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+        return linha(x);
+      },
+      async save(o) {
+        const { _fila, _erro, ...r } = o, l = fila(), i = r.id ? l.findIndex(x => x.p.id === r.id) : -1;
+        if (i < 0) return gravar(() => b.lanc.save(r));
+        l[i] = { ...l[i], p: { ...l[i].p, ...r } }; delete l[i].erro; filaGrava(l); enviar(); return linha(l[i]);
+      },
+      async remove(id) { const l = fila(), i = l.findIndex(x => x.p.id === id); if (i < 0) return gravar(() => b.lanc.remove(id)); l.splice(i, 1); filaGrava(l); },
+      async marcarPagos(ids, pago) { const l = fila(), meus = new Set(l.filter(x => ids.includes(x.p.id)).map(x => x.p.id)), resto = ids.filter(i => !meus.has(i)); if (resto.length) await gravar(() => b.lanc.marcarPagos(resto, pago)); if (meus.size) filaGrava(fila().map(x => meus.has(x.p.id) ? { ...x, p: { ...x.p, pago } } : x)); },
+      atualizarFuturosDaFixa: (...a) => gravar(() => b.lanc.atualizarFuturosDaFixa(...a)),
+      apagarFuturosDaFixa: (...a) => gravar(() => b.lanc.apagarFuturosDaFixa(...a))
+    };
+
+    // uma vez por dia, com calma, lembra os meses que as telas de categoria e de mês costumam abrir
+    async function aquecer() {
+      const x = M; if (!x || N.fora || x.quente === hoje()) return; x.quente = hoje();
+      try { for (let i = -6; i <= 3; i++) { const { ini, fim } = mesRange(addMeses(mesDe(hoje()), i)); if (M !== x || N.fora) throw erroRede(); await L.range(ini, fim); } } catch (e) { x.quente = ''; }
+    }
+
+    // ---- envio: um por vez, na ordem. O número (id) nasce no aparelho, então repetir nunca duplica
+    let emCurso = null;
+    const tranca = fn => navigator.locks && navigator.locks.request ? navigator.locks.request('bichim-fila', fn) : fn(); // duas abas abertas não enviam juntas
+    async function envia() {
+      const foram = [];
+      for (const x of fila()) {
+        const id = x.p.id; let l = null; if (!fila().some(y => y.p.id === id)) continue; // outra aba já mandou, ou a pessoa apagou
+        try { l = await comPrazo(b.lanc.novo(x.p), 15000); }
+        catch (e) {
+          if (ehRede(e)) { caiu(); break; }
+          if (/^PGRST30/.test(e.code || '')) break; // login se renovando: tenta na próxima
+          if (e.code === '23505') { try { l = await b.lanc.get(id); } catch (y) { break; } } // já tinha chegado; só a resposta se perdeu
+          else { filaGrava(fila().map(y => y.p.id === id ? { ...y, erro: e.message || String(e) } : y)); continue; }
+        }
+        const agora = fila().find(y => y.p.id === id);
+        try { // mexeram nele enquanto ia: o servidor fica igual ao aparelho
+          if (!agora) { await b.lanc.remove(id); continue; }
+          if (!igual(agora.p, x.p) || l.valor != x.p.valor || l.pago !== x.p.pago) l = await b.lanc.save(agora.p);
+        } catch (e) { if (ehRede(e)) caiu(); break; }
+        await entrou(l); filaGrava(fila().filter(y => y.p.id !== id)); foram.push(x);
+      }
+      return foram;
+    }
+    function enviar() {
+      if (emCurso) return emCurso; if (!b.uid() || !fila().length) return Promise.resolve([]);
+      N.enviando = true; N.aoMudar();
+      return emCurso = Promise.resolve(tranca(envia)).then(async f => { if (f.length) { voltou(); if (N.aoEnviar) await N.aoEnviar(f); } return f; }).catch(e => { console.warn('fila', e); return []; }).finally(() => { emCurso = null; N.enviando = false; N.aoMudar(); });
+    }
+
+    const lista = (k, c) => ({ list: () => nome(k, () => c.list()), save: o => gravar(() => c.save(o)), remove: id => gravar(() => c.remove(id)) });
+    return {
+      ...b, lanc: L,
+      contas: lista('contas', b.contas), cats: lista('cats', b.cats), fixas: lista('fixas', b.fixas), cartoes: lista('cartoes', b.cartoes),
+      gerarFixas: ate => gravar(() => b.gerarFixas(ate)), seed: () => gravar(() => b.seed()),
+      async session() { const u = await b.session(); if (u && b.semLogin) caiu(); return u; },
+      async saldos() { const r = { ...(await nome('saldos', () => b.saldos())) }, c = (await mem()).k.contas; fila().forEach(x => conta1(r, c, x.p)); return r; },
+      meta: {
+        async get(k) {
+          let novo = false; const v = await ler(() => b.meta.get(k), x => x.k['m:' + k], (x, z) => { novo = true; x.k['m:' + k] = z ?? null; });
+          if (novo) velhas.delete(k); else velhas.add(k); return v;
+        },
+        set: (k, v) => gravar(async () => {
+          const x = await mem();
+          if (velhas.has(k)) { const la = await b.meta.get(k); if (!igual(la, x.k['m:' + k])) { x.k['m:' + k] = la ?? null; velhas.delete(k); grava(); throw new Error('isto mudou em outro aparelho. Atualize a tela e tente de novo'); } velhas.delete(k); }
+          const r = await b.meta.set(k, v); x.k['m:' + k] = copia(v) ?? null; grava(); return r;
+        })
+      },
+      casa: { ...b.casa, minha: () => nome('casa', () => b.casa.minha()) },
+      link: { ...b.link, meus: () => nome('links', () => b.link.meus()) },
+      roteiro: { ...b.roteiro, meus: () => nome('rots', () => b.roteiro.meus()) },
+      conta: { ...b.conta, async apagar(...a) { const u = b.uid(); await b.conta.apagar(...a); clearTimeout(tmr); M = null; localStorage.removeItem('fin_fila_' + u); await caixinha.del(u).catch(() => {}); } },
+      async signOut() { const u = b.uid(); clearTimeout(tmr); M = null; dono = null; abrindo = null; if (u) await caixinha.del(u).catch(() => {}); return b.signOut(); },
+      net: {
+        get fora() { return N.fora || semSinal(); }, get velho() { return N.velho; }, set velho(v) { N.velho = v; }, get enviando() { return N.enviando; }, get ts() { return M ? M.ts : 0; },
+        fila, enviar, caiu,
+        set aoMudar(f) { N.aoMudar = f; }, set aoEnviar(f) { N.aoEnviar = f; },
+        async sinal() { const ok = await b.sinal(); if (ok) voltou(); else caiu(); return ok; },
+        completo() { if (!M || N.velho) return; M.ts = Date.now(); grava(); if (M.quente !== hoje()) setTimeout(aquecer, 2500); },
+        esquecer() { clearTimeout(tmr); const u = dono; M = null; dono = null; abrindo = null; if (u) caixinha.del(u).catch(() => {}); } // saiu da conta: a cópia dos dados some deste aparelho; a fila espera a pessoa voltar
+      }
+    };
+  }
+
+  const api = DEMO ? demoBackend() : comMemoria(supaBackend());
   { const lista = api.cats.list; api.cats.list = async (...a) => iconesSub(await lista(...a)); }
 
   // =====================================================================
@@ -642,6 +823,7 @@
 
   async function loadAll() {
     const h = hoje();
+    if (api.net) api.net.velho = false;
     const { ini, fim } = mesRange(mesDe(h));
     const [contas, cats, fixas, saldos, atual, pend, uso, seguintes] = await Promise.all([
       api.contas.list(), api.cats.list(), api.fixas.list(), api.saldos(),
@@ -652,7 +834,7 @@
     S.usoAtual = [...atual, ...seguintes].map(comUso).filter(l => mesDe(l.data) === mesDe(h));
     try { S.cartoes = await api.cartoes.list(); S.semTabelaCartoes = false; } catch (e) { S.cartoes = []; S.semTabelaCartoes = true; }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
-    if (!S._limpando) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
+    if (!S._limpando && !(api.net && api.net.velho)) { S._limpando = true; try { if (await limparFixasRepetidas()) return loadAll(); } finally { S._limpando = false; } }
     S.obraTot = await api.lanc.totaisCategorias([...obraIds()]);
     try { S.fechamentos = (await api.meta.get('fechamentos')) || {}; } catch (e) { S.fechamentos = S.fechamentos || {}; }
     try { S.avisosReg = (await api.meta.get('avisos')) || []; } catch (e) { S.avisosReg = S.avisosReg || []; }
@@ -708,6 +890,7 @@
     } catch (e) { console.warn('obra pessoal', e); }
     try { S.posPend = await api.lanc.pendentes(mesRange(mesDe(addDays(h, 20))).fim); } catch (e) { S.posPend = null; }
     S.lancMes = S.mes === mesDe(h) ? atual : await api.lanc.range(mesRange(S.mes).ini, mesRange(S.mes).fim);
+    if (api.net) api.net.completo();
   }
 
   // Conta fixa gerada pelo app que já foi paga de verdade (lançada pelo extrato ou no cartão) aparece como "atrasada".
@@ -763,7 +946,7 @@
       S.user = await api.session();
       api.onAuth((ev, user) => {
         if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderLogin(); return; }
-        if (ev === 'SIGNED_OUT') { if (S.apagou) return; travaTira(); S.user = null; S.ready = false; renderLogin(); }
+        if (ev === 'SIGNED_OUT') { if (api.net) api.net.esquecer(); if (S.apagou) return; travaTira(); S.user = null; S.ready = false; renderLogin(); }
       });
       if (!S.user) return rbSlug() ? renderPublico(rbSlug()) : renderLogin();
       if (travaMinha() && !(await travar())) return; // com a trava ligada, nada é carregado antes de destrancar
@@ -781,8 +964,8 @@
       if (!count) await api.seed();
     }
     if (!sessionStorage.getItem('fin_fixas_ok')) {
-      await api.gerarFixas(mesRange(addMeses(mesDe(hoje()), 1)).fim);
-      sessionStorage.setItem('fin_fixas_ok', '1');
+      try { await api.gerarFixas(mesRange(addMeses(mesDe(hoje()), 1)).fim); sessionStorage.setItem('fin_fixas_ok', '1'); }
+      catch (e) { if (!ehRede(e)) throw e; } // sem internet: fica para quando o sinal voltar
     }
     await loadAll();
     // pessoa nova (sem contas) que entrou com senha provisória: cria a própria senha antes de tudo
@@ -871,6 +1054,7 @@
     const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
+    netFaixa();
     if ((S.view === 'projeto' || /^proj-(contar|comp)/.test(S.view)) && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
     if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
@@ -1438,22 +1622,25 @@
         const v = r2(parseMoney(D.v)), c = cartao(); if (!(v > 0)) { toast('Digite o valor'); return $('#lp-v', body).focus(); }
         if (!D.d) return toast('Escolha o dia'); if (!D.onde) return toast('Cadastre uma conta em Mais, Contas');
         if (x0 && x0.orcs.length && !x0.orc && !orc && !D.quem.trim()) return toast('Escolha com quem fechou');
-        travar(true); b.textContent = 'Salvando…'; const feitos = []; let preso = null;
+        travar(true); b.textContent = 'Salvando…'; const feitos = []; let preso = null; const semNet = netFora();
+        if (semNet && D.file && !D.semFoto) { D.semFoto = true; travar(false); b.textContent = 'Lançar'; return toast('Sem internet, a nota não vai agora. Toque em Lançar de novo para guardar sem ela.'); }
         try {
-          let foto = null; if (D.file) { let f = D.file; if (f.type !== 'application/pdf') try { f = new File([await comprimirFoto(f, 1600)], 'nota.jpg', { type: 'image/jpeg' }); } catch (e) { f = D.file; } foto = await api.comprovante.upload(f); }
-          preso = await prender();
-          const q = pjPor(p.id), i = pjItens(q).find(z => z.id === preso.id), x = itInfo(q, i), z = x.orc && pesPor(q, x.orc.p), nome = `${i.t}${z ? ' · ' + z.n : ''}`, ds = datas(), vs = DIVIDE(v, ds.length), sg0 = sugerir(i.t, 'despesa'), sg = sg0 && !obraIds().has(sg0.categoria_id) ? sg0 : null; // gasto do projeto é seu, não do controle separado
+          let foto = null; if (D.file && !semNet) { let f = D.file; if (f.type !== 'application/pdf') try { f = new File([await comprimirFoto(f, 1600)], 'nota.jpg', { type: 'image/jpeg' }); } catch (e) { f = D.file; } foto = await api.comprovante.upload(f); }
+          // sem internet o projeto não pode ser mudado: item que já existe leva o gasto; o que for novo entra solto, para ligar depois
+          if (!semNet) preso = await prender();
+          const q = pjPor(p.id), i = semNet ? i0 || { id: '', t: D.t.trim(), parte: D.et } : pjItens(q).find(z => z.id === preso.id), x = semNet && !i0 ? {} : itInfo(q, i), z = x.orc && pesPor(q, x.orc.p), nome = `${i.t}${z ? ' · ' + z.n : ''}`, ds = datas(), vs = DIVIDE(v, ds.length), sg0 = sugerir(i.t, 'despesa'), sg = sg0 && !obraIds().has(sg0.categoria_id) ? sg0 : null; // gasto do projeto é seu, não do controle separado
           const cat = D.cat || (sg && sg.categoria_id) || (ultProj && ultProj.categoria_id) || S.cats.find(y => y.nome === 'A classificar' && !y.pai_id)?.id || null;
-          for (let k = 0; k < ds.length; k++) feitos.push(await api.lanc.save({ tipo: 'despesa', valor: vs[k], data: ds[k], descricao: ds.length > 1 ? `${nome} (parcela ${k + 1}/${ds.length})` : nome, observacao: c ? `Compra em ${D.d.split('-').reverse().join('/')}` : null, conta_id: c ? c.conta_id : D.onde, conta_destino_id: null, categoria_id: cat,
-            pago: !c && D.pago && ds[k] <= h, etiquetas: ['proj:' + p.id, ...(i.parte ? ['parte:' + i.parte] : []), 'item:' + i.id, ...(c ? [c.etiqueta] : [])], comprovante_path: k === 0 ? foto : null }));
+          const poe = o => semNet && api.net ? api.lanc.guardar(o, i0 && x0.ag.length && o.data === ds[ds.length - 1] && (c || o.pago) ? { p: p.id, i: i0.id } : null) : api.lanc.save(o);
+          for (let k = 0; k < ds.length; k++) feitos.push(await poe({ tipo: 'despesa', valor: vs[k], data: ds[k], descricao: ds.length > 1 ? `${nome} (parcela ${k + 1}/${ds.length})` : nome, observacao: c ? `Compra em ${D.d.split('-').reverse().join('/')}` : null, conta_id: c ? c.conta_id : D.onde, conta_destino_id: null, categoria_id: cat,
+            pago: !c && D.pago && ds[k] <= h, etiquetas: ['proj:' + p.id, ...(i.parte ? ['parte:' + i.parte] : []), ...(i.id ? ['item:' + i.id] : []), ...(c ? [c.etiqueta] : [])], comprovante_path: k === 0 ? foto : null }));
           if (!c) store.set('fin_last_conta', D.onde);
           closeSheet(); await refresh();
-          const pagos = feitos.length && (c || (D.pago && ds[0] <= h)); if (pagos && x0 && x0.ag.length) await itAbater(p.id, i.id);
-          toast(c ? 'Lançado na fatura do cartão' : ds.length > 1 ? `${ds.length} parcelas lançadas` : pagos ? 'Gasto lançado' : 'Está em A pagar');
+          const pagos = feitos.length && (c || (D.pago && ds[0] <= h)); if (pagos && x0 && x0.ag.length && !semNet) await itAbater(p.id, i.id);
+          toast(feitos.some(l => l && l._fila) ? `Sem internet: gasto guardado neste aparelho.${i0 ? '' : ' Depois ligue a um item no projeto.'}` : c ? 'Lançado na fatura do cartão' : ds.length > 1 ? `${ds.length} parcelas lançadas` : pagos ? 'Gasto lançado' : 'Está em A pagar');
         } catch (e) {
           console.error(e); for (const l of feitos) if (l && l.id) await api.lanc.remove(l.id).catch(() => {}); // nada fica pela metade
           if (preso) await preso.voltar().catch(() => {});
-          toast('Não consegui lançar: ' + (e.message || e)); travar(false); b.textContent = orc ? 'Fechar e lançar' : 'Lançar';
+          toast(ehRede(e) ? 'O sinal caiu. Toque em Lançar de novo para guardar neste aparelho.' : 'Não consegui lançar: ' + (e.message || e)); travar(false); b.textContent = orc ? 'Fechar e lançar' : 'Lançar';
         } };
     });
   }
@@ -4354,7 +4541,7 @@
       : `<div class="right"><div class="amount num ${cls}">${fmtSigned(l.valor, l.tipo)}</div>${status}</div>`;
     return `<div class="item" role="button" tabindex="0" data-action="editar" data-id="${l.id}">
       ${avLanc(l, m, cm)}
-      <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${meta}${tags}</div></div>
+      <div class="main"><div class="title">${esc(titulo)}${l.comprovante_path ? ' 📎' : ''}</div><div class="meta">${filaMarca(l)}${meta}${tags}</div></div>
       ${right}</div>`;
   }
 
@@ -5279,7 +5466,7 @@
     R.ultimos = () => {
       const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita', sb = simboloLanc(l, m, cm, 40);
         return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${co && l.tipo !== 'transferencia' ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
-          <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
+          <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${filaMarca(l)}${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
           <b class="num ${rec ? 'pos' : 'neg'}">${rec ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}</b></div>`; }).join('');
       return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
     };
@@ -5649,7 +5836,7 @@
       ac = x.virtual ? `data-action="editar-fixa" data-id="${x.fixa_id}"` : vz > 1 ? `data-action="ln-pessoa" data-id="${x.id}"` : `data-action="editar" data-id="${x.id}"`;
     }
     const pagar = !x.pago && !o.edita && !x.virtual && x.data <= addDays(h, 31) ? (x.fatura ? `<button class="pay-btn" data-action="pagar-fatura" data-tag="${esc(x.tag)}" data-data="${x.data}">Marcar paga</button>` : `<button class="pay-btn" data-action="pagar" data-id="${x.id}">${ent ? 'Marcar recebido' : 'Marcar pago'}</button>`) : '';
-    const metas = [atr ? '<span class="neg">atrasada</span>' : o.edita && !x.pago ? 'ainda não aconteceu' : '', sub].filter(Boolean).join(' · ');
+    const metas = filaMarca(x) + [atr ? '<span class="neg">atrasada</span>' : o.edita && !x.pago ? 'ainda não aconteceu' : '', sub].filter(Boolean).join(' · ');
     return `<div class="ln-i" role="button" tabindex="0" ${ac}>${o.ano ? dia : `<span class="ln-av">${lnAv(x, m, cm)}</span>`}<span class="ln-m"><b>${esc(nome)}${vz > 1 ? `<em>${vz}×</em>` : ''}</b>${metas ? `<small>${metas}</small>` : ''}</span><span class="ln-v"><b class="num ${ent ? 'pos' : ''}">${ent ? '+' : '−'} ${fmt(+x.valor)}</b>${pagar}</span></div>`;
   }
   // cada dia é uma parada da trilha, com um cartão do lado
@@ -6962,6 +7149,62 @@
     setTimeout(() => { root.innerHTML = ''; }, 230);
   }
 
+  // ---------- v2.72 sem internet: aviso, lista do que espera e envio quando o sinal volta ----------
+  const netFora = () => !!(api.net && api.net.fora);
+  const filaMarca = l => !l || !l._fila ? '' : `<span class="fila-m">${l._erro ? '⚠️ não entrou' : '⏳ espera internet'}</span> · `;
+  const netHora = () => { const t = api.net.ts; if (!t) return ''; const d = new Date(t), dia = ymd(d); return dia === hoje() ? `das ${pad(d.getHours())}h${pad(d.getMinutes())}` : `de ${fmtCurto(dia)}`; };
+  function netFaixa() {
+    let el = $('#net'); const N = api.net, f = N ? N.fila() : [], n = f.length, ruim = f.filter(x => x.erro).length, fora = netFora(), pl = (k, a, b) => `${k} lançamento${k > 1 ? 's' : ''} ${k > 1 ? b : a}`;
+    const t = !N || !S.ready || S.view === 'boas' || S.view === 'oi' ? '' : fora ? (n ? `Sem internet · ${pl(n, 'guardado', 'guardados')}` : `Sem internet${netHora() ? ' · dados ' + netHora() : ''}`) : ruim ? pl(ruim, 'não entrou · ver', 'não entraram · ver') : n ? (N.enviando ? `Enviando ${pl(n, '', '').trim()}…` : pl(n, 'por enviar', 'por enviar')) : '';
+    document.body.classList.toggle('com-net', !!t);
+    if (!t) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('button'); el.id = 'net'; el.dataset.action = 'net-ver'; el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.className = !fora && ruim ? 'erro' : ''; if (el.textContent !== t) el.textContent = t;
+  }
+  function netSheet() {
+    openSheet('', body => {
+      const des = () => {
+        const f = api.net.fila(), fora = netFora(), cm = contaMap();
+        body.innerHTML = `${shTit(fora ? 'Sem internet' : f.length ? 'Por enviar' : 'Tudo enviado')}
+          <p class="muted" style="margin:0 0 12px">${fora ? `Pode lançar normalmente: fica guardado neste aparelho e vai sozinho quando o sinal voltar, com o app aberto.${netHora() ? ` O resto que você vê são os dados ${netHora()}.` : ''} Mudar ou apagar o que já estava lançado precisa de internet.` : f.length ? 'O app tenta de novo sozinho. Se algum não entrar, toque nele para conferir a conta e a categoria.' : 'Não tem nada esperando neste aparelho.'}</p>
+          ${f.map(({ p, erro }) => `<div class="net-l" role="button" tabindex="0" data-f="${p.id}"><div><b>${esc(p.descricao || catLabel(p.categoria_id, catMap()) || 'Lançamento')}</b><small>${fmtCurto(p.data)} · ${esc(cm[p.conta_id]?.nome || '')}</small>${erro ? `<small class="neg">Não entrou: ${esc(erro)}</small>` : ''}</div><b class="num">${fmtSigned(p.valor, p.tipo)}</b></div>`).join('')}
+          <button class="btn bx-cheio" data-act="ja" style="margin-top:14px">${f.length ? 'Tentar enviar agora' : 'Atualizar agora'}</button>`;
+      };
+      des();
+      body.onclick = async ev => {
+        if (ev.target.closest('[data-act="fechar"]')) return closeSheet();
+        const l = ev.target.closest('[data-f]'); if (l) { const x = await api.lanc.get(l.dataset.f).catch(() => null); if (x) abrirLancamento(x); return; }
+        const b = ev.target.closest('[data-act="ja"]'); if (!b) return; b.disabled = true; b.textContent = 'Tentando…';
+        if (!(await netTentar(true))) { toast('Ainda sem internet'); if (b.isConnected) des(); return; }
+        if (b.isConnected) { if (api.net.fila().length) des(); else closeSheet(); } if (!api.net.fila().length) toast('Tudo enviado e atualizado');
+      };
+    });
+  }
+  let netIndo = null;
+  // confere se o sinal voltou de verdade, manda o que está guardado e atualiza a tela
+  function netTentar(jaPediu) {
+    if (netIndo) return netIndo;
+    return netIndo = (async () => {
+      const estava = netFora(); if (!(await api.net.sinal())) return false;
+      const n = (await api.net.enviar()).length;
+      if ((estava || jaPediu) && !n) { if (!F) await refresh(); else S._netAtualiza = true; }
+      if (estava && !sessionStorage.getItem('fin_fixas_ok')) try { await api.gerarFixas(mesRange(addMeses(mesDe(hoje()), 1)).fim); sessionStorage.setItem('fin_fixas_ok', '1'); } catch (e) {}
+      return true;
+    })().catch(e => { console.warn('sinal', e); return false; }).finally(() => { netIndo = null; netFaixa(); });
+  }
+  function netLigar() {
+    const N = api.net, vivo = () => S.ready && document.visibilityState === 'visible';
+    N.aoMudar = () => netFaixa();
+    N.aoEnviar = async foram => {
+      if (!S.ready) return; if (F) S._netAtualiza = true; else await refresh();
+      for (const x of foram) if (x.item && !F) try { await itAbater(x.item.p, x.item.i); } catch (e) { console.warn('item', e); }
+      toast(foram.length > 1 ? `Internet voltou: ${foram.length} lançamentos enviados` : `Internet voltou: ${foram[0].p.descricao || 'lançamento'} enviado`);
+    };
+    window.addEventListener('offline', () => { N.caiu(); netFaixa(); });
+    window.addEventListener('online', () => { if (S.ready) netTentar(); });
+    setInterval(() => { if (!vivo()) return; if (S._netAtualiza && !$('#sheet-root').innerHTML) { S._netAtualiza = false; refresh(); } if (N.fora || N.fila().some(x => !x.erro)) netTentar(); }, 20000);
+  }
+
   let toastTmr;
   function toast(msg, actionLabel, fn) {
     const t = $('#toast');
@@ -7393,7 +7636,7 @@
       let categoria_id = F.tipo === 'transferencia' ? null : F.categoria_id;
       if (!categoria_id && F.tipo === 'despesa') categoria_id = S.cats.find(c => c.nome === 'A classificar' && !c.pai_id)?.id || null;
       let comprovante_path = F.comprovante_path || null;
-      if (F.file) comprovante_path = await api.comprovante.upload(F.file);
+      if (F.file && !(F.semFoto && netFora())) comprovante_path = await api.comprovante.upload(F.file);
       const payload = {
         tipo: F.tipo, valor: Math.round(F.cents) / 100, data: F.data, descricao: F.descricao.trim() || null,
         observacao: (F.observacao || '').trim() || null, conta_id: F.conta_id,
@@ -7426,17 +7669,19 @@
       }
       const novo = !F.id, tipo = F.tipo, pagouItem = F.item && F.itemProj === F.proj && tipo === 'despesa' && { p: F.proj, i: F.item }, doItem = novo && tipo === 'despesa' && F.pjItem && F.pjItem.p === F.proj && F.pjItem;
       const junto = F.id && F.orig && !F.orig.pago && payload.pago ? holeriteJunto({ ...payload, id: F.id }) : [];
-      await api.lanc.save(payload);
+      const salvo = novo && api.net ? await api.lanc.guardar(payload, pagouItem) : await api.lanc.save(payload), naFila = !!(salvo && salvo._fila);
       for (const x of junto) await api.lanc.save({ id: x.id, pago: true });
       if (payload.descricao) S.dic.unshift({ descricao: payload.descricao, categoria_id: payload.categoria_id, conta_id: payload.conta_id, tipo: payload.tipo });
       if (!(jeitoNovo() && contaObra(payload.conta_id))) store.set('fin_last_conta', payload.conta_id);
       closeSheet();
-      if (doItem && !lig(pjPor(doItem.p) || {}).it) await pjItEditar({ id: doItem.p }, doItem.i, x => { x.k = true; });
-      toast(novo ? `${tipo === 'receita' ? 'Receita' : tipo === 'despesa' ? 'Gasto' : 'Transferência'} de ${fmt(payload.valor)} lançad${tipo === 'despesa' ? 'o' : 'a'}` : 'Alterações salvas');
+      if (doItem && !naFila && !lig(pjPor(doItem.p) || {}).it) await pjItEditar({ id: doItem.p }, doItem.i, x => { x.k = true; });
+      toast(naFila ? (novo ? `Sem internet: ${fmt(payload.valor)} guardado neste aparelho. Vai sozinho quando o sinal voltar.` : 'Alterações guardadas neste aparelho') : novo ? `${tipo === 'receita' ? 'Receita' : tipo === 'despesa' ? 'Gasto' : 'Transferência'} de ${fmt(payload.valor)} lançad${tipo === 'despesa' ? 'o' : 'a'}` : 'Alterações salvas');
       await refresh();
-      if (pagouItem && (payload.pago || ehCompraCartao(payload.etiquetas))) await itAbater(pagouItem.p, pagouItem.i);
+      if (pagouItem && !naFila && (payload.pago || ehCompraCartao(payload.etiquetas))) await itAbater(pagouItem.p, pagouItem.i);
     } catch (e) {
-      console.error(e); toast('Erro ao salvar: ' + (e.message || e));
+      console.error(e);
+      if (ehRede(e) && F && !F.id && F.file) { F.semFoto = true; toast('Sem internet, a foto não vai agora. Toque em Lançar de novo para guardar sem ela.'); }
+      else toast(ehRede(e) && F && F.id ? 'Sem internet: por enquanto só dá para lançar. Mude este quando o sinal voltar.' : 'Erro ao salvar: ' + (e.message || e));
       if (btn) { btn.disabled = false; btn.textContent = F && F.id ? 'Salvar' : 'Lançar'; }
     }
   }
@@ -7449,8 +7694,8 @@
       closeSheet();
       await refresh();
       if (orig) toast('Lançamento apagado', 'Desfazer', async () => {
-        const { id, criado_em, user_id, ...rest } = orig;
-        await api.lanc.save(rest); await refresh();
+        const { id, criado_em, user_id, _fila, _erro, ...rest } = orig;
+        await (_fila ? api.lanc.guardar(rest) : api.lanc.save(rest)); await refresh();
       });
     } catch (e) { toast('Erro ao apagar: ' + (e.message || e)); }
   }
@@ -8665,7 +8910,12 @@
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
       case 'ag-ics': exportarAgenda(a); break;
-      case 'sair': await api.signOut(); break;
+      case 'sair': {
+        const n = api.net ? api.net.fila().length : 0;
+        if (n && !S._sairOk) { S._sairOk = true; setTimeout(() => { S._sairOk = false; }, 6000); toast(`${n} lançamento${n > 1 ? 's ainda não foram enviados' : ' ainda não foi enviado'}. ${n > 1 ? 'Eles esperam' : 'Ele espera'} aqui até você entrar de novo. Toque em Sair outra vez.`); break; }
+        await api.signOut(); break;
+      }
+      case 'net-ver': netSheet(); break;
       case 'trava': travaTrocar(); break;
       case 'apagar-conta': apagarContaSheet(); break;
     }
@@ -8681,5 +8931,6 @@
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
-  boot();
+  if (api.net) netLigar();
+  boot().then(() => { if (S.ready && api.net && api.net.fila().length) netTentar(); });
 })();
