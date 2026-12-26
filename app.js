@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.65.0';
+  const VERSION = '2.66.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1019,7 +1019,7 @@
         ${k.junto && !k.cx ? `<small class="muted">${k.junto >= k.sp ? `Do que entrou, sobram ${fmtP(r2(k.junto - k.sp))}.` : `Saíram ${fmtP(r2(k.sp - k.junto))} a mais do que entrou.`}</small>` : ''}${k.ent && k.sv ? `<small class="muted">Entrou soma ${fmtP(k.ent)} que você recebeu e ${fmtP(k.sv)} que separou.</small>` : ''}${k.areceber > 0.004 ? `<small class="muted">Ainda vai entrar ${fmtP(k.areceber)}.</small>` : ''}${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>`}
       ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
       ${bxPequeno(ART.scn[ART.scn[p.mod] ? p.mod : 'zero'](), falasProjeto(p, k))}
-      ${viaMod(p) ? cardViagem(p, k) : evMod(p) ? cardEvento(p, k) : ''}${linhaAndamento(p)}
+      ${viaMod(p) ? cardViagem(p, k) : evMod(p) ? cardEvento(p, k) : ''}${viaConvite(p)}${linhaAndamento(p)}
       ${cresce ? pjResolver(p) : ''}${plResumo(p)}
       ${L.et ? '' : `<div class="section-title">Para onde vai</div>
       <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} previstos` : `de ${fmtP(c.v)} previstos`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>`}
@@ -1037,7 +1037,7 @@
   function viewProjItens(p) {
     const I = pjItensConta(p), D = S.pjIt = S.pjIt && S.pjIt.id === p.id ? S.pjIt : { id: p.id, t: '', v: '', parte: '' };
     const sug = (ART.ITENS[p.mod] || ART.ITENS.zero).filter(t => !I.its.some(i => semAcento(i.t) === semAcento(t)));
-    const linha = i => { const pt = p.partes.find(x => x.id === i.parte); return `<div class="bx-it"><button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-it-ok" data-id="${i.id}">${i.k ? '✓' : ''}</button><button class="bx-itm" data-action="pj-it-abrir" data-id="${i.id}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b><span class="num ${i.v ? '' : 'muted'}">${i.v ? fmtP(i.v) : 'sem preço'}</span>${pt || i.n ? `<small>${[pt && pt.n, i.n].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</button></div>`; };
+    const linha = i => { const pt = p.partes.find(x => x.id === i.parte); return `<div class="bx-it"><button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-it-ok" data-id="${i.id}">${i.k ? '✓' : ''}</button><button class="bx-itm" data-action="pj-it-abrir" data-id="${i.id}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b><span class="num ${i.v ? '' : 'muted'}">${i.v ? fmtP(i.v) : 'sem preço'}</span>${pt || i.n ? `<small>${[pt && pt.n, i.n].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</button>${ctIcones(i, i.t, i.k ? '' : pedirPreco(i, p))}</div>`; };
     const form = `${p.fim_em ? '' : `<div class="card bx-c"><label for="it-t"><b>O que precisa comprar ou pagar?</b></label>
         <input class="input" id="it-t" data-pji="t" maxlength="80" autocomplete="off" enterkeyhint="next" placeholder="Ex.: ${esc((sug[0] || 'transporte').toLowerCase())}" value="${esc(D.t)}" style="margin-top:8px">
         <div class="bx-add"><input class="input num" id="it-v" data-pji="v" inputmode="decimal" autocomplete="off" placeholder="Quanto custa (se souber)" aria-label="Quanto custa" value="${esc(D.v)}"><button class="btn" data-action="pj-it-add">Incluir</button></div>
@@ -1068,10 +1068,11 @@
   }
   function pjItSheet(p, i) {
     let parte = i.parte || '';
-    openSheet(`${shTit('Item do projeto')}<label class="field-label" for="ie-t">O que é</label><input class="input" id="ie-t" maxlength="80" value="${esc(i.t)}">
+    openSheet(`${shTit('Item do projeto')}${ctBarra(i, i.t, { mandar: mandarItem(p, i) })}<label class="field-label" for="ie-t">O que é</label><input class="input" id="ie-t" maxlength="80" value="${esc(i.t)}">
       <label class="field-label" for="ie-v">Quanto custa</label><input class="input num" id="ie-v" inputmode="decimal" placeholder="0,00" value="${i.v ? moneyInput(i.v) : ''}">
       ${p.partes.length ? `<div class="field-label">Em qual parte?</div><div class="chips wrap" style="padding-top:0">${p.partes.map(x => `<button class="chip ${x.id === parte ? 'on' : ''}" data-p="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}
-      <label class="field-label" for="ie-n">Anotação</label><textarea class="input" id="ie-n" maxlength="400" placeholder="Loja, link, medida, telefone">${esc(i.n || '')}</textarea>
+      <label class="field-label" for="ie-n">Anotação</label><textarea class="input" id="ie-n" maxlength="400" placeholder="Loja, medida, cor">${esc(i.n || '')}</textarea>
+      ${ctCampos(i)}${p.fim_em ? '' : `<button class="btn ghost bx-cheio" data-act="orc">Comparar orçamentos</button>`}
       <div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button><button class="btn" data-act="ok">Salvar</button></div>`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.p) { parte = parte === b.dataset.p ? '' : b.dataset.p; $$('[data-p]', body).forEach(x => x.classList.toggle('on', x.dataset.p === parte)); return; }
@@ -1080,7 +1081,11 @@
         if (b.dataset.act === 'tirar') { if (await pjEditar(p.id, q => { q.itens = (q.itens || []).filter(x => x.id !== i.id); }, 'Item tirado da lista', () => pjEditar(p.id, q => { q.itens = [...(q.itens || []), i]; }))) closeSheet(); else b.disabled = false; return; }
         const t = $('#ie-t', body).value.trim(), v = parseMoney($('#ie-v', body).value), n = $('#ie-n', body).value.trim();
         if (!t) { b.disabled = false; return toast('Escreva o que é'); }
-        if (await pjItEditar(p, i.id, x => { Object.assign(x, { t, v: v > 0 ? r2(v) : 0, n, parte }); }, 'Item salvo')) closeSheet(); else b.disabled = false; };
+        const ct = lkLer(body); if (!ct) { b.disabled = false; return; }
+        const dados = { t, v: v > 0 ? r2(v) : 0, n, parte, ...ct };
+        if (b.dataset.act === 'orc') { // a pessoa quer comparar: liga só o que isso precisa e já abre o item
+          if (await pjEditar(p.id, q => { Object.assign(pjItens(q).find(x => x.id === i.id) || {}, dados); itParaLista(q); q.lig = { ...lig(q), et: true, it: true, pe: true }; }, 'Liguei os orçamentos neste projeto')) { closeSheet(); S.pjAba = 'etapas'; await carregarProjLanc([p.id]); abrirItemPj(pjPor(p.id), i.id); } else b.disabled = false; return; }
+        if (await pjItEditar(p, i.id, x => { Object.assign(x, dados); }, 'Item salvo')) closeSheet(); else b.disabled = false; };
     });
   }
 
@@ -1094,22 +1099,24 @@
   const evMod = p => p.mod === 'festa' || p.mod === 'casamento', coMod = p => p.mod === 'compra';
   const leve = p => viaMod(p) || evMod(p) || coMod(p); // partes sem data nem "quanto está pronto": conta o que já foi resolvido
   const PAL = { obra: { et: 'etapa', Et: 'Etapa', Ets: 'Etapas', s: 'Serviço', m: 'Material', ss: 'Serviços', ms: 'Materiais', um: 'material ou serviço', o: 'o material ou serviço', nenhum: 'Nenhum material ou serviço', dele: 'ele', exS: 'pedreiro', exM: 'cimento', exEt: 'muro e portão', exQ: '90 sacos', exN: 'Medida, marca, link', quero: 'Quero um projeto mais completo', tudo: 'Ligar tudo' },
-    viagem: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Reserva', m: 'Compra', ss: 'Reservas', ms: 'Compras', um: 'reserva ou compra', o: 'a reserva ou compra', nenhum: 'Nenhuma reserva ou compra', dele: 'ela', exS: 'hotel', exM: 'combustível', exEt: 'compras', exQ: '7 noites', exN: 'Link, bairro, o que está incluso', exDe: 'pousada, locadora, site', exOf: 'aluguel de carro', ct: 'contato da viagem', ctNada: 'Hotel, locadora e guia aparecem aqui quando você anota um preço.', verbo: 'Reservar', feito: 'Reservado', quero: 'Quero organizar a viagem inteira', tudo: 'Ligar tudo e organizar a viagem', kit: 'Montar a lista do que reservar?',
+    viagem: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Reserva', m: 'Compra', ss: 'Reservas', ms: 'Compras', um: 'reserva ou compra', o: 'a reserva ou compra', nenhum: 'Nenhuma reserva ou compra', dele: 'ela', exS: 'hotel', exM: 'combustível', exEt: 'compras', exQ: '7 noites', exN: 'Link, bairro, o que está incluso', exDe: 'pousada, locadora, site', exOf: 'aluguel de carro', ct: 'contato da viagem', ctNada: 'Hotel, locadora e guia aparecem aqui quando você anota um orçamento.', verbo: 'Reservar', feito: 'Reservado', quero: 'Quero organizar a viagem inteira', tudo: 'Ligar tudo e organizar a viagem', kit: 'Montar a lista do que reservar?',
       res: { ic: '🎫', guardar: 'Guardar a reserva', tit: 'Reserva guardada', cod: 'Código da reserva', exCod: 'ABC123', tirou: 'Reserva tirada', arq: 'comprovante' } },
-    evento: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Serviço', m: 'Compra', ss: 'Contratar', ms: 'Comprar', um: 'serviço ou compra', o: 'o serviço ou a compra', nenhum: 'Nenhum serviço ou compra', dele: 'esse item', exS: 'decoração', exM: 'bebidas', exEt: 'lembrancinhas', exQ: '80 pessoas', exN: 'O que está incluso, link, medida', exDe: 'buffet, salão, loja', exOf: 'bolo e doces', ct: 'contato da festa', ctNada: 'Salão, buffet e fotógrafo aparecem aqui quando você anota um preço.', verbo: 'Fechar', feito: 'Resolvido', quero: 'Quero organizar a festa inteira', tudo: 'Ligar tudo e organizar a festa', kit: 'Montar a lista da festa?',
+    evento: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Serviço', m: 'Compra', ss: 'Contratar', ms: 'Comprar', um: 'serviço ou compra', o: 'o serviço ou a compra', nenhum: 'Nenhum serviço ou compra', dele: 'esse item', exS: 'decoração', exM: 'bebidas', exEt: 'lembrancinhas', exQ: '80 pessoas', exN: 'O que está incluso, link, medida', exDe: 'buffet, salão, loja', exOf: 'bolo e doces', ct: 'contato da festa', ctNada: 'Salão, buffet e fotógrafo aparecem aqui quando você anota um orçamento.', verbo: 'Fechar', feito: 'Resolvido', quero: 'Quero organizar a festa inteira', tudo: 'Ligar tudo e organizar a festa', kit: 'Montar a lista da festa?',
       res: { ic: '📄', guardar: 'Guardar o contrato', tit: 'Contrato guardado', cod: 'Número do contrato (se tiver)', exCod: '2027-15', tirou: 'Contrato tirado', arq: 'contrato' } },
-    compra: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Serviço', m: 'Compra', ss: 'Serviços', ms: 'Compras', um: 'compra ou serviço', o: 'a compra ou o serviço', nenhum: 'Nenhuma compra ou serviço', dele: 'esse item', exS: 'entrega', exM: 'bicicleta', exEt: 'manutenção', exQ: '1 unidade', exN: 'Modelo, cor, link', exDe: 'loja do centro, site', exOf: 'loja de bicicletas', ct: 'contato da compra', ctNada: 'As lojas e vendedores aparecem aqui quando você anota um preço.', verbo: 'Escolher', feito: 'Resolvido', quero: 'Quero comparar preços e guardar as notas', tudo: 'Ligar tudo', kit: 'Montar a lista da compra?' } };
+    compra: { et: 'parte', Et: 'Parte', Ets: 'Partes', s: 'Serviço', m: 'Compra', ss: 'Serviços', ms: 'Compras', um: 'compra ou serviço', o: 'a compra ou o serviço', nenhum: 'Nenhuma compra ou serviço', dele: 'esse item', exS: 'entrega', exM: 'bicicleta', exEt: 'manutenção', exQ: '1 unidade', exN: 'Modelo, cor, link', exDe: 'loja do centro, site', exOf: 'loja de bicicletas', ct: 'contato da compra', ctNada: 'As lojas e vendedores aparecem aqui quando você anota um orçamento.', verbo: 'Escolher', feito: 'Resolvido', quero: 'Quero comparar orçamentos e guardar as notas', tudo: 'Ligar tudo', kit: 'Montar a lista da compra?' } };
   PAL.casamento = { ...PAL.evento, ct: 'contato do casamento', quero: 'Quero organizar o casamento inteiro', tudo: 'Ligar tudo e organizar o casamento', kit: 'Montar a lista do casamento?' };
   PAL.reforma = { ...PAL.obra, tudo: 'Ligar tudo, é uma construção' };
   const pal = p => PAL[p.mod === 'festa' ? 'evento' : p.mod] || PAL.obra;
-  const LIGA_VIA = [['et', 'Partes da viagem', 'Passagem, hotel, comida: quanto deve custar cada uma'], ['it', 'Reservas e compras', 'A lista do que reservar e comprar'], ['pe', 'Preços e contatos', 'Comparar preços de hotel, locadora e passeio, com WhatsApp'], ['ro', 'Roteiro', 'O que fazer em cada dia, e as ideias ainda sem dia'], ['no', 'Reservas guardadas', 'Código, horário e comprovante num lugar só']];
-  const LIGA_EV = [['et', 'Partes da festa', 'Espaço, comida, decoração: quanto deve custar cada uma'], ['it', 'O que contratar e comprar', 'A lista de cada parte, com aviso do que fechar primeiro'], ['pe', 'Preços e contatos', 'Comparar salão, buffet e fotógrafo, com WhatsApp'], ['co', 'Convidados', 'Quem vem, quantos são e quanto custa cada um'], ['no', 'Contratos e notas', 'Foto ou PDF do contrato e de cada pagamento']];
-  const LIGA_CO = [['et', 'Partes da compra', 'O item, a entrega, os documentos: quanto deve custar cada um'], ['it', 'Lista do que comprar', 'Tudo que entra na conta, além do item'], ['pe', 'Preços e lojas', 'Comparar lojas e vendedores, com WhatsApp'], ['no', 'Notas e garantia', 'Foto ou PDF da nota de cada pagamento']];
+  const LIGA_VIA = [['et', 'Partes da viagem', 'Passagem, hotel, comida: quanto deve custar cada uma'], ['it', 'Reservas e compras', 'A lista do que reservar e comprar'], ['pe', 'Orçamentos e contatos', 'Comparar preços de hotel, locadora e passeio, com WhatsApp'], ['ro', 'Roteiro', 'O que fazer em cada dia, e as ideias ainda sem dia'], ['no', 'Reservas guardadas', 'Código, horário e comprovante num lugar só']];
+  const LIGA_EV = [['et', 'Partes da festa', 'Espaço, comida, decoração: quanto deve custar cada uma'], ['it', 'O que contratar e comprar', 'A lista de cada parte, com aviso do que fechar primeiro'], ['pe', 'Orçamentos e contatos', 'Comparar salão, buffet e fotógrafo, com WhatsApp'], ['co', 'Convidados', 'Quem vem, quantos são e quanto custa cada um'], ['no', 'Contratos e notas', 'Foto ou PDF do contrato e de cada pagamento']];
+  const LIGA_CO = [['et', 'Partes da compra', 'O item, a entrega, os documentos: quanto deve custar cada um'], ['it', 'Lista do que comprar', 'Tudo que entra na conta, além do item'], ['pe', 'Orçamentos e lojas', 'Comparar lojas e vendedores, com WhatsApp'], ['no', 'Notas e garantia', 'Foto ou PDF da nota de cada pagamento']];
   const ligas = p => viaMod(p) ? LIGA_VIA : p.mod === 'casamento' ? LIGA_EV.map(x => x[0] === 'et' ? ['et', 'Partes do casamento', x[2]] : x) : evMod(p) ? LIGA_EV : coMod(p) ? LIGA_CO : LIGA;
   const obraMod = p => p.mod === 'reforma' || p.mod === 'zero';
   // agendado = conta de item que está em A pagar. Compra no cartão já é gasto, mesmo com a fatura aberta.
   const pjAg = (p, l) => !!lig(p).it && l.tipo === 'despesa' && !l.pago && !!pjTag(l, 'item') && !tagCartao(l);
   const pjParteDe = (p, l) => { const it = lig(p).it && pjTag(l, 'item'), i = it && pjItens(p).find(x => x.id === it), t = i ? i.parte : pjTag(l, 'parte'); return p.partes.some(x => x.id === t) ? t : null; };
+  // ao sair do simples, o item ganha tipo e, se o nome bate com uma parte, vai para ela
+  const itParaLista = q => pjItens(q).forEach(i => { if (!i.tp) i.tp = viaMod(q) || evMod(q) ? 's' : 'm'; if (!i.parte) { const e = q.partes.find(x => semAcento(x.n) === semAcento(i.t)); if (e) i.parte = e.id; } });
   const itTipo = i => i.tp === 's' ? 's' : 'm';
   const pesPor = (p, id) => (p.pessoas || []).find(x => x.id === id) || null;
   function itInfo(p, i) {
@@ -1173,8 +1180,9 @@
   }
   function itLinha(p, i) {
     const x = itInfo(p, i), pe = lig(p).pe, pes = x.orc && pesPor(p, x.orc.p), n = x.orcs.length;
-    const st = x.feito ? `<em class="ok">${x.pago ? 'pago' : 'resolvido'}</em>` : x.aberto ? `<em class="at">${pe ? (leve(p) ? (n ? `${n} preço${n > 1 ? 's' : ''}` : 'sem preço') : n ? `${n} orçamento${n > 1 ? 's' : ''}` : 'sem orçamento') : 'sem valor'}</em>` : x.falta ? `<em>falta ${fmtP(x.falta)}</em>` : '';
-    return `<button class="et-ln" data-action="pj-item-ver" data-id="${i.id}"><b class="${x.feito ? 'feito' : ''}">${esc(i.t)}</b><b class="num">${x.fe ? fmtP(x.fe) : ''}</b><small>${[i.q && esc(i.q), pes && esc(pes.n), x.aberto && (pe && i.v ? `estimei ${fmtP(i.v)}` : 'a decidir')].filter(Boolean).join(' · ')}</small>${st}</button>`;
+    const st = x.feito ? `<em class="ok">${x.pago ? 'pago' : 'resolvido'}</em>` : x.aberto ? `<em class="at">${pe ? (n ? `${n} orçamento${n > 1 ? 's' : ''}` : 'sem orçamento') : 'sem valor'}</em>` : x.falta ? `<em>falta ${fmtP(x.falta)}</em>` : '';
+    const ic = ctIcones(i, i.t, x.aberto ? pedirPreco(i, p) : ''), em = h => ic ? `<div class="ps-ln">${h}${ic}</div>` : h;
+    return em(`<button class="et-ln" data-action="pj-item-ver" data-id="${i.id}"><b class="${x.feito ? 'feito' : ''}">${esc(i.t)}</b><b class="num">${x.fe ? fmtP(x.fe) : ''}</b><small>${[i.q && esc(i.q), pes && esc(pes.n), x.aberto && (pe && i.v ? `previsto ${fmtP(i.v)}` : 'a decidir')].filter(Boolean).join(' · ')}</small>${st}</button>`);
   }
   function viewProjEtapa() {
     const p = pjPor(S.pjId); if (!p) return viewProjetos(); const e = p.partes.find(x => x.id === S.pjEt) || null, L = lig(p), x = etInfo(p, e), m = catMap(), cm = contaMap();
@@ -1214,9 +1222,9 @@
     const pe = lig(p).pe, novo = !i, D = { tp: i ? itTipo(i) : pre.tp || (viaMod(p) || evMod(p) ? 's' : 'm'), parte: i ? i.parte || '' : pre.parte || '', k: !!(i && i.k) }, x = i && itInfo(p, i); let tirar = false;
     openSheet(`${shTit(novo ? 'Incluir na lista' : 'Mudar')}<div class="seg" id="ma-tp"><button data-tp="s">${pal(p).s}</button><button data-tp="m">${pal(p).m}</button></div>
       <label class="field-label" for="ma-t">O que é</label><input class="input" id="ma-t" maxlength="80" autocomplete="off" value="${esc(i ? i.t : '')}">
-      <div class="grid2"><div><label class="field-label" for="ma-q">Quantidade</label><input class="input" id="ma-q" maxlength="40" autocomplete="off" placeholder="Ex.: ${pal(p).exQ}" value="${esc(i && i.q || '')}"></div><div><label class="field-label" for="ma-v">${pe ? 'Estimativa' : 'Quanto custa'}</label><input class="input num" id="ma-v" inputmode="decimal" autocomplete="off" placeholder="se souber" value="${i && i.v ? moneyInput(i.v) : ''}"></div></div>
+      <div class="grid2"><div><label class="field-label" for="ma-q">Quantidade</label><input class="input" id="ma-q" maxlength="40" autocomplete="off" placeholder="Ex.: ${pal(p).exQ}" value="${esc(i && i.q || '')}"></div><div><label class="field-label" for="ma-v">Valor previsto</label><input class="input num" id="ma-v" inputmode="decimal" autocomplete="off" placeholder="se souber" value="${i && i.v ? moneyInput(i.v) : ''}"></div></div>
       ${p.partes.length ? `<div class="field-label">Em qual ${pal(p).et}?</div><div class="chips wrap" id="ma-e" style="padding-top:0">${etOrdem(p).map(e => `<button class="chip" data-e="${e.id}">${esc(e.n)}</button>`).join('')}</div>` : ''}
-      <label class="field-label" for="ma-n">Anotação</label><textarea class="input" id="ma-n" maxlength="400" placeholder="${pal(p).exN}">${esc(i && i.n || '')}</textarea>
+      <label class="field-label" for="ma-n">Anotação</label><textarea class="input" id="ma-n" maxlength="400" placeholder="${pal(p).exN}">${esc(i && i.n || '')}</textarea>${ctCampos(i)}
       ${novo ? '' : `<button class="pl-av" role="switch" aria-checked="${D.k}" data-act="k"><span><b>Já resolvi</b><small>Não falta comprar nem pagar mais nada.</small></span><span class="switch ${D.k ? 'on' : ''}"></span></button>`}
       <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Salvar</button></div><p class="faint bx-nota" id="ma-av"></p>`, body => {
       const des = () => { $$('[data-tp]', body).forEach(b => b.classList.toggle('on', b.dataset.tp === D.tp)); $$('[data-e]', body).forEach(b => b.classList.toggle('on', b.dataset.e === D.parte)); $('#ma-t', body).placeholder = `Ex.: ${D.tp === 's' ? pal(p).exS : pal(p).exM}`; };
@@ -1232,7 +1240,8 @@
           if (await pjEditar(p.id, q => { q.itens = pjItens(q).filter(y => y.id !== i.id); }, 'Tirado da lista')) { closeSheet(); if (i.res && i.res.f) Promise.resolve(api.comprovante.remove(i.res.f)).catch(() => {}); if (S.view === 'proj-item') { S.pjEt = i.parte || ''; go('proj-etapa'); } if (x.ag.length) await refresh(); } else b.disabled = false; return; }
         if (b.dataset.act !== 'ok') return;
         const t = $('#ma-t', body).value.trim(), v = parseMoney($('#ma-v', body).value); if (!t) return toast('Escreva o que é');
-        b.disabled = true; const dados = { t, q: $('#ma-q', body).value.trim(), v: v > 0 ? r2(v) : 0, n: $('#ma-n', body).value.trim(), tp: D.tp, parte: D.parte, k: D.k };
+        const ct = lkLer(body); if (!ct) return;
+        b.disabled = true; const dados = { t, q: $('#ma-q', body).value.trim(), v: v > 0 ? r2(v) : 0, n: $('#ma-n', body).value.trim(), tp: D.tp, parte: D.parte, k: D.k, ...ct };
         if (D.k && x && x.ag.length) { b.disabled = false; return toast('Ainda há conta dele em A pagar. Pague ou apague antes de marcar como resolvido.'); }
         if (await pjEditar(p.id, q => { if (novo) q.itens = [...pjItens(q), { id: uuid().slice(0, 8), ...dados }]; else Object.assign(pjItens(q).find(y => y.id === i.id) || {}, dados); }, novo ? 'Incluído' : 'Salvo')) closeSheet(); else b.disabled = false; };
     });
@@ -1252,11 +1261,13 @@
     const pagar = !vivo || x.ag.length ? '' : `<button class="btn ${x.feito ? 'ghost' : ''} bx-cheio" data-action="pj-pagar">${x.pago ? 'Lançar outro pagamento' : 'Lançar gasto'}</button>`;
     return `${topbar(esc(i.t), [itTipo(i) === 's' ? pal(p).s : pal(p).m, i.q && esc(i.q), e && esc(e.n)].filter(Boolean).join(' · '), vivo ? '<button class="icon-btn" data-action="pj-mat-mudar" aria-label="Mudar">✏️</button>' : '', 'proj-etapa')}
       ${x.fe || x.orc ? `<div class="card bx-c"><span>${x.feito ? 'Pago' : !x.falta ? 'Já paguei' : x.pago ? 'Ainda falta pagar' : 'Fechado, falta pagar'}${pes ? ` · ${esc(pes.n)}` : ''}</span><div class="bx-big num ${x.feito ? 'pos' : ''}">${fmtP(x.falta || x.pago)}</div>${barra3(x.pago, x.fe, x.fe)}<div class="bx-tri et-tri"><div><span class="g">Fechado</span><b class="num">${fmtP(x.fe)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(x.pago)}</b></div></div>${x.fatura ? `<small class="muted">${fmtP(x.fatura)} ainda vão sair nas faturas do cartão.</small>` : ''}</div>` : ''}
-      ${i.n ? `<p class="faint bx-nota" style="white-space:pre-wrap">${esc(i.n)}</p>` : ''}
+      ${!x.fe && !x.orc && vivo ? `<button class="ln-link" data-action="pj-mat-mudar"><span>${i.v ? `Valor previsto: <b class="num">${fmtP(i.v)}</b>` : 'Pôr o valor previsto'}</span><em>${i.v ? 'mudar ›' : '›'}</em></button>` : ''}
+      ${ctBarra(i, i.t, { txt: x.aberto ? pedirPreco(i, p) : '', mandar: mandarItem(p, i), mais: vivo ? '<button class="chip" data-action="pj-mat-link">+ Link ou telefone</button>' : '' })}
+      ${i.n ? `<p class="faint bx-nota" style="white-space:pre-wrap">${lkTexto(i.n)}</p>` : ''}
       ${x.ag.length ? `<div class="section-title">Em A pagar</div><div class="list">${x.ag.map(l => `<div class="or-c"><span><b>${fmt(l.valor)}</b><small class="${l.data < h ? 'at' : ''}">${l.data < h ? 'venceu' : 'vence'} ${plDia(l.data)}</small></span><button class="chip on" data-action="pj-ag-pagar" data-id="${l.id}">Paguei</button></div>`).join('')}</div>${vivo ? '<button class="pb-mais" data-action="pj-pagar">Paguei de outro jeito</button>' : ''}` : ''}
       ${pal(p).res ? cardReserva(p, i) : ''}${pagar}
-      ${L.pe ? `<div class="section-title">${leve(p) ? 'Preços' : 'Orçamentos'}</div>${x.orcs.length ? `<div class="list">${x.orcs.map(o => { const q = pesPor(p, o.p), on = o.id === i.f; return `<div class="or-c ${on ? 'on' : ''}"><button data-action="pj-orc" data-id="${o.id}"><b>${esc(q ? q.n : 'Sem nome')}</b><small>${fmtP(o.v)}${men && +o.v === men && !on ? ' · <span class="ok">menor preço</span>' : ''}</small></button>${on ? '<em class="ok">✓ fechado</em>' : !i.f && vivo ? `<button class="chip" data-action="pj-fechar" data-id="${o.id}">Fechar com este</button>` : ''}${q ? `<span class="ps-ct">${contato(q, on ? '' : pedirPreco(i, p))}</span>` : ''}</div>`; }).join('')}</div>` : `<div class="card empty" style="padding:16px">Peça preço ${leve(p) ? 'em dois ou três lugares' : 'para duas ou três pessoas'} e anote aqui.</div>`}
-        ${vivo ? `${i.f ? '<button class="pb-mais" data-action="pj-reabrir">Reabrir e escolher outro</button>' : '<button class="btn ghost bx-cheio" data-action="pj-orc" data-id="">' + (leve(p) ? 'Anotar um preço' : 'Incluir orçamento') + '</button>'}` : ''}` : ''}
+      ${L.pe ? `<div class="section-title">Orçamentos</div>${x.orcs.length ? `<div class="list">${x.orcs.map(o => { const q = pesPor(p, o.p), on = o.id === i.f; return `<div class="or-c ${on ? 'on' : ''}"><button data-action="pj-orc" data-id="${o.id}"><b>${esc(q ? q.n : 'Sem nome')}</b><small>${fmtP(o.v)}${men && +o.v === men && !on ? ' · <span class="ok">menor preço</span>' : ''}</small></button>${on ? '<em class="ok">✓ fechado</em>' : !i.f && vivo ? `<button class="chip" data-action="pj-fechar" data-id="${o.id}">Fechar com este</button>` : ''}${q ? `<span class="ps-ct">${lkA(o, q.n) || lkA(q, q.n)}${contato(q, on ? '' : pedirPreco(i, p))}</span>` : ''}</div>`; }).join('')}</div>` : `<div class="card empty" style="padding:16px">Peça preço ${leve(p) ? 'em dois ou três lugares' : 'para duas ou três pessoas'} e anote aqui.</div>`}
+        ${vivo ? `${i.f ? '<button class="pb-mais" data-action="pj-reabrir">Reabrir e escolher outro</button>' : '<button class="btn ghost bx-cheio" data-action="pj-orc" data-id="">' + 'Incluir orçamento' + '</button>'}` : ''}` : ''}
       ${x.pagos.length ? `<div class="section-title">Pagamentos</div><div class="list">${pjJunta(x.pagos).map(l => L.no ? notaLinhaPj(p, l) : itemLanc(l, { m: catMap(), cm: contaMap(), showDate: true })).join('')}</div>` : ''}`;
   }
   async function pjAgPagar(id) { // paga uma conta que estava marcada; se pagou antes do dia, a data vira hoje
@@ -1409,10 +1420,11 @@
   // orçamento: a pessoa pode já estar na lista ou nascer aqui
   function pjOrcSheet(p, i, o) {
     const tp = itTipo(i) === 's' ? 'p' : 'f', ps = (p.pessoas || []).filter(x => leve(p) || x.tp === tp), pes = o && pesPor(p, o.p), fechado = o && i.f === o.id;
-    openSheet(`${shTit(leve(p) ? 'Preço' : o ? 'Orçamento' : 'Novo orçamento')}<label class="field-label" for="oc-p">${leve(p) ? 'De quem é o preço' : tp === 'p' ? 'Quem faz o serviço' : 'De qual loja ou fornecedor'}</label><input class="input" id="oc-p" maxlength="60" autocomplete="off" placeholder="${leve(p) ? `Ex.: ${pal(p).exDe}` : tp === 'p' ? 'Ex.: Antônio pedreiro' : 'Ex.: depósito do bairro'}" value="${esc(pes ? pes.n : '')}">
+    openSheet(`${shTit(o ? 'Orçamento' : 'Novo orçamento')}<label class="field-label" for="oc-p">${leve(p) ? 'De quem é o orçamento' : tp === 'p' ? 'Quem faz o serviço' : 'De qual loja ou fornecedor'}</label><input class="input" id="oc-p" maxlength="60" autocomplete="off" placeholder="${leve(p) ? `Ex.: ${pal(p).exDe}` : tp === 'p' ? 'Ex.: Antônio pedreiro' : 'Ex.: depósito do bairro'}" value="${esc(pes ? pes.n : '')}">
       ${ps.length ? `<div class="chips wrap" style="padding-top:8px">${ps.slice(-8).map(x => `<button class="chip" data-nome="${esc(x.n)}">${esc(x.n)}</button>`).join('')}</div>` : ''}
       <label class="field-label" for="oc-v">Quanto pediu</label><input class="input num" id="oc-v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${o ? moneyInput(o.v) : ''}">
       <label class="field-label" for="oc-t">Telefone (para ligar ou chamar no WhatsApp)</label><input class="input" id="oc-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(pes && pes.tel || '')}">
+      ${ctCampos(o, { tel: false })}
       ${fechado ? '<p class="faint bx-nota">Este é o orçamento fechado. Se mudar o valor, confira o que está em A pagar.</p>' : ''}
       <div class="btn-row">${o && !fechado ? '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>' : ''}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
@@ -1422,9 +1434,10 @@
         if (b.dataset.act === 'tirar') { b.disabled = true; if (await salvar(y => { y.orcs = (y.orcs || []).filter(z => z.id !== o.id); }, 'Orçamento tirado', () => salvar(y => { y.orcs = [...(y.orcs || []), o]; }))) closeSheet(); else b.disabled = false; return; }
         const nome = $('#oc-p', body).value.trim(), v = parseMoney($('#oc-v', body).value), tel = $('#oc-t', body).value.trim();
         if (!nome) return toast('Escreva o nome'); if (!(v > 0)) return toast('Digite o valor');
+        const ct = lkLer(body); if (!ct) return;
         b.disabled = true;
         const ok = await salvar((y, q) => { q.pessoas = q.pessoas || []; let z = q.pessoas.find(w => semAcento(w.n) === semAcento(nome)); if (!z) q.pessoas.push(z = { id: uuid().slice(0, 8), n: nome, tp, o: '', tel: '' }); if (tel) z.tel = tel;
-          const d = { id: o ? o.id : uuid().slice(0, 8), p: z.id, v: r2(v) }; y.orcs = o ? (y.orcs || []).map(w => w.id === o.id ? d : w) : [...(y.orcs || []), d]; }, 'Orçamento salvo');
+          const d = { id: o ? o.id : uuid().slice(0, 8), p: z.id, v: r2(v), ...ct }; y.orcs = o ? (y.orcs || []).map(w => w.id === o.id ? d : w) : [...(y.orcs || []), d]; }, 'Orçamento salvo');
         if (ok) closeSheet(); else b.disabled = false; };
     });
   }
@@ -1442,21 +1455,52 @@
     if (!z) return ''; const n = telNum(z), w = zapLink(z, txt);
     return n.length < 8 ? `<button class="ct ct-mais" data-action="pj-pes" data-id="${z.id}">+ Telefone</button>` : `${w ? `<a class="ct zap" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(z.n)}">${CT_ZAP}</a>` : ''}<a class="ct" href="tel:${n.length > 11 ? '+' : ''}${n}" aria-label="Ligar para ${esc(z.n)}">${CT_TEL}</a>`;
   }
+  // link, telefone e WhatsApp opcionais (v2.66): { ln, tel } em item, orçamento, contato, reserva, passeio, convidado e extra. Os campos ficam fechados até a pessoa pedir.
+  const CT_LNK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.700 0l3.500-3.500a4 4 0 0 0-5.700-5.700L12 6.300M14 10a4 4 0 0 0-5.700 0l-3.500 3.500a4 4 0 0 0 5.700 5.700l1.500-1.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const CT_ENV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function lkUrl(t) { // aceita só endereço de site; se a pessoa colar um texto com link no meio, pega o link
+    t = String(t || '').trim(); const m = t.match(/https?:\/\/\S+/i), x = m ? m[0] : t; if (!x || /\s/.test(x)) return '';
+    if (!m && /^[a-z][a-z0-9+.-]*:/i.test(x) && !/^[^:/]+\.[^:/]+:\d/.test(x)) return '';
+    try { const u = new URL(m ? x : 'https://' + x); return /^https?:$/.test(u.protocol) && /\.[a-z0-9-]{2,}$/i.test(u.hostname) ? u.href : ''; } catch (e) { return ''; }
+  }
+  const lkTexto = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  function ctCampos(o, { ln = true, tel = true } = {}) {
+    o = o || {}; const abre = !!(ln && o.ln || tel && o.tel) || !!S.lkAbre, nome = ln && tel ? 'Link ou telefone' : ln ? 'Link' : 'Telefone'; S.lkAbre = false;
+    return `<button type="button" class="chip lk-mais" data-lk ${abre ? 'hidden' : ''}>+ ${nome}</button><div class="lk-c" ${abre ? '' : 'hidden'}>${ln ? `<label class="field-label" for="lk-l">Link (se tiver)</label><input class="input" id="lk-l" type="url" inputmode="url" maxlength="600" autocomplete="off" autocapitalize="none" placeholder="cole aqui o endereço do site" value="${esc(o.ln || '')}">` : ''}${tel ? `<label class="field-label" for="lk-t">Telefone ou WhatsApp (se tiver)</label><input class="input" id="lk-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(o.tel || '')}">` : ''}</div>`;
+  }
+  function lkLer(body) { // devolve { ln, tel } só com o que existe na janela, ou null se algo está errado
+    const l = $('#lk-l', body), t = $('#lk-t', body), d = {};
+    if (l) { const v = l.value.trim(); d.ln = lkUrl(v); if (v && !d.ln) { toast('Confira o link: parece incompleto'); l.focus(); return null; } }
+    if (t) { d.tel = t.value.trim(); if (d.tel && telNum(d).length < 8) { toast('Confira o telefone: faltam números'); t.focus(); return null; } }
+    return d;
+  }
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-lk]'); if (!b) return; e.preventDefault(); e.stopPropagation(); const c = b.nextElementSibling; b.hidden = true; c.hidden = false; const i = $('input', c); if (i) i.focus(); }, true);
+  const lkA = (o, nome) => lkUrl(o && o.ln) ? `<a class="ct" href="${esc(lkUrl(o.ln))}" target="_blank" rel="noopener" aria-label="Abrir o link de ${esc(nome)}">${CT_LNK}</a>` : '';
+  // só os botões do que foi preenchido, para caber ao lado de uma linha da lista
+  const ctIcones = (o, nome, txt = '') => { const x = lkA(o, nome) + (zapLink(o) ? `<a class="ct zap" href="${esc(zapLink(o, txt))}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(nome)}">${CT_ZAP}</a>` : telNum(o).length >= 8 ? `<a class="ct" href="tel:${telNum(o)}" aria-label="Ligar para ${esc(nome)}">${CT_TEL}</a>` : ''); return x ? `<span class="ps-ct">${x}</span>` : ''; };
+  // a barra com nome em cada botão, para a tela do item e as janelas
+  function ctBarra(o, nome, { txt = '', mandar = '', mais = '' } = {}) {
+    const u = lkUrl(o && o.ln), n = telNum(o), w = n.length >= 8 && zapLink(o, txt), x = `${u ? `<a class="chip" href="${esc(u)}" target="_blank" rel="noopener">${CT_LNK} Abrir link</a>` : ''}${w ? `<a class="chip zap" href="${esc(w)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(nome)}">${CT_ZAP} WhatsApp</a>` : ''}${n.length >= 8 ? `<a class="chip" href="tel:${n.length > 11 ? '+' : ''}${n}" aria-label="Ligar para ${esc(nome)}">${CT_TEL} Ligar</a>` : ''}${!u && !n && mais ? mais : ''}${mandar ? `<a class="chip" href="https://wa.me/?text=${esc(encodeURIComponent(mandar))}" target="_blank" rel="noopener" aria-label="Mandar ${esc(nome)} pelo WhatsApp">${CT_ENV} Mandar</a>` : ''}`;
+    return x ? `<div class="lk-b">${x}</div>` : '';
+  }
+  // o que vai na mensagem: nome, quando, onde e link. Valor e código da reserva ficam de fora.
+  const mandarTxt = (t, o = {}) => [t, o.quando, o.onde && `Onde: ${o.onde}`, o.n, o.tel && `Telefone: ${o.tel}`, lkUrl(o.ln)].filter(Boolean).join('\n');
+  const mandarItem = (p, i) => { const r = i.res || {}, [a1, b1] = resTipo(p, i); return mandarTxt(i.t + (i.q ? ` (${i.q})` : ''), { quando: [r.d && `${a1}: ${quandoH(r.d, r.h)}`, r.df && r.df !== r.d && `${b1}: ${quandoH(r.df, r.hf)}`].filter(Boolean).join('\n'), onde: r.end, ln: i.ln, tel: i.tel }); };
   const pedirPreco = (i, p) => `Olá! Pode me passar o preço de ${i.t}${i.q ? ` (${i.q})` : ''}${p && viaMod(p) && p.ini ? `, ${p.fim && p.fim !== p.ini ? `de ${fmtCurto(p.ini)} a ${fmtCurto(p.fim)}` : `para ${fmtCurto(p.ini)}`}` : ''}${p && evMod(p) ? `${p.ini ? `, para ${plDia(p.ini)}` : ''}${evDe(p).np ? `, ${evDe(p).np} pessoas` : ''}` : ''}?`;
   function viewPessoas(p) {
     const tp = S.pjPes === 'p' ? 'p' : 'f', v1 = leve(p), ps = (p.pessoas || []).filter(z => v1 || z.tp === tp);
     return `<div class="chips" ${v1 ? 'hidden' : ''} role="group" aria-label="Quem mostrar"><button class="chip ${tp === 'f' ? 'on' : ''}" data-action="pj-pes-tp" data-tp="f">Fornecedores</button><button class="chip ${tp === 'p' ? 'on' : ''}" data-action="pj-pes-tp" data-tp="p">Prestadores</button></div>
-      <div class="list" style="margin-top:12px">${ps.map(z => { const c = pesInfo(p, z), n = c.its.length; return `<div class="ps-ln"><button class="et-ln" data-action="pj-pes" data-id="${z.id}"><b>${esc(z.n)}</b><b class="num">${c.fe ? fmtP(c.fe) : ''}</b><small>${esc(z.o || (v1 ? pal(p).ct : tp === 'f' ? 'fornecedor' : 'prestador'))}</small>${c.meus.length ? (c.falta ? `<em>falta ${fmtP(c.falta)}</em>` : '<em class="ok">pago</em>') : n ? `<em>${n} ${v1 ? 'preço' : 'orçamento'}${n > 1 ? 's' : ''}</em>` : ''}</button><span class="ps-ct">${contato(z)}</span></div>`; }).join('') || `<div class="empty" style="padding:16px">${v1 ? pal(p).ctNada : tp === 'f' ? 'As lojas e depósitos aparecem aqui quando você anota um orçamento.' : 'Pedreiro, eletricista e outros aparecem aqui quando você anota um orçamento.'}</div>`}</div>
+      <div class="list" style="margin-top:12px">${ps.map(z => { const c = pesInfo(p, z), n = c.its.length; return `<div class="ps-ln"><button class="et-ln" data-action="pj-pes" data-id="${z.id}"><b>${esc(z.n)}</b><b class="num">${c.fe ? fmtP(c.fe) : ''}</b><small>${esc(z.o || (v1 ? pal(p).ct : tp === 'f' ? 'fornecedor' : 'prestador'))}</small>${c.meus.length ? (c.falta ? `<em>falta ${fmtP(c.falta)}</em>` : '<em class="ok">pago</em>') : n ? `<em>${n} orçamento${n > 1 ? 's' : ''}</em>` : ''}</button><span class="ps-ct">${lkA(z, z.n)}${contato(z)}</span></div>`; }).join('') || `<div class="empty" style="padding:16px">${v1 ? pal(p).ctNada : tp === 'f' ? 'As lojas e depósitos aparecem aqui quando você anota um orçamento.' : 'Pedreiro, eletricista e outros aparecem aqui quando você anota um orçamento.'}</div>`}</div>
       ${p.fim_em ? '' : `<button class="btn ghost bx-cheio" data-action="pj-pes" data-id="">${v1 ? 'Novo contato' : tp === 'f' ? 'Novo fornecedor' : 'Novo prestador'}</button>`}`;
   }
   function pjPesSheet(p, z) {
     const novo = !z, c = z && pesInfo(p, z), num = telNum(z); let tp = z ? z.tp : S.pjPes === 'p' ? 'p' : 'f', tirar = false;
     openSheet(`${shTit(novo ? (leve(p) ? 'Novo contato' : tp === 'f' ? 'Novo fornecedor' : 'Novo prestador') : esc(z.n))}
       ${c && c.meus.length ? `<div class="bx-tri"><div><span class="g">Fechado</span><b class="num">${fmtP(c.fe)}</b></div><div><span class="s">Pago</span><b class="num">${fmtP(c.pago)}</b></div><div><span>Falta</span><b class="num">${fmtP(c.falta)}</b></div></div>` : ''}
-      ${num && num.length >= 8 ? `<div class="btn-row">${zapLink(z) ? `<a class="btn verde ct-b" href="${esc(zapLink(z))}" target="_blank" rel="noopener">${CT_ZAP} WhatsApp</a>` : ''}<a class="btn ghost ct-b" href="tel:${num.length > 11 ? '+' : ''}${num}">${CT_TEL} Ligar</a></div>` : ''}
-      ${c && c.its.length ? `<div class="field-label">${leve(p) ? 'Preços anotados' : 'Orçamentos dele'}</div><div class="list">${c.its.map(i => `<button class="et-ln" data-i="${i.id}"><b>${esc(i.t)}</b><b class="num">${fmtP((i.orcs.find(o => o.p === z.id) || {}).v)}</b><small>${c.meus.some(y => y.i.id === i.id) ? 'fechado' : i.f ? 'fechei com outro' : 'a decidir'}</small></button>`).join('')}</div>` : ''}
+      ${num && num.length >= 8 ? `<div class="btn-row">${zapLink(z) ? `<a class="btn verde ct-b" href="${esc(zapLink(z))}" target="_blank" rel="noopener">${CT_ZAP} WhatsApp</a>` : ''}<a class="btn ghost ct-b" href="tel:${num.length > 11 ? '+' : ''}${num}">${CT_TEL} Ligar</a></div>` : ''}${z ? ctBarra({ ln: z.ln }, z.n, { mandar: mandarTxt(z.n + (z.o ? ` (${z.o})` : ''), z) }) : ''}
+      ${c && c.its.length ? `<div class="field-label">Orçamentos</div><div class="list">${c.its.map(i => `<button class="et-ln" data-i="${i.id}"><b>${esc(i.t)}</b><b class="num">${fmtP((i.orcs.find(o => o.p === z.id) || {}).v)}</b><small>${c.meus.some(y => y.i.id === i.id) ? 'fechado' : i.f ? 'fechei com outro' : 'a decidir'}</small></button>`).join('')}</div>` : ''}
       <label class="field-label" for="ps-n">Nome</label><input class="input" id="ps-n" maxlength="60" autocomplete="off" value="${esc(z ? z.n : '')}">
-      <div class="grid2"><div><label class="field-label" for="ps-o">O que faz ou vende</label><input class="input" id="ps-o" maxlength="60" autocomplete="off" placeholder="${leve(p) ? `Ex.: ${pal(p).exOf}` : tp === 'f' ? 'Ex.: areia e cimento' : 'Ex.: pedreiro'}" value="${esc(z && z.o || '')}"></div><div><label class="field-label" for="ps-t">Telefone</label><input class="input" id="ps-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(z && z.tel || '')}"></div></div>
+      <div class="grid2"><div><label class="field-label" for="ps-o">O que faz ou vende</label><input class="input" id="ps-o" maxlength="60" autocomplete="off" placeholder="${leve(p) ? `Ex.: ${pal(p).exOf}` : tp === 'f' ? 'Ex.: areia e cimento' : 'Ex.: pedreiro'}" value="${esc(z && z.o || '')}"></div><div><label class="field-label" for="ps-t">Telefone</label><input class="input" id="ps-t" type="tel" inputmode="tel" maxlength="20" autocomplete="off" placeholder="com DDD" value="${esc(z && z.tel || '')}"></div></div>${ctCampos(z, { tel: false })}
       <div class="seg" style="margin-top:14px" ${leve(p) ? 'hidden' : ''}><button data-tp="f" class="${tp === 'f' ? 'on' : ''}">Fornecedor</button><button data-tp="p" class="${tp === 'p' ? 'on' : ''}">Prestador</button></div>
       <div class="btn-row">${z && !c.its.length ? '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>' : ''}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
@@ -1466,7 +1510,8 @@
         if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await pjEditar(p.id, q => { q.pessoas = (q.pessoas || []).filter(y => y.id !== z.id); }, 'Tirado da lista')) closeSheet(); else b.disabled = false; return; }
         const n = $('#ps-n', body).value.trim(); if (!n) return toast('Escreva o nome');
         if ((p.pessoas || []).some(y => (!z || y.id !== z.id) && semAcento(y.n) === semAcento(n))) return toast('Já existe alguém com esse nome');
-        b.disabled = true; const d = { n, tp, o: $('#ps-o', body).value.trim(), tel: $('#ps-t', body).value.trim() };
+        const ct = lkLer(body); if (!ct) return;
+        b.disabled = true; const d = { ...ct, n, tp, o: $('#ps-o', body).value.trim(), tel: $('#ps-t', body).value.trim() };
         if (await pjEditar(p.id, q => { q.pessoas = q.pessoas || []; if (z) Object.assign(q.pessoas.find(y => y.id === z.id) || {}, d); else q.pessoas.push({ id: uuid().slice(0, 8), ...d }); }, 'Salvo')) { S.pjPes = tp; closeSheet(); render(); } else b.disabled = false; };
     });
   }
@@ -1521,6 +1566,12 @@
     const k = EV_KIT[p.mod] || [], tem = k.filter(x => p.partes.some(e => semAcento(e.n) === semAcento(x[0]))); return p.partes.length ? tem : k;
   }
   const viaIdeias = (p, e) => [...kitLista(p), ...(viaMod(p) ? VIA_MAIS : EV_MAIS[p.mod] || [])].filter(x => semAcento(x[0]) === semAcento(e.n)).map(x => [x[1], x[2]]);
+  // no projeto simples, a promessa de montar a lista aparece logo depois das datas: um toque liga tudo e já traz os itens
+  function viaConvite(p) {
+    if (!(viaMod(p) || evMod(p)) || lig(p).it || p.fim_em || (viaMod(p) ? !viaDe(p).vai : !p.ini && !evDe(p).np && !evDe(p).loc)) return '';
+    const xs = kitLista(p); if (!xs.length) return '';
+    return `<div class="card bx-c"><b>${pal(p).kit}</b><p class="muted">${esc(xs.slice(0, 3).map(x => x[2]).join(', '))}${xs.length > 3 ? ` e mais ${xs.length - 3}` : ''}. Cada item tem lugar para orçamento, contato e ${viaMod(p) ? 'reserva' : 'contrato'}.</p><button class="btn bx-cheio" data-action="pj-via-kit" style="margin-top:6px">Montar a lista</button></div>`;
+  }
   function viaKit(p) {
     if (!leve(p) || !lig(p).it || p.fim_em || pjItens(p).length) return '';
     const xs = kitLista(p); if (!viaMod(p) && !xs.length) return '';
@@ -1539,7 +1590,7 @@
   function cardReserva(p, i) {
     const r = i.res, R = pal(p).res, [a1, b1] = resTipo(p, i); if (!r) return itTipo(i) === 's' && !p.fim_em ? '<button class="btn ghost bx-cheio" data-action="pj-res">' + R.ic + ' ' + R.guardar + '</button>' : '';
     const ln = (n, v) => v ? `<div class="re-l"><span>${n}</span><b>${v}</b></div>` : '';
-    return `<div class="card bx-c re-c"><div class="et-topo"><b>${R.ic} ${R.tit}</b>${p.fim_em ? '' : '<button data-action="pj-res">Mudar</button>'}</div>${ln(evMod(p) ? 'Número' : 'Código', r.cod && esc(r.cod))}${ln(a1, r.d && quandoH(r.d, r.h))}${ln(b1, r.df && quandoH(r.df, r.hf))}${r.end ? `<div class="re-l"><span>Onde</span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.end)}" target="_blank" rel="noopener">${esc(r.end)}</a></div>` : ''}${r.f ? `<button class="btn ghost bx-cheio" data-action="pj-res-abrir" data-id="${i.id}">Abrir o ${R.arq}</button>` : ''}</div>`;
+    return `<div class="card bx-c re-c"><div class="et-topo"><b>${R.ic} ${R.tit}</b>${p.fim_em ? '' : '<button data-action="pj-res">Mudar</button>'}</div>${ln(evMod(p) ? 'Número' : 'Código', r.cod && esc(r.cod))}${ln(a1, r.d && quandoH(r.d, r.h))}${ln(b1, r.df && quandoH(r.df, r.hf))}${r.end ? `<div class="re-l"><span>Onde</span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.end)}" target="_blank" rel="noopener">${esc(r.end)}</a></div>` : ''}${ctBarra(r, i.t)}${r.f ? `<button class="btn ghost bx-cheio" data-action="pj-res-abrir" data-id="${i.id}">Abrir o ${R.arq}</button>` : ''}</div>`;
   }
   async function subirArquivo(file) { // foto diminui antes de subir; PDF vai como está
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name); if (!pdf && !/^image\//.test(file.type)) throw new Error('escolha uma foto ou um PDF');
@@ -1551,6 +1602,7 @@
     openSheet(`${shTit(esc(i.t))}<label class="field-label" for="re-c">${R.cod}</label><input class="input" id="re-c" maxlength="60" autocomplete="off" autocapitalize="characters" placeholder="Ex.: ${R.exCod}" value="${esc(r.cod || '')}">
       ${[['', a1, r.d, r.h], ['f', b1, r.df, r.hf]].map(([k, n, d, h]) => `<div class="grid2"><div><label class="field-label" for="re-d${k}">${n}</label><input class="input" type="date" id="re-d${k}" value="${esc(d || '')}"></div><div><label class="field-label" for="re-h${k}">Hora</label><input class="input" type="time" id="re-h${k}" value="${esc(h || '')}"></div></div>`).join('')}
       <label class="field-label" for="re-e">Endereço ou local</label><input class="input" id="re-e" maxlength="160" autocomplete="off" value="${esc(r.end || '')}">
+      ${ctCampos(r)}
       <div class="lp-foto"><label class="chip" style="cursor:pointer">${ICON.cam} <span id="re-n">${r.f ? `Trocar o ${R.arq}` : `Foto ou PDF do ${R.arq}`}</span><input type="file" id="re-f" accept="image/*,application/pdf" class="nt-f"></label></div>
       <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Guardar</button></div>`, body => {
       const val = x => $('#re-' + x, body).value.trim(); $('#re-f', body).onchange = ev => { file = ev.target.files[0] || null; $('#re-n', body).textContent = file ? '✓ Arquivo escolhido' : `Foto ou PDF do ${R.arq}`; };
@@ -1558,9 +1610,9 @@
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
         if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await pjEditar(p.id, por(null), R.tirou)) { closeSheet(); apagar(r.f); } else b.disabled = false; return; }
-        const n = { cod: val('c'), d: val('d') || null, h: val('h'), df: val('df') || null, hf: val('hf'), end: val('e'), f: r.f || null, pdf: !!r.pdf };
+        const n = { cod: val('c'), d: val('d') || null, h: val('h'), df: val('df') || null, hf: val('hf'), end: val('e'), f: r.f || null, pdf: !!r.pdf }, ct = lkLer(body); if (!ct) return; Object.assign(n, ct);
         if (n.d && n.df && n.df < n.d) return toast(`${b1} está antes de ${a1.toLowerCase()}`);
-        if (!n.cod && !n.d && !n.end && !n.f && !file) return toast('Preencha pelo menos um campo');
+        if (!n.cod && !n.d && !n.end && !n.f && !n.ln && !n.tel && !file) return toast('Preencha pelo menos um campo');
         b.disabled = true; b.textContent = 'Guardando…';
         try { if (file) { const u = await subirArquivo(file); n.f = u.path; n.pdf = u.pdf; } } catch (er) { toast(`O ${R.arq} não subiu: ` + (er.message || er)); b.disabled = false; b.textContent = 'Guardar'; return; }
         if (await pjEditar(p.id, por(n), R.tit)) { closeSheet(); if (file) apagar(r.f); } else { if (file) apagar(n.f); b.disabled = false; b.textContent = 'Guardar'; } };
@@ -1586,7 +1638,7 @@
     const L = lig(p), vi = viaMod(p), h = hoje(), falta = p.ini && p.ini > h ? difDias(h, p.ini) : 0, ab = L.it ? pjItens(p).filter(i => (!vi || itTipo(i) === 's') && !reservado(p, i)).map(i => ({ i, pz: evMod(p) ? evPrazo(p, i) : '' })) : [], dec = (vi ? ab : ab.map((x, n) => ({ ...x, n })).sort((x, y) => (x.pz || '9').localeCompare(y.pz || '9') || x.n - y.n)).slice(0, 3);
     const sem = vi && L.no ? viaSemRes(p).slice(0, 2) : [], sol = pjSoltos(p), nota = !vi && L.no ? pjPagos(p).filter(l => !l.comprovante_path) : []; if (!dec.length && !sem.length && !sol.length && !nota.length) return '';
     const quando = x => x.pz ? (x.pz <= h ? '<em class="at">já é hora</em>' : `<em>até ${plDia(x.pz)}</em>`) : falta && falta <= 30 ? '<em class="at">está perto</em>' : '';
-    return `<div class="section-title">O que resolver agora</div><div class="list">${sol.length ? `<button class="et-ln" data-action="pj-soltar"><b>Ligar gasto solto</b><em class="at">${sol.length === 1 ? '1 solto' : `${sol.length} soltos`}</em><small>Dizer de qual ${pal(p).um} ele é</small></button>` : ''}${dec.map(x => `<button class="et-ln" data-action="pj-item-ver" data-id="${x.i.id}"><b>${pal(p).verbo}: ${esc(x.i.t)}</b>${quando(x)}<small>${(x.i.orcs || []).length ? `${x.i.orcs.length} ${x.i.orcs.length > 1 ? 'preços anotados' : 'preço anotado'}` : 'sem preço ainda'}</small></button>`).join('')}${sem.map(i => `<button class="et-ln" data-action="pj-res" data-id="${i.id}"><b>Guardar a reserva: ${esc(i.t)}</b><small>Código, horário e comprovante</small></button>`).join('')}${nota.length ? `<button class="et-ln" data-action="pj-aba" data-a="notas"><b>Guardar a nota</b><em class="at">${nota.length} sem nota</em><small>${esc(nota[0].descricao || 'Pagamento')}${nota.length > 1 ? ' e outras' : ''}</small></button>` : ''}</div>`;
+    return `<div class="section-title">O que resolver agora</div><div class="list">${sol.length ? `<button class="et-ln" data-action="pj-soltar"><b>Ligar gasto solto</b><em class="at">${sol.length === 1 ? '1 solto' : `${sol.length} soltos`}</em><small>Dizer de qual ${pal(p).um} ele é</small></button>` : ''}${dec.map(x => `<button class="et-ln" data-action="pj-item-ver" data-id="${x.i.id}"><b>${pal(p).verbo}: ${esc(x.i.t)}</b>${quando(x)}<small>${(x.i.orcs || []).length ? `${x.i.orcs.length} ${x.i.orcs.length > 1 ? 'orçamentos anotados' : 'orçamento anotado'}` : 'sem orçamento ainda'}</small></button>`).join('')}${sem.map(i => `<button class="et-ln" data-action="pj-res" data-id="${i.id}"><b>Guardar a reserva: ${esc(i.t)}</b><small>Código, horário e comprovante</small></button>`).join('')}${nota.length ? `<button class="et-ln" data-action="pj-aba" data-a="notas"><b>Guardar a nota</b><em class="at">${nota.length} sem nota</em><small>${esc(nota[0].descricao || 'Pagamento')}${nota.length > 1 ? ' e outras' : ''}</small></button>` : ''}</div>`;
   }
   // ---------- festa e casamento (v2.63): p.ev = { loc, np, h }; p.conv = [{ id, n, q, s }], s = 's' vem, 'n' não vem ----------
   const evDe = p => p.ev || {}, convs = p => p.conv || [], convSoma = (p, s) => convs(p).filter(g => (g.s || '') === s).reduce((t, g) => t + (g.q || 1), 0);
@@ -1612,25 +1664,52 @@
   function viewConvidados(p) {
     const cs = [...convs(p)].sort((x, y) => x.n.localeCompare(y.n, 'pt-BR')), sim = convSoma(p, 's'), nao = convSoma(p, 'n'), sem = convSoma(p, ''), np = evDe(p).np, vem = sim + sem, vivo = !p.fim_em;
     return `${cs.length ? `<div class="card bx-c"><div class="bx-tri cv-t"><div><span>Vêm</span><b class="num ok">${sim}</b></div><div><span>Sem resposta</span><b class="num">${sem}</b></div><div><span>Não vêm</span><b class="num">${nao}</b></div></div>${np ? `<small class="${vem > np ? 'at' : 'muted'}">${vem > np ? `A lista pode passar das ${np} pessoas previstas em ${vem - np}.` : vem === np ? `Fecha certinho com as ${np} pessoas previstas.` : `Cabem mais ${np - vem} nas ${np} pessoas previstas.`}</small>` : ''}</div>` : ''}
-      ${cs.length ? `<div class="list">${cs.map(g => `<div class="cv-l"><button class="cv-n" data-action="pj-conv" data-id="${g.id}"><b class="${g.s === 'n' ? 'feito' : ''}">${esc(g.n)}</b>${g.q > 1 ? `<small>${g.q} pessoas</small>` : ''}</button>${g.s === 'n' ? '<em>não vem</em>' : `<button class="chip ${g.s === 's' ? 'on' : ''}" aria-pressed="${g.s === 's'}" aria-label="${esc(g.n)} vem" ${vivo ? '' : 'disabled'} data-action="pj-conv-vem" data-id="${g.id}">${g.s === 's' ? '✓ Vem' : 'Vem?'}</button>`}</div>`).join('')}</div>` : '<div class="card empty" style="padding:16px">Escreva um nome por linha, ou cole uma lista pronta.</div>'}
-      ${vivo ? `<button class="btn ${cs.length ? 'ghost' : ''} bx-cheio" data-action="pj-conv" data-id="">Incluir convidados</button>` : ''}`;
+      ${cs.length ? `<div class="list">${cs.map(g => `<div class="cv-l"><button class="cv-n" data-action="pj-conv" data-id="${g.id}"><b class="${g.s === 'n' ? 'feito' : ''}">${esc(g.n)}</b>${g.q > 1 ? `<small>${g.q} pessoas</small>` : ''}</button>${g.s ? '' : ctIcones(g, g.n, convite(p))}${g.s === 'n' ? '<em>não vem</em>' : `<button class="chip ${g.s === 's' ? 'on' : ''}" aria-pressed="${g.s === 's'}" aria-label="${esc(g.n)} vem" ${vivo ? '' : 'disabled'} data-action="pj-conv-vem" data-id="${g.id}">${g.s === 's' ? '✓ Vem' : 'Vem?'}</button>`}</div>`).join('')}</div>` : '<div class="card empty" style="padding:16px">Escreva um nome por linha, ou cole uma lista pronta.</div>'}
+      ${vivo ? `<button class="btn ${cs.length ? 'ghost' : ''} bx-cheio" data-action="pj-conv" data-id="">Incluir convidados</button>` : ''}
+      ${cs.length ? '<button class="btn ghost bx-cheio" data-action="pj-conv-lista">Mandar a lista</button>' : ''}`;
   }
   // "Tia Ana +2" vira Tia Ana com 3 pessoas
-  const convLer = t => t.split(/[\n;]+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).map(x => { const m = x.match(/^(.+?)\s*\+\s*(\d{1,2})$/); return { n: (m ? m[1] : x).slice(0, 60), q: m ? 1 + +m[2] : 1 }; });
+  // o número pode vir junto do nome: "João 31 99999-1111" ou "Tia Ana +2, (31) 99999-1111"
+  const CV_TEL = /(?:\+?55[\s.-]*)?\(?\d{2}\)?[\s.-]*9?[\s.]?\d{4}[\s.-]*\d{4}(?!\d)|\b9?\d{4}[\s.-]?\d{4}(?!\d)/;
+  const convLer = t => t.split(/[\n;]+/).map(x => { const f = x.match(CV_TEL), lp = y => y.replace(/\s{2,}/g, ' ').replace(/^[\s,:|–-]+|[\s,:|(–-]+$/g, ''), y = lp((f ? x.replace(f[0], ' ') : x).replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')), m = y.match(/^(.+?)\s*\+\s*(\d{1,2})$/);
+    return { n: lp(m ? m[1] : y).slice(0, 60), q: m ? 1 + +m[2] : 1, ...(f ? { tel: f[0].trim() } : {}) }; }).filter(x => x.n);
+  // a lista inteira para a cerimonialista ou quem ajuda. Só sai do app quando a pessoa toca em Mandar ou Copiar.
+  function convTexto(p, D) {
+    const cs = convs(p).filter(g => D.quem === 't' ? g.s !== 'n' : g.s === 's').sort((x, y) => x.n.localeCompare(y.n, 'pt-BR')), t = cs.reduce((n, g) => n + (g.q || 1), 0);
+    return { n: cs.length, txt: [`Convidados: ${p.nome}`, [p.ini && plDia(p.ini), evDe(p).loc].filter(Boolean).join(', '), `${t} ${t === 1 ? 'pessoa' : 'pessoas'}${D.quem === 't' ? '' : t === 1 ? ' confirmada' : ' confirmadas'}`, '', ...cs.map(g => [`${g.n}${g.q > 1 ? ` (${g.q} pessoas)` : ''}`, D.tel && g.tel, D.quem === 't' && g.s !== 's' && 'sem resposta'].filter(Boolean).join(' - '))].filter((x, i) => x || i === 3).join('\n') };
+  }
+  function convListaSheet(p) {
+    const D = { quem: 't', tel: true }, nTel = convs(p).filter(g => g.tel).length;
+    openSheet(`${shTit('Mandar a lista')}<div class="seg"><button data-q="t">Todos</button><button data-q="s">Só quem vem</button></div>
+      ${nTel ? '<button class="pl-av" role="switch" data-act="tel"><span><b>Com os telefones</b><small>São números de outras pessoas. Mande só para quem precisa.</small></span><span class="switch"></span></button>' : ''}
+      <pre class="cv-pre" id="cl-t" tabindex="0" aria-label="Como a lista vai"></pre><div class="btn-row"><button class="btn ghost" data-act="copiar">Copiar</button><button class="btn" data-act="mandar">Mandar</button></div>`, body => {
+      let R; const des = () => { R = convTexto(p, D); $$('[data-q]', body).forEach(b => b.classList.toggle('on', b.dataset.q === D.quem)); const b = $('[data-act="tel"]', body); if (b) { b.setAttribute('aria-checked', D.tel); $('.switch', b).classList.toggle('on', D.tel); } $('#cl-t', body).textContent = R.n ? R.txt : 'Ninguém confirmou ainda.'; $$('[data-act="copiar"],[data-act="mandar"]', body).forEach(x => { x.disabled = !R.n; }); }; des();
+      const copiar = async () => { try { await navigator.clipboard.writeText(R.txt); toast('Lista copiada. Agora é só colar.'); } catch (e) { toast('Não consegui copiar. Segure o dedo na lista para selecionar.'); } };
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
+        if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.q) { D.quem = b.dataset.q; return des(); }
+        if (b.dataset.act === 'tel') { D.tel = !D.tel; return des(); }
+        if (b.dataset.act === 'copiar') return copiar();
+        if (b.dataset.act === 'mandar') { // a janela de compartilhar do celular aguenta lista grande; sem ela, abre o WhatsApp, ou copia se o texto não couber no endereço
+          if (navigator.share) { try { await navigator.share({ text: R.txt }); } catch (e) { if (e.name !== 'AbortError') copiar(); } return; }
+          const u = 'https://wa.me/?text=' + encodeURIComponent(R.txt); if (u.length > 6000) return copiar(); window.open(u, '_blank', 'noopener'); } };
+    });
+  }
+  const convite = p => { const v = evDe(p); return `Oi! ${p.nome}${p.ini ? `: dia ${plDia(p.ini)}${v.h ? ` às ${v.h}` : ''}` : ''}${v.loc ? `, em ${v.loc}` : ''}. Você vem?`; };
   function convSheet(p, g) {
     let st = g ? g.s || '' : '', tirar = false;
-    openSheet(g ? `${shTit(esc(g.n))}<label class="field-label" for="cv-n">Nome</label><input class="input" id="cv-n" maxlength="60" autocomplete="off" value="${esc(g.n)}"><label class="field-label" for="cv-q">Quantas pessoas, contando com ela</label><input class="input num" id="cv-q" inputmode="numeric" maxlength="2" autocomplete="off" value="${g.q || 1}">
+    openSheet(g ? `${shTit(esc(g.n))}${ctBarra(g, g.n, { txt: convite(p) })}<label class="field-label" for="cv-n">Nome</label><input class="input" id="cv-n" maxlength="60" autocomplete="off" value="${esc(g.n)}"><label class="field-label" for="cv-q">Quantas pessoas, contando com ela</label><input class="input num" id="cv-q" inputmode="numeric" maxlength="2" autocomplete="off" value="${g.q || 1}">${ctCampos(g, { ln: false })}
       <div class="field-label">Vem?</div><div class="seg">${[['s', 'Vem'], ['', 'Sem resposta'], ['n', 'Não vem']].map(([k, n]) => `<button data-s="${k}" class="${st === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="btn-row" style="margin-top:16px"><button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button><button class="btn" data-act="ok">Salvar</button></div>`
-      : `${shTit('Incluir convidados')}<label class="field-label" for="cv-t">Um nome por linha</label><textarea class="input" id="cv-t" style="height:190px" rows="7" maxlength="6000" placeholder="Tia Ana +2&#10;João&#10;Família Souza +4"></textarea><p class="faint bx-nota">"+2" quer dizer que vêm mais duas pessoas junto.</p><button class="btn bx-cheio" data-act="ok">Incluir</button>`, body => {
+      : `${shTit('Incluir convidados')}<label class="field-label" for="cv-t">Um nome por linha</label><textarea class="input" id="cv-t" style="height:190px" rows="7" maxlength="6000" placeholder="Tia Ana +2&#10;João 31 99999-1111&#10;Família Souza +4"></textarea><p class="faint bx-nota">"+2" quer dizer que vêm mais duas pessoas junto. O WhatsApp é opcional: escreva o número na mesma linha do nome.</p><button class="btn bx-cheio" data-act="ok">Incluir</button>`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
         if (b.dataset.s !== undefined) { st = b.dataset.s; $$('[data-s]', body).forEach(x => x.classList.toggle('on', x === b)); return; }
         if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await pjEditar(p.id, q => { q.conv = convs(q).filter(x => x.id !== g.id); }, 'Tirado da lista', () => pjEditar(p.id, q => { q.conv = [...convs(q), g]; }))) closeSheet(); else b.disabled = false; return; }
         if (b.dataset.act !== 'ok') return;
-        if (g) { const n = $('#cv-n', body).value.trim(), q1 = Math.max(1, parseInt($('#cv-q', body).value, 10) || 1); if (!n) return toast('Escreva o nome'); b.disabled = true; if (await pjEditar(p.id, q => { Object.assign(convs(q).find(x => x.id === g.id) || {}, { n, q: q1, s: st }); }, 'Salvo')) closeSheet(); else b.disabled = false; return; }
-        const lidos = convLer($('#cv-t', body).value), ja = new Set(convs(p).map(x => semAcento(x.n))), novos = lidos.filter(x => { const k = semAcento(x.n); if (ja.has(k)) return false; ja.add(k); return true; }); if (!lidos.length) return toast('Escreva pelo menos um nome'); if (!novos.length) return toast('Esses nomes já estão na lista');
-        b.disabled = true; const rep = lidos.length - novos.length; if (await pjEditar(p.id, q => { q.conv = [...convs(q), ...novos.map(x => ({ id: uuid().slice(0, 8), ...x, s: '' }))]; }, `${novos.length} ${novos.length === 1 ? 'nome incluído' : 'nomes incluídos'}${rep ? `, ${rep} já ${rep === 1 ? 'estava' : 'estavam'} na lista` : ''}`)) closeSheet(); else b.disabled = false; };
+        if (g) { const n = $('#cv-n', body).value.trim(), q1 = Math.max(1, parseInt($('#cv-q', body).value, 10) || 1); if (!n) return toast('Escreva o nome'); const ct = lkLer(body); if (!ct) return; b.disabled = true; if (await pjEditar(p.id, q => { Object.assign(convs(q).find(x => x.id === g.id) || {}, { n, q: q1, s: st, ...ct }); }, 'Salvo')) closeSheet(); else b.disabled = false; return; }
+        const lidos = convLer($('#cv-t', body).value), ja = new Set(convs(p).map(x => semAcento(x.n))), novos = lidos.filter(x => { const k = semAcento(x.n); if (ja.has(k)) return false; ja.add(k); return true; }); if (!lidos.length) return toast('Escreva pelo menos um nome'); const comTel = lidos.filter(x => x.tel && convs(p).some(y => !y.tel && semAcento(y.n) === semAcento(x.n))); if (!novos.length && !comTel.length) return toast('Esses nomes já estão na lista');
+        b.disabled = true; const rep = lidos.length - novos.length; if (await pjEditar(p.id, q => { comTel.forEach(x => { const y = convs(q).find(z => semAcento(z.n) === semAcento(x.n)); if (y && !y.tel) y.tel = x.tel; }); q.conv = [...convs(q), ...novos.map(x => ({ id: uuid().slice(0, 8), ...x, s: '' }))]; }, comTel.length ? `${novos.length ? `${novos.length} ${novos.length === 1 ? 'nome incluído' : 'nomes incluídos'} e ` : ''}${comTel.length} ${comTel.length === 1 ? 'telefone guardado' : 'telefones guardados'}` : `${novos.length} ${novos.length === 1 ? 'nome incluído' : 'nomes incluídos'}${rep ? `, ${rep} já ${rep === 1 ? 'estava' : 'estavam'} na lista` : ''}`)) closeSheet(); else b.disabled = false; };
     });
   }
   // ---------- roteiro: cada dia da viagem, com as reservas já no lugar, e as ideias sem dia ----------
@@ -1640,19 +1719,20 @@
     rot.filter(r => r.d).forEach(r => ev.push({ d: r.d, h: r.h || '', r }));
     its.filter(i => i.res && !ligado.has(i.id)).forEach(i => { const [a1, b1] = resTipo(p, i), x = i.res; if (x.d) ev.push({ d: x.d, h: x.h || '', i, t: x.df && x.df !== x.d || a1 !== 'Começa' ? `${a1}: ${i.t}` : i.t }); if (x.df && x.df !== x.d) ev.push({ d: x.df, h: x.hf || '', i, t: `${b1}: ${i.t}` }); });
     const n = p.ini ? difDias(p.ini, p.fim || p.ini) + 1 : 0, todos = n && n <= 21 ? Array.from({ length: n }, (_, k) => addDays(p.ini, k)) : [], dias = [...new Set([...todos, ...ev.map(x => x.d)])].sort(), ideias = rot.filter(r => !r.d);
+    const roCt = (r, h) => { const c = ctIcones(r, r.t); return c ? `<div class="ro-c">${h}${c}</div>` : h; };
     const nota = r => { const i = r.i && its.find(x => x.id === r.i), x = i && itInfo(p, i); return [r.n && esc(r.n), i && (x.feito ? '<span class="ok">pago</span>' : reservado(p, i, x) ? '<span class="ok">reservado</span>' : '<i class="ad">falta reservar</i>')].filter(Boolean).join(' · '); };
-    const linha = x => x.r ? `<button class="ro-l" data-action="pj-rot" data-id="${x.r.id}"><time>${x.h || '·'}</time><span><b>${esc(x.r.t)}</b>${nota(x.r) ? `<small>${nota(x.r)}</small>` : ''}</span></button>` : `<button class="ro-l" data-action="pj-item-ver" data-id="${x.i.id}"><time>${x.h || '·'}</time><span><b>${esc(x.t)}</b><small>🎫 ${x.i.res.cod ? esc(x.i.res.cod) : 'reserva guardada'}</small></span></button>`;
+    const linha = x => x.r ? roCt(x.r, `<button class="ro-l" data-action="pj-rot" data-id="${x.r.id}"><time>${x.h || '·'}</time><span><b>${esc(x.r.t)}</b>${nota(x.r) ? `<small>${nota(x.r)}</small>` : ''}</span></button>`) : `<button class="ro-l" data-action="pj-item-ver" data-id="${x.i.id}"><time>${x.h || '·'}</time><span><b>${esc(x.t)}</b><small>🎫 ${x.i.res.cod ? esc(x.i.res.cod) : 'reserva guardada'}</small></span></button>`;
     return `${p.ini ? '' : '<div class="card bx-c"><b>Quando vai ser?</b><p class="muted">Com a ida e a volta eu abro um dia para cada passeio.</p><button class="btn bx-cheio" data-action="pj-via" style="margin-top:6px">Pôr as datas</button></div>'}
       ${dias.map(d => { const xs = ev.filter(x => x.d === d).sort((x, y) => (x.h || '99').localeCompare(y.h || '99')), k = p.ini ? difDias(p.ini, d) + 1 : 0; return `<section class="ro-d ${d === h ? 'hoje' : ''}"><div class="ro-t"><b>${SEM_D[new Date(d + 'T12:00:00').getDay()]}, ${fmtCurto(d)}</b><small>${d === h ? 'hoje' : k > 0 && k <= n ? `dia ${k}` : ''}</small>${p.fim_em ? '' : `<button data-action="pj-rot" data-id="" data-d="${d}" aria-label="Incluir em ${fmtCurto(d)}">+ Incluir</button>`}</div>${xs.map(linha).join('')}</section>`; }).join('')}
       <div class="section-title">Ideias sem dia${p.fim_em ? '' : '<button data-action="pj-rot" data-id="">+ Incluir</button>'}</div>
-      ${ideias.length ? `<div class="list">${ideias.map(r => `<button class="et-ln" data-action="pj-rot" data-id="${r.id}"><b>${esc(r.t)}</b><em>escolher o dia ›</em>${nota(r) ? `<small>${nota(r)}</small>` : ''}</button>`).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`;
+      ${ideias.length ? `<div class="list">${ideias.map(r => { const c = ctIcones(r, r.t), b = `<button class="et-ln" data-action="pj-rot" data-id="${r.id}"><b>${esc(r.t)}</b><em>escolher o dia ›</em>${nota(r) ? `<small>${nota(r)}</small>` : ''}</button>`; return c ? `<div class="ps-ln">${b}${c}</div>` : b; }).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`;
   }
   function rotSheet(p, r, d0) {
     const novo = !r, i = r && r.i && pjItens(p).find(x => x.id === r.i), it = lig(p).it; let pagar = false, tirar = false;
-    openSheet(`${shTit(novo ? (d0 ? `Dia ${fmtCurto(d0)}` : 'Nova ideia') : 'Mudar')}<label class="field-label" for="ro-t">O que fazer</label><input class="input" id="ro-t" maxlength="80" autocomplete="off" placeholder="Ex.: passeio de buggy" value="${esc(r ? r.t : '')}">
+    openSheet(`${shTit(novo ? (d0 ? `Dia ${fmtCurto(d0)}` : 'Nova ideia') : 'Mudar')}${novo ? '' : ctBarra(r, r.t, { mandar: mandarTxt(r.t, { quando: r.d && quandoH(r.d, r.h), n: r.n, ln: r.ln, tel: r.tel }) })}<label class="field-label" for="ro-t">O que fazer</label><input class="input" id="ro-t" maxlength="80" autocomplete="off" placeholder="Ex.: passeio de buggy" value="${esc(r ? r.t : '')}">
       <div class="grid2"><div><label class="field-label" for="ro-d">Dia (se já souber)</label><input class="input" type="date" id="ro-d" value="${esc(r ? r.d || '' : d0)}" ${p.ini ? `min="${p.ini}"` : ''} ${p.fim ? `max="${p.fim}"` : ''}></div><div><label class="field-label" for="ro-h">Hora</label><input class="input" type="time" id="ro-h" value="${esc(r && r.h || '')}"></div></div>
-      <label class="field-label" for="ro-n">Anotação</label><textarea class="input" id="ro-n" maxlength="400" placeholder="Endereço, link, dica de quem já foi">${esc(r && r.n || '')}</textarea>
-      ${i ? '<button class="btn ghost bx-cheio" data-act="item">Ver preço e reserva</button>' : it ? `<button class="pl-av" role="switch" aria-checked="false" data-act="pagar"><span><b>Precisa reservar ou pagar</b><small>Entra na lista, em Passeios.</small></span><span class="switch"></span></button><div id="ro-pv" hidden><label class="field-label" for="ro-v">Quanto deve custar (se souber)</label><input class="input num" id="ro-v" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>` : ''}
+      <label class="field-label" for="ro-n">Anotação</label><textarea class="input" id="ro-n" maxlength="400" placeholder="Endereço, dica de quem já foi">${esc(r && r.n || '')}</textarea>${ctCampos(r)}
+      ${i ? '<button class="btn ghost bx-cheio" data-act="item">Ver orçamento e reserva</button>' : it ? `<button class="pl-av" role="switch" aria-checked="false" data-act="pagar"><span><b>Precisa reservar ou pagar</b><small>Entra na lista, em Passeios.</small></span><span class="switch"></span></button><div id="ro-pv" hidden><label class="field-label" for="ro-v">Quanto deve custar (se souber)</label><input class="input num" id="ro-v" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>` : ''}
       <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Salvar</button></div>${i ? '<p class="faint bx-nota">Tirar do roteiro não apaga a reserva nem os gastos.</p>' : ''}`, body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const ac = b.dataset.act;
         if (ac === 'fechar') return closeSheet();
@@ -1660,10 +1740,11 @@
         if (ac === 'pagar') { pagar = !pagar; b.setAttribute('aria-checked', pagar); $('.switch', b).classList.toggle('on', pagar); $('#ro-pv', body).hidden = !pagar; return; }
         if (ac === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await pjEditar(p.id, q => { q.rot = (q.rot || []).filter(x => x.id !== r.id); }, 'Tirado do roteiro', () => pjEditar(p.id, q => { q.rot = [...(q.rot || []), r]; }))) closeSheet(); else b.disabled = false; return; }
         const t = $('#ro-t', body).value.trim(); if (!t) return toast('Escreva o que fazer');
-        const v = pagar ? parseMoney($('#ro-v', body).value) : 0, n = { ...(r || {}), id: r ? r.id : uuid().slice(0, 8), t, d: $('#ro-d', body).value || null, h: $('#ro-h', body).value, n: $('#ro-n', body).value.trim() };
+        const ct = lkLer(body); if (!ct) return;
+        const v = pagar ? parseMoney($('#ro-v', body).value) : 0, n = { ...(r || {}), id: r ? r.id : uuid().slice(0, 8), t, d: $('#ro-d', body).value || null, h: $('#ro-h', body).value, n: $('#ro-n', body).value.trim(), ...ct };
         b.disabled = true;
         if (await pjEditar(p.id, q => {
-          if (pagar) { let e = q.partes.find(x => /^passei/.test(semAcento(x.n))); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: 'Passeios', v: 0 }); n.i = uuid().slice(0, 8); q.itens = [...pjItens(q), { id: n.i, t, v: v > 0 ? r2(v) : 0, parte: e.id, n: '', k: false, tp: 's', q: '' }]; }
+          if (pagar) { let e = q.partes.find(x => /^passei/.test(semAcento(x.n))); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: 'Passeios', v: 0 }); n.i = uuid().slice(0, 8); q.itens = [...pjItens(q), { id: n.i, t, v: v > 0 ? r2(v) : 0, parte: e.id, n: '', k: false, tp: 's', q: '', ...ct }]; }
           q.rot = q.rot || []; const k = q.rot.findIndex(x => x.id === n.id); if (k >= 0) q.rot[k] = n; else q.rot.push(n);
         }, n.d ? `No roteiro do dia ${fmtCurto(n.d)}` : 'Ideia guardada')) closeSheet(); else b.disabled = false; };
     });
@@ -1729,9 +1810,12 @@
       case 'pj-via': return viaSheet(p);
       case 'pj-ev': return evSheet(p);
       case 'pj-conv': return convSheet(p, convs(p).find(g => g.id === a.dataset.id));
+      case 'pj-conv-lista': return convListaSheet(p);
       case 'pj-conv-vem': a.disabled = true; return pjEditar(p.id, q => { const g = convs(q).find(x => x.id === a.dataset.id); if (g) g.s = g.s === 's' ? '' : 's'; });
-      case 'pj-via-kit': { const novos = kitLista(p).filter(([, , n]) => !pjItens(p).some(y => semAcento(y.t) === semAcento(n))), antes = { it: p.itens, pa: p.partes };
-        return pjEditar(p.id, q => { q.itens = pjItens(q); novos.forEach(([et, tp, n]) => { let e = q.partes.find(y => semAcento(y.n) === semAcento(et)); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: et, v: 0 }); q.itens.push({ id: uuid().slice(0, 8), t: n, v: 0, parte: e.id, n: '', k: false, tp, q: '' }); }); }, 'Lista pronta. Toque em cada parte para ver.', () => pjEditar(p.id, q => { q.itens = antes.it; q.partes = antes.pa; })); }
+      case 'pj-via-kit': { const novos = kitLista(p).filter(([, , n]) => !pjItens(p).some(y => semAcento(n).startsWith(semAcento(y.t)))), antes = JSON.parse(JSON.stringify({ it: p.itens || null, pa: p.partes, li: p.lig || null })), liga = !lig(p).it;
+        if (liga) S.pjAba = 'etapas'; a.disabled = true;
+        const ok = await pjEditar(p.id, q => { if (liga) { q.lig = { et: true, it: true, pe: true, no: true, ...(viaMod(q) ? { ro: true } : {}), ...(evMod(q) ? { co: true } : {}) }; itParaLista(q); } q.itens = pjItens(q); novos.forEach(([et, tp, n]) => { let e = q.partes.find(y => semAcento(y.n) === semAcento(et)); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: et, v: 0 }); q.itens.push({ id: uuid().slice(0, 8), t: n, v: 0, parte: e.id, n: '', k: false, tp, q: '' }); }); }, 'Lista pronta. Toque em cada parte para ver.', () => pjEditar(p.id, q => { q.itens = antes.it; q.partes = antes.pa; q.lig = antes.li; }));
+        if (ok) { if (liga) await carregarProjLanc([p.id]); render(); scrollTo(0, 0); } else a.disabled = false; return; }
       case 'pj-res': { const y = pjItens(p).find(z => z.id === (a.dataset.id || S.pjI)); return y && resSheet(p, y); }
       case 'pj-res-abrir': return abrirReserva(p, a.dataset.id);
       case 'pj-rot': return rotSheet(p, (p.rot || []).find(r => r.id === a.dataset.id), a.dataset.d || '');
@@ -1746,6 +1830,7 @@
       case 'pj-mat-sug': a.disabled = true; return pjEditar(p.id, q => { q.itens = [...pjItens(q), { id: uuid().slice(0, 8), t: a.dataset.t, v: 0, parte: S.pjEt, n: '', k: false, tp: a.dataset.tp, q: '' }]; });
       case 'pj-item-ver': return i && abrirItemPj(p, i.id);
       case 'pj-mat-mudar': return i && pjMatSheet(p, i);
+      case 'pj-mat-link': S.lkAbre = true; if (i) pjMatSheet(p, i); S.lkAbre = false; return;
       case 'pj-pagar': return i && pjLancarSheet(p, { item: i });
       case 'pj-lancar': return pjLancarSheet(p, a.dataset.et !== undefined ? { et: S.pjEt } : {});
       case 'pj-soltar': { const l = a.dataset.id ? pjLancs(p).find(x => x.id === a.dataset.id) : pjSoltos(p)[0]; return l && pjLigarSolto(p, l); }
@@ -1989,7 +2074,7 @@
     return `<div class="section-title">${esc(e)}${soma ? ` <small class="num muted">${fmtP(soma)}</small>` : ''}<button data-action="pj-item" data-e="${esc(e)}" data-i="">+ Incluir</button></div>
       ${its.length ? `<div class="${C.includes('f') ? 'bx-fotos' : 'list'}">${its.map((i, n) => C.includes('f')
         ? `<button class="bx-foto" data-action="pj-item" data-e="${esc(e)}" data-i="${n}">${i.f ? (url[i.f] ? `<img src="${esc(url[i.f])}" alt="">` : '<span class="bx-sf">carregando…</span>') : '<span class="bx-sf">sem foto</span>'}<b>${esc(i.t)}</b>${i.v ? `<span class="num">${fmtP(i.v)}</span>` : ''}${i.n ? `<small>${esc(i.n)}</small>` : ''}</button>`
-        : `<div class="bx-it">${C.includes('k') ? `<button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-feito" data-e="${esc(e)}" data-i="${n}">${i.k ? '✓' : ''}</button>` : ''}<button class="bx-itm" data-action="pj-item" data-e="${esc(e)}" data-i="${n}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b>${i.v ? `<span class="num">${fmtP(i.v)}</span>` : ''}${i.n || i.p ? `<small>${esc(i.n || '')}${i.p ? `${i.n ? ' · ' : ''}paguei ${fmtP(i.p)}${i.v > i.p ? `, falta ${fmtP(i.v - i.p)}` : ''}` : ''}</small>` : ''}</button></div>`).join('')}</div>`
+        : `<div class="bx-it">${C.includes('k') ? `<button class="bx-ok ${i.k ? 'on' : ''}" role="checkbox" aria-checked="${!!i.k}" aria-label="${esc(i.t)}" data-action="pj-feito" data-e="${esc(e)}" data-i="${n}">${i.k ? '✓' : ''}</button>` : ''}<button class="bx-itm" data-action="pj-item" data-e="${esc(e)}" data-i="${n}"><b class="${i.k ? 'feito' : ''}">${esc(i.t)}</b>${i.v ? `<span class="num">${fmtP(i.v)}</span>` : ''}${i.n || i.p ? `<small>${esc(i.n || '')}${i.p ? `${i.n ? ' · ' : ''}paguei ${fmtP(i.p)}${i.v > i.p ? `, falta ${fmtP(i.v - i.p)}` : ''}` : ''}</small>` : ''}</button>${ctIcones(i, i.t)}</div>`).join('')}</div>`
         : `<div class="card empty" style="padding:14px">${esc(x[1])}. Exemplo: ${esc(x[2][0].toLowerCase())}.</div>`}`;
   }
   function viewProjExtras() {
@@ -2010,11 +2095,12 @@
   const shTit = t => `<h2><span>${t}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
   function pjItemSheet(p, e, idx) {
     const C = ART.CAMPOS[e] || 'n', novo = idx === '', i = novo ? {} : (p.ex.it[e] || [])[+idx] || {}, x = pjModelo(p).x.find(y => y[0] === e); let file = null, tirar = false;
-    openSheet(`${shTit(esc(e))}<label class="field-label" for="pi-t">O que é</label><input class="input" id="pi-t" maxlength="80" placeholder="${esc(x[2][0])}" value="${esc(i.t || '')}">
+    openSheet(`${shTit(esc(e))}${novo ? '' : ctBarra(i, i.t, { mandar: mandarTxt(i.t, i) })}<label class="field-label" for="pi-t">O que é</label><input class="input" id="pi-t" maxlength="80" placeholder="${esc(x[2][0])}" value="${esc(i.t || '')}">
       ${C.includes('n') ? `<label class="field-label" for="pi-n">Anotação</label><textarea class="input" id="pi-n" maxlength="400">${esc(i.n || '')}</textarea>` : ''}
       ${C.includes('v') ? `<label class="field-label" for="pi-v">${C.includes('p') ? 'Valor combinado' : 'Quanto custa'}</label><input class="input num" id="pi-v" inputmode="decimal" placeholder="0,00" value="${i.v ? moneyInput(i.v) : ''}">` : ''}
       ${C.includes('p') ? `<label class="field-label" for="pi-p">Já paguei</label><input class="input num" id="pi-p" inputmode="decimal" placeholder="0,00" value="${i.p ? moneyInput(i.p) : ''}"><p class="faint bx-nota">É só o combinado. Para contar no projeto, lance o pagamento em Gastei.</p>` : ''}
       ${C.includes('f') ? `<div class="bx-ff"><label class="chip" style="cursor:pointer">${ICON.cam} ${i.f ? 'Trocar foto' : 'Escolher foto'}<input type="file" id="pi-f" accept="image/*" hidden></label><span id="pi-fn" class="muted">${i.f ? 'Tem foto' : ''}</span></div>` : ''}
+      ${ctCampos(i)}
       <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
       const fi = $('#pi-f', body); if (fi) fi.onchange = () => { file = fi.files[0] || null; $('#pi-fn', body).textContent = file ? 'Foto escolhida' : ''; };
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
@@ -2024,6 +2110,7 @@
         const val = s => { const el = $(s, body); return el ? el.value.trim() : ''; }, din = s => { const v = parseMoney(val(s)); return v > 0 ? r2(v) : 0; };
         const n = { ...i, id: i.id || uuid().slice(0, 8), t: val('#pi-t'), n: val('#pi-n'), v: din('#pi-v'), p: din('#pi-p') };
         if (!n.t) return toast('Escreva o que é');
+        const ct = lkLer(body); if (!ct) return; Object.assign(n, ct);
         b.disabled = true; b.textContent = 'Salvando…';
         try { if (file) n.f = await api.figurinha.upload(await comprimirFoto(file, 1200), 'projetos'); } catch (er) { toast('A foto não subiu: ' + (er.message || er)); b.disabled = false; b.textContent = 'Salvar'; return; }
         const ok = await pjEditar(p.id, q => { const l = q.ex.it[e] = q.ex.it[e] || [], k = l.findIndex(y => y.id === n.id); if (k >= 0) l[k] = n; else l.push(n); }, 'Salvo no projeto');

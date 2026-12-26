@@ -1792,3 +1792,10 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .pj-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .pj-cab > span { min-width: 0; }
 .pj-cab em { flex: 0 1 auto; min-width: 0; font-style: normal; font-weight: 600; font-size: 13px; background: #ffd23f; color: #141414; border: 2px solid #141414; border-radius: 10px; padding: 2px 9px; overflow-wrap: anywhere; }
 .bx-dois + .bx-ini { margin-top: 18px; }
+
+/* v2.66: link, telefone, WhatsApp e mandar, em qualquer lugar do projeto */
+.lk-mais { margin-top: 12px; border-style: dashed; } .lk-mais[hidden], .lk-c[hidden] { display: none; }
+.lk-b { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; } .lk-b .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; color: var(--text); } .lk-b svg { width: 19px; height: 19px; flex: none; } .lk-b .chip.zap { background: #4cb563; color: #141414; }
+.bx-it .ps-ct { flex: none; } .bx-nota a { color: var(--accent); overflow-wrap: anywhere; }
+.ro-c { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .ro-c .ro-l { flex: 1; min-width: 0; margin-bottom: 0; }
+.cv-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 34vh; overflow-y: auto; margin: 12px 0; padding: 12px 14px; background: var(--card-2); border: 1.5px solid var(--line); border-radius: 14px; font: inherit; font-size: 14.5px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
