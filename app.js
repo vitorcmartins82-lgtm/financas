@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.69.0';
+  const VERSION = '2.70.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -956,7 +956,6 @@
     if (ass.length > 1) out.push({ m: 'maroto', q: 'Assinatura é igual a mim: pequena, quietinha e come todo mês.', d: `Você tem ${ass.length}, que somam ${fmt(ass.reduce((t, f) => t + +f.valor, 0))} por mês. Cancele a que não usa.`, go: 'fixas' });
     let rep = null; try { rep = bichinhos().find(x => x.k === 'rep'); } catch (e) {}
     if (rep) out.push({ m: 'come', t: 'goiaba', q: `${esc(rep.n)}, ${rep.vezes} vezes no mês? Isso é banquete.`, d: `Já somou ${fmt(rep.v)}. Pequeno e repetido é o que mais passa sem a gente ver.` });
-    if ((h.slice(8) >= '28' || h.slice(8) <= '03') && S.hu && !S.hu.off && Object.keys(S.hu.r || {}).filter(d => d > addDays(h, -31) && HU[S.hu.r[d]]).length >= 7) out.unshift({ m: 'oculos', t: 'lupa', q: 'Anotei como eu estive o mês todo. Quer ver?', d: 'Dá para comparar o gasto dos dias na linha com o dos dias aprontando.', go: 'humor' });
     out.push({ m: 'oculos', q: 'Hoje eu estou quietinho. Aproveita.', d: `A previsão é fechar o mês no azul, com ${fmt(P.previsao)}.`, go: 'previsao' });
     return out;
   }
@@ -5325,7 +5324,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      if (NV) return `${topo}${hero}${huInicio(P)}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
+      if (NV) return `${topo}${hero}${huInicio(P)}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' || huPesado() ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
@@ -5789,7 +5788,7 @@
     try { await grava(g); toast(msg, 'Desfazer', () => grava(antes).then(() => toast('Desfeito')).catch(e => toast('Erro: ' + e.message))); } catch (e) { toast('Erro: ' + e.message); }
   }
   // ---------- o bichinho do dia (v2.69): uma pergunta por dia no Início ----------
-  // Preferência 'humor' = { off, r: { 'AAAA-MM-DD': 'e' | 't' | 'q' | 'a' | '-' } }. '-' = pulou.
+  // Preferência 'humor' = { off, r: { 'AAAA-MM-DD': 'e' | 't' | 'q' | 'a' | '-' }, s: { dia: astral }, sOff, vs: semana já vista, vm: mês já visto }. '-' = pulou.
   // Fala de como a pessoa está: é só dela. Não entra em roteiro, casa, link compartilhado nem em mensagem nenhuma.
   const HU = {
     e: { n: 'Tô na linha', nos: 'na linha', q: 'Que orgulho! Assim a gente vai longe.' },
@@ -5798,22 +5797,60 @@
     a: { n: 'Tô no aperto', nos: 'no aperto', q: 'Calma, a gente resolve junto.' }
   };
   const huArte = k => `<div class="hu-a hu-${k}">${ART.humor(k)}</div>`;
+  // o astral (v2.70): segundo toque, opcional
+  const AS = {
+    c: { n: 'Lá em cima', nos: 'lá em cima', q: 'Que bom! Guarda um pouco dessa energia para amanhã.' },
+    t: { n: 'Tranquilo', nos: 'de astral tranquilo', q: 'Dia tranquilo é bom para olhar as contas sem pressa.' },
+    k: { n: 'Cansado', nos: 'de cansaço', q: 'Cansaço costuma dar vontade de pedir comida. Vai com calma hoje.' },
+    s: { n: 'Estressado', nos: 'de estresse', q: 'Respira. Compra que não é urgente pode esperar até amanhã.' },
+    b: { n: 'Pra baixo', nos: 'para baixo', q: 'Tudo bem ter dia assim. Vai no seu tempo.' }
+  };
+  const asArte = k => `<div class="hu-a as-a as-${k}">${ART.astral(k)}</div>`;
+  const asHoje = () => (S.hu && (S.hu.s || {})[hoje()]) || '';
+  // três dias seguidos para baixo, terminando hoje ou ontem: o Bichim para de falar de dinheiro. Não é diagnóstico, é cuidado.
+  function huPesado() {
+    if (!S.hu || S.hu.off || S.hu.sOff) return false;
+    const x = S.hu.s || {}, h = hoje(); let d = x[h] && x[h] !== '-' ? h : addDays(h, -1), n = 0; while (x[d] === 'b') { n++; d = addDays(d, -1); } return n >= 3;
+  }
+  const huCuidado = () => `<section class="hu-c hu-cui">${asArte('b')}<h2>Os últimos dias andam pesados, né?</h2><p>Hoje eu não vou falar de dinheiro. Que tal conversar com alguém de confiança? Dividir ajuda, e você não precisa dar conta de tudo por conta própria.</p><p>Se quiser falar com alguém agora, o CVV atende de graça, a qualquer hora, no 188.</p><a class="btn ghost bx-cheio" href="tel:188">Ligar para o 188</a></section>`;
+  function asPergunta() {
+    if (S.hu.sOff) return ''; const k = asHoje();
+    if (AS[k] && S.huTroca !== 'as') return S.huVi === hoje() || k === 'b' ? `<section class="hu-c as-r">${asArte(k)}<p>${AS[k].q}</p><button data-action="as-troca">Trocar</button></section>` : '';
+    if (k === '-' && S.huTroca !== 'as') return '';
+    return `<section class="hu-c as-c"><h2>E o seu astral?</h2><div class="as-g">${Object.keys(AS).map(x => `<button data-action="as-dia" data-k="${x}">${asArte(x)}<b>${AS[x].n}</b></button>`).join('')}</div><div class="hu-p"><button data-action="as-pular">Pular</button></div></section>`;
+  }
+  // resumo pronto: a semana (domingo a sábado) aparece de domingo a terça; o mês, do dia 1º ao 5. Some depois que a pessoa abre.
+  const semIni = d => addDays(d, -new Date(d + 'T12:00:00').getDay());
+  function huResumo() {
+    if (!S.hu || S.hu.off) return ''; const h = hoje(), r = S.hu.r || {}, n = (a, b) => Object.keys(r).filter(d => d >= a && d <= b && HU[r[d]]).length;
+    const mm = addMeses(mesDe(h), -1), M = mesRange(mm), w = addDays(semIni(h), -7);
+    const c = (k, t, kk) => `<button class="hu-res" data-action="hu-ver" data-q="${k}" data-d="${kk}">${huArte('e')}<span><b>${t}</b><small>Como você esteve e quanto gastou</small></span><em>›</em></button>`;
+    if (+h.slice(8) <= 5 && S.hu.vm !== mm && n(M.ini, M.fim) >= 7) return c('mes', `O resumo de ${nomeMes(mm).split(' ')[0].toLowerCase()} chegou`, mm);
+    if (new Date(h + 'T12:00:00').getDay() <= 2 && S.hu.vs !== w && n(w, addDays(w, 6)) >= 3) return c('sem', 'O resumo da sua semana chegou', w);
+    return '';
+  }
   const huHoje = () => { const k = S.hu && !S.hu.off && (S.hu.r || {})[hoje()]; return HU[k] ? k : ''; };
   function huSeguidos() { const r = (S.hu && S.hu.r) || {}; let d = hoje(), n = 0; while (r[d] === 'e') { n++; d = addDays(d, -1); } return n; }
   function huInicio(P) {
     if (!S.hu || S.hu.off) return inicioBichim(P);
-    const h = hoje(), dado = (S.hu.r || {})[h], fs = falasInicio(P), calmo = fs[0].m === 'calmo';
-    if (!dado || S.huTroca === h) return `${calmo ? inicioBichim(P) : ''}<section class="hu-c"><h2>E aí, como tá o seu bichinho hoje?</h2>
+    if (huPesado()) return huCuidado() + (!(S.hu.r || {})[hoje()] || S.huTroca === hoje() ? huPergunta() : asPergunta());
+    return huResumo() + huCorpo(P);
+  }
+  const huPergunta = () => { const dado = (S.hu.r || {})[hoje()]; return `<section class="hu-c"><h2>E aí, como tá o seu bichinho hoje?</h2>
       <div class="hu-g">${Object.keys(HU).map(k => `<button data-action="hu-dia" data-k="${k}" class="${dado === k ? 'on' : ''}">${huArte(k)}<b>${HU[k].n}</b></button>`).join('')}</div>
-      <div class="hu-p"><button data-action="hu-pular">${dado ? 'Deixar como estava' : 'Hoje não'}</button>${dado ? '' : '<button data-action="hu-lig">Não perguntar mais</button>'}</div></section>`;
+      <div class="hu-p"><button data-action="hu-pular">${dado ? 'Deixar como estava' : 'Hoje não'}</button>${dado ? '' : '<button data-action="hu-lig">Não perguntar mais</button>'}</div></section>`; };
+  function huCorpo(P) {
+    const h = hoje(), dado = (S.hu.r || {})[h], fs = falasInicio(P), calmo = fs[0].m === 'calmo';
+    if (!dado || S.huTroca === h) return `${calmo ? inicioBichim(P) : ''}${huPergunta()}`;
     const k = huHoje(); if (!k) return inicioBichim(P);
     // no aperto não tem piada o dia todo; conta atrasada volta a vir primeiro quando a pessoa abre o app de novo
-    if (S.huVi !== h && (k !== 'a' || calmo)) return inicioBichim(P);
-    const n = huSeguidos(), mais = k !== 'a' || calmo;
+    const semPiada = k === 'a' || asHoje() === 'b';
+    if (S.huVi !== h && (!semPiada || calmo)) return inicioBichim(P);
+    const n = huSeguidos(), mais = !semPiada || calmo;
     const d = k === 'e' ? (n > 1 ? `Já são ${n} dias seguidos na linha.` : 'Volte amanhã para juntar dias seguidos.')
       : k === 't' ? 'Anotado na hora, fica mais fácil de achar depois.'
       : k === 'q' ? 'Se lembrar de algum gasto, é só tocar no +.' : huVence();
-    return `<div class="bx-ini hu-r">${huArte(k)}<div class="bx-ini-f"><q>${HU[k].q}</q>${k === 'a' ? d : `<p>${d}</p>`}<div class="bx-fb">${k === 't' ? '<button data-action="novo">Anotar o gasto ›</button>' : k === 'a' ? '<button data-action="ver-pendentes">Ver o que vence ›</button>' : ''}${mais ? `<button data-action="hu-segue">${calmo ? 'Próximo aviso' : 'Fala mais'}</button>` : ''}<button data-action="hu-troca">Trocar</button></div></div></div>`;
+    return `<div class="bx-ini hu-r">${huArte(k)}<div class="bx-ini-f"><q>${HU[k].q}</q>${k === 'a' ? d : `<p>${d}</p>`}<div class="bx-fb">${k === 't' ? '<button data-action="novo">Anotar o gasto ›</button>' : k === 'a' ? '<button data-action="ver-pendentes">Ver o que vence ›</button>' : ''}${mais ? `<button data-action="hu-segue">${calmo ? 'Próximo aviso' : 'Fala mais'}</button>` : ''}<button data-action="hu-troca">Trocar</button></div></div></div>${asPergunta()}`;
   }
   // o que vence em 7 dias, do mais perto para o mais longe, com uma dica
   function huVence() {
@@ -5824,62 +5861,108 @@
   }
   // sempre parte do que está no servidor; se a leitura falhar, não grava nada
   async function huGravar(fn) {
-    try { const H = (await api.meta.get('humor')) || {}, N = { ...H, r: { ...(H.r || {}) } }; fn(N); await api.meta.set('humor', N); S.hu = N; return true; }
+    try { const H = (await api.meta.get('humor')) || {}, N = { ...H, r: { ...(H.r || {}) }, s: { ...(H.s || {}) } }; fn(N); await api.meta.set('humor', N); S.hu = N; return true; }
     catch (e) { toast('Não consegui salvar: ' + (e.message || e)); return false; }
   }
   // gastos do dia a dia por jeito: fora contas fixas, fatura antiga em valor único e parcelas depois da primeira. O dia de hoje ainda não acabou, então não entra.
-  function huMes(mm) {
-    const r = (S.hu && S.hu.r) || {}, h = hoje(), dias = Object.keys(r).filter(d => mesDe(d) === mm && HU[r[d]]), xs = goItens(mm); if (!xs) return null;
-    const J = {}; Object.keys(HU).forEach(k => { J[k] = { k, n: 0, fim: 0, v: 0, cat: {} }; });
+  // de, ate = período; campo = 'r' (bichinho) ou 's' (astral). null = gastos ainda não carregados
+  function huFaixa(de, ate, campo = 'r') {
+    const r = (S.hu && S.hu[campo]) || {}, L = campo === 'r' ? HU : AS, h = hoje(), dias = Object.keys(r).filter(d => d >= de && d <= ate && d <= h && L[r[d]]);
+    let xs = []; for (let m = mesDe(de); m <= mesDe(ate); m = addMeses(m, 1)) { const g = goItens(m); if (!g) return null; xs = xs.concat(g); }
+    const J = {}; Object.keys(L).forEach(k => { J[k] = { k, n: 0, fim: 0, v: 0, cat: {} }; });
     dias.forEach(d => { J[r[d]].n++; if (d < h) J[r[d]].fim++; });
-    const m = catMap();
+    const m = catMap(); let tot = 0;
     xs.filter(x => !x.fx).forEach(x => x.itens.forEach(l => {
-      const k = r[l.dUso], pc = parcelaDe(l.descricao) || parcelaDe(l.observacao); if (!HU[k] || l.dUso >= h || (l.etiquetas || []).includes('fatura-paga') || (pc && +pc.split('/')[0] > 1)) return;
+      const k = r[l.dUso], pc = parcelaDe(l.descricao) || parcelaDe(l.observacao); if (l.dUso < de || l.dUso > ate || l.dUso >= h || (l.etiquetas || []).includes('fatura-paga') || (pc && +pc.split('/')[0] > 1)) return;
+      tot += +l.valor; if (!L[k]) return;
       const c = m[l.categoria_id] ? m[l.categoria_id].nome : 'Sem categoria'; J[k].v += +l.valor; J[k].cat[c] = (J[k].cat[c] || 0) + +l.valor;
     }));
     Object.values(J).forEach(j => { j.md = j.fim ? j.v / j.fim : null; });
-    return { J, n: dias.length };
+    return { J, n: dias.length, tot: r2(tot) };
   }
   // só compara com pelo menos 3 dias de cada lado; antes disso seria chute
   function huConta(J, k) {
     const j = J[k], o = Object.values(J).filter(x => x.k !== k), on = o.reduce((t, x) => t + x.fim, 0), ov = o.reduce((t, x) => t + x.v, 0);
     if (j.fim < 3 || on < 3 || !(ov > 0) || !(j.v > 0)) return null;
     const x = j.md / (ov / on), top = Object.entries(j.cat).sort((a, b) => b[1] - a[1])[0];
-    return { x, top: top && top[1] >= j.v * .4 ? top[0] : '' };
+    return { x, mais: j.md - ov / on, top: top && top[1] >= j.v * .4 ? top[0] : '' };
   }
-  function viewHumor() {
-    const m0 = mesDe(hoje()); if (!S.huM || S.huM > m0 || S.huM < addMeses(m0, -5)) S.huM = m0;
-    const mm = S.huM, r = (S.hu && S.hu.r) || {}, { ini, fim } = mesRange(mm), nd = +fim.slice(8), pad = new Date(ini + 'T12:00:00').getDay(), D = huMes(mm);
-    const cab = `${topbar('Bichinho do dia', 'Só você vê', '', 'mais')}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="hu-mes" data-n="-1" aria-label="Mês anterior" ${mm <= addMeses(m0, -5) ? 'disabled' : ''}>${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="hu-mes" data-n="1" aria-label="Próximo mês" ${mm >= m0 ? 'disabled' : ''}>${ICON.next}</button></div>`;
-    if (!S.hu) return cab + '<div class="empty">Não consegui abrir as suas respostas. Tente de novo daqui a pouco.</div>';
-    const cal = `<div class="hu-cal"><div class="hu-w">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(d => `<span>${d}</span>`).join('')}</div><div class="hu-d">${'<i></i>'.repeat(pad)}${Array.from({ length: nd }, (_, i) => { const d = `${mm}-${String(i + 1).padStart(2, '0')}`, k = HU[r[d]] ? r[d] : ''; return `<span class="${d === hoje() ? 'h' : ''}" ${k ? `role="img" aria-label="Dia ${i + 1}: ${HU[k].nos}"` : ''}>${k ? huArte(k) : ''}<small>${i + 1}</small></span>`; }).join('')}</div></div>`;
-    let corpo = '';
-    if (!D) corpo = '<div class="loading" style="height:20vh"><div class="spinner"></div></div>';
-    else if (!D.n) corpo = `<div class="empty">${mm === m0 ? 'Quando você responder à pergunta do Início, o dia aparece aqui.' : 'Nenhuma resposta neste mês.'}</div>`;
-    else {
-      const js = Object.values(D.J).filter(j => j.n), mx = Math.max(...js.map(j => j.md || 0), 1), ct = huConta(D.J, 't'), ca = huConta(D.J, 'a'), c = ct && ct.x >= 1.3 ? ['t', ct] : ca && ca.x >= 1.3 ? ['a', ca] : null;
-      const vz = x => x >= 1.85 && x <= 2.15 ? 'o dobro dos' : x > 2.15 ? `${Math.round(x)} vezes o dos` : `${Math.round((x - 1) * 100)}% maior que nos`;
-      const f = c ? `Nos dias ${HU[c[0]].nos}, o gasto por dia foi ${vz(c[1].x)} outros${c[1].top ? `, e o que mais pesou foi ${esc(c[1].top)}` : ''}.` : ct ? 'Os dias aprontando não pesaram muito mais que os outros. Bom sinal.' : 'Ainda são poucos dias para comparar. Continue respondendo, que eu te conto.';
-      corpo = `<div class="hu-f">${huArte(c ? c[0] : 'e')}<p>${f}</p></div><div class="section-title">Gasto por dia, em média</div><div class="hu-l">${js.map(j => `<div>${huArte(j.k)}<span><b>${HU[j.k].nos.replace(/^./, x => x.toUpperCase())}</b><small>${j.n} dia${j.n > 1 ? 's' : ''}</small><i><u class="hb-${j.k}" style="width:${j.md ? Math.max(3, j.md / mx * 100) : 0}%"></u></i></span><b class="num">${j.md == null ? 'hoje' : fmt(j.md)}</b></div>`).join('')}</div>
-        <p class="ln-dica">Conta só o gasto do dia a dia: contas fixas e parcelas antigas ficam de fora. A compra no cartão vale no dia em que foi feita.</p>`;
+  // a coisa mais forte que o período mostrou, com UMA sugestão. "Pra baixo" nunca entra na comparação com gasto.
+  function huAchado(de, ate) {
+    const R = huFaixa(de, ate, 'r'), A = huFaixa(de, ate, 's'); if (!R || !A) return null;
+    const xs = [['r', 't'], ['r', 'a'], ...(S.hu.sOff ? [] : [['s', 'k'], ['s', 's']])].map(([c, k]) => ({ c, k, z: huConta((c === 'r' ? R : A).J, k) })).filter(x => x.z && x.z.x >= 1.3).sort((a, b) => b.z.x - a.z.x);
+    if (xs[0]) {
+      const { c, k, z } = xs[0], comida = /delivery|restaur|lanch|padaria|aliment|bebida|café/i.test(z.top);
+      return { arte: c === 'r' ? huArte(k) : asArte(k), t: `Nos dias ${(c === 'r' ? HU : AS)[k].nos}, você gastou em média ${fmt(z.mais)} a mais por dia${z.top ? `, e o que mais pesou foi ${esc(z.top)}` : ''}.`,
+        d: comida ? 'Deixe algo fácil de comer em casa para esses dias.' : 'Nesses dias, espere até o dia seguinte para comprar o que não é urgente.' };
     }
-    return `${cab}${cal}${corpo}<button class="pl-av" role="switch" aria-checked="${!S.hu.off}" data-action="hu-lig"><span><b>Perguntar todo dia</b><small>Uma vez por dia, no Início.</small></span><span class="switch ${S.hu.off ? '' : 'on'}"></span></button>${huHoje() ? '<button class="btn ghost bx-cheio" data-action="hu-troca">Trocar a resposta de hoje</button>' : ''}${Object.keys(r).length ? '<button class="btn ghost bx-cheio" data-action="hu-apagar">Apagar as minhas respostas</button>' : ''}`;
+    const bom = R.J.e.n + R.J.q.n;
+    if (R.n < 7) return { arte: huArte('q'), t: 'Ainda são poucos dias para comparar com os gastos.', d: 'Continue respondendo, que eu te conto quando aparecer alguma coisa.' };
+    return bom >= R.n * .6 ? { arte: huArte('e'), t: 'O seu jeito não pesou muito no gasto. Bom sinal!', d: 'Aproveite para guardar um pouco, mesmo que seja pouco.' } : { arte: huArte('t'), t: 'O gasto ficou parecido em todos os dias.', d: 'Escolha um gasto só para segurar nos próximos dias.' };
+  }
+  // para baixo em 3 dias seguidos, ou em metade dos dias respondidos (mínimo 4): o resumo não fala de dinheiro
+  function huFaixaPesada(de, ate) {
+    if (S.hu.sOff) return false;
+    const x = S.hu.s || {}; let run = 0, mx = 0, n = 0, t = 0; for (let d = de; d <= ate; d = addDays(d, 1)) { if (AS[x[d]]) t++; if (x[d] === 'b') { n++; run++; mx = Math.max(mx, run); } else run = 0; } return mx >= 3 || (n >= 4 && n >= t / 2);
+  }
+  const huAchadoHtml = (de, ate) => { const f = huAchado(de, ate); return f ? `<div class="hu-f">${f.arte}<div><p>${f.t}</p><small><b>Dica:</b> ${f.d}</small></div></div>` : ''; };
+  const huNav = (k, t, ant, prox) => `<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="hu-nav" data-q="${k}" data-n="-1" aria-label="Anterior" ${ant ? '' : 'disabled'}>${ICON.back}</button><div class="m${k === 'sem' ? ' hu-sm' : ''}">${t}</div><button class="icon-btn" data-action="hu-nav" data-q="${k}" data-n="1" aria-label="Próximo" ${prox ? '' : 'disabled'}>${ICON.next}</button></div>`;
+  function viewHumor() {
+    const h = hoje(), m0 = mesDe(h), w0 = semIni(h); if (!S.huM || S.huM > m0 || S.huM < addMeses(m0, -5)) S.huM = m0; if (!S.huW || S.huW > w0) S.huW = w0;
+    const topo = topbar('Bichinho do dia', 'Só você vê', '', 'mais'), aba = S.huAba === 'mes' ? 'mes' : 'sem';
+    if (!S.hu) return topo + '<div class="empty">Não consegui abrir as suas respostas. Tente de novo daqui a pouco.</div>';
+    const seg = `<div class="seg hu-seg">${[['sem', 'Semana'], ['mes', 'Mês']].map(([k, t]) => `<button class="${aba === k ? 'on' : ''}" data-action="hu-aba" data-k="${k}">${t}</button>`).join('')}</div>`;
+    const sw = (ac, on, t, d) => `<button class="pl-av" role="switch" aria-checked="${on}" data-action="${ac}"><span><b>${t}</b><small>${d}</small></span><span class="switch ${on ? 'on' : ''}"></span></button>`;
+    const tem = Object.keys(S.hu.r || {}).length + Object.keys(S.hu.s || {}).length;
+    return `${topo}${seg}${aba === 'sem' ? huSemana() : huMesHtml()}<div class="section-title">Do seu jeito</div>${sw('hu-lig', !S.hu.off, 'Perguntar todo dia', 'Uma vez por dia, no Início.')}${S.hu.off ? '' : sw('as-lig', !S.hu.sOff, 'Perguntar o astral também', 'Logo depois do bichinho.')}${huHoje() ? '<button class="btn ghost bx-cheio" data-action="hu-troca">Trocar a resposta de hoje</button>' : ''}${tem ? '<button class="btn ghost bx-cheio" data-action="hu-apagar">Apagar as minhas respostas</button>' : ''}`;
+  }
+  const huEspera = '<div class="loading" style="height:20vh"><div class="spinner"></div></div>';
+  function huSemana() {
+    const h = hoje(), w = S.huW, f = addDays(w, 6), r = S.hu.r || {}, x = S.hu.s || {}, D = huFaixa(w, f), nav = huNav('sem', `${fmtCurto(w).slice(0, 5)} a ${fmtCurto(f).slice(0, 5)}`, w > addDays(semIni(h), -70), w < semIni(h));
+    const dias = Array.from({ length: 7 }, (_, i) => addDays(w, i)), linha = `<div class="hu-7">${dias.map((d, i) => `<div class="${d === h ? 'h' : ''}"><small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][i]}</small>${HU[r[d]] ? huArte(r[d]).replace('<div', `<div role="img" aria-label="${HU[r[d]].nos}"`) : '<div class="hu-a hu-v0"></div>'}${S.hu.sOff ? '' : AS[x[d]] ? asArte(x[d]).replace('<div', `<div role="img" aria-label="${AS[x[d]].n}"`) : '<div class="hu-a as-a hu-v0"></div>'}</div>`).join('')}</div>`;
+    if (!D) return nav + linha + huEspera;
+    if (!D.n) return `${nav}${linha}<div class="empty">${w === semIni(h) ? 'Quando você responder à pergunta do Início, o dia aparece aqui.' : 'Nenhuma resposta nesta semana.'}</div>`;
+    if (huFaixaPesada(w, f)) return nav + linha + (w >= addDays(semIni(h), -7) ? huCuidado().replace('Hoje eu não vou falar de dinheiro. ', 'Este resumo não vai falar de dinheiro. ') : '<div class="empty">Foi uma semana pesada. Que bom que ela passou.</div>');
+    const conta = (L, o) => Object.keys(L).map(k => [k, dias.filter(d => L[o[d]] && o[d] === k).length]).filter(z => z[1]).sort((p, q) => q[1] - p[1]);
+    const ult = f >= h ? addDays(h, -1) : f, nd = dias.filter(d => d <= ult).length, ant = nd ? huFaixa(addDays(w, -7), addDays(w, nd - 8)) : null, dif = ant ? r2(D.tot - ant.tot) : 0;
+    const b = conta(HU, r), s = S.hu.sOff ? [] : conta(AS, x), emp = s[1] && s[1][1] === s[0][1];
+    return `${nav}${linha}${!nd ? '' : `<div class="go-topo"><span>Gasto do dia a dia${f >= h ? ' até ontem' : ' na semana'}</span><b class="num">${fmt(D.tot)}</b>${ant && ant.tot > 0 && Math.abs(dif) >= 1 ? `<small>${fmt(Math.abs(dif))} ${dif > 0 ? 'a mais' : 'a menos'} que ${f >= h ? 'nos mesmos dias da' : 'na'} semana anterior</small>` : ''}</div>`}
+      <p class="hu-diz">Você esteve ${b.map(([k, n]) => `${n} dia${n > 1 ? 's' : ''} ${HU[k].nos}`).join(', ').replace(/, ([^,]*)$/, ' e $1')}.${s.length && !emp && s[0][1] > 1 ? ` O astral que mais apareceu foi “${AS[s[0][0]].n.toLowerCase()}”.` : ''}</p>
+      <div class="section-title">O que eu notei<small>em 28 dias</small></div>${huAchadoHtml(addDays(f > h ? h : f, -27), f > h ? h : f)}`;
+  }
+  function huMesHtml() {
+    const h = hoje(), m0 = mesDe(h), mm = S.huM, { ini, fim } = mesRange(mm), pad = new Date(ini + 'T12:00:00').getDay(), as = S.huQual === 's' && !S.hu.sOff, L = as ? AS : HU, r = S.hu[as ? 's' : 'r'] || {}, art = as ? asArte : huArte, D = huFaixa(ini, fim, as ? 's' : 'r');
+    const cal = `${S.hu.sOff ? '' : `<div class="chips wrap hu-q2">${[['r', 'Bichinho'], ['s', 'Astral']].map(([k, t]) => `<button class="chip ${(as ? 's' : 'r') === k ? 'on' : ''}" data-action="hu-qual" data-k="${k}">${t}</button>`).join('')}</div>`}<div class="hu-cal"><div class="hu-w">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(d => `<span>${d}</span>`).join('')}</div><div class="hu-d">${'<i></i>'.repeat(pad)}${Array.from({ length: +fim.slice(8) }, (_, i) => { const d = `${mm}-${String(i + 1).padStart(2, '0')}`, k = L[r[d]] ? r[d] : ''; return `<span class="${d === h ? 'h' : ''}" ${k ? `role="img" aria-label="Dia ${i + 1}: ${L[k].nos}"` : ''}>${k ? art(k) : ''}<small>${i + 1}</small></span>`; }).join('')}</div></div>`;
+    const nav = huNav('mes', nomeMes(mm), mm > addMeses(m0, -5), mm < m0);
+    if (!D) return nav + cal + huEspera;
+    if (!D.n) return `${nav}${cal}<div class="empty">${mm === m0 ? 'Quando você responder à pergunta do Início, o dia aparece aqui.' : 'Nenhuma resposta neste mês.'}</div>`;
+    const js = Object.values(D.J).filter(j => j.n), mx = Math.max(...js.map(j => j.md || 0), 1), pesado = huFaixaPesada(ini, fim), semDin = !as && mm === m0 && huPesado();
+    // no astral a lista mostra só os dias; o dinheiro aparece no que eu notei, e nunca ligado a "pra baixo"
+    return `${nav}${cal}${pesado ? '' : huAchadoHtml(ini, fim)}${semDin ? '' : `<div class="section-title">${as ? 'Quantos dias' : 'Gasto por dia, em média'}</div><div class="hu-l">${js.map(j => `<div>${art(j.k)}<span><b>${as ? AS[j.k].n : HU[j.k].nos.replace(/^./, x => x.toUpperCase())}</b>${as ? '' : `<small>${j.n} dia${j.n > 1 ? 's' : ''}</small>`}<i><u class="hb-${as ? 's' + j.k : j.k}" style="width:${as ? j.n / D.n * 100 : j.md ? Math.max(3, j.md / mx * 100) : 0}%"></u></i></span><b class="num">${as ? `${j.n} dia${j.n > 1 ? 's' : ''}` : j.md == null ? 'hoje' : fmt(j.md)}</b></div>`).join('')}</div>
+      ${as ? '' : '<p class="ln-dica">Conta só o gasto do dia a dia: contas fixas e parcelas antigas ficam de fora. A compra no cartão vale no dia em que foi feita.</p>'}`}`;
   }
   async function huAcao(a) {
     const h = hoje();
     switch (a.dataset.action) {
       case 'hu-dia': { const k = a.dataset.k; if (!HU[k] || S.huIndo) return; S.huIndo = true; const ok = await huGravar(H => { H.r[h] = k; }); S.huIndo = false; if (ok) { S.huTroca = null; S.huVi = h; S.bxLn = 0; render(); } return; }
       case 'hu-pular': if ((S.hu.r || {})[h]) { S.huTroca = null; return render(); } if (await huGravar(H => { H.r[h] = '-'; })) render(); return;
-      case 'hu-troca': S.huTroca = h; return S.view === 'painel' ? render() : go('painel');
+      case 'hu-troca': S.huTroca = h; S.huVi = h; return S.view === 'painel' ? render() : go('painel');
       case 'hu-segue': S.huVi = null; S.bxLn = 0; return render();
-      case 'hu-mes': S.huM = addMeses(S.huM, +a.dataset.n); return render();
+      case 'hu-nav': if (a.dataset.q === 'sem') S.huW = addDays(S.huW, 7 * +a.dataset.n); else S.huM = addMeses(S.huM, +a.dataset.n); return render();
+      case 'hu-aba': S.huAba = a.dataset.k; return render();
+      case 'hu-qual': S.huQual = a.dataset.k; return render();
+      case 'hu-ver': { const sem = a.dataset.q === 'sem', d = a.dataset.d; S.huAba = sem ? 'sem' : 'mes'; S.huQual = 'r'; if (sem) S.huW = d; else S.huM = d; go('humor'); huGravar(H => { H[sem ? 'vs' : 'vm'] = d; }); return; }
+      case 'as-dia': { const k = a.dataset.k; if (!AS[k] || S.huIndo) return; S.huIndo = true; const ok = await huGravar(H => { H.s[h] = k; }); S.huIndo = false; if (ok) { S.huTroca = null; S.huVi = h; render(); } return; }
+      case 'as-pular': if (AS[asHoje()]) { S.huTroca = null; return render(); } if (await huGravar(H => { H.s[h] = '-'; })) render(); return;
+      case 'as-troca': S.huTroca = 'as'; return render();
+      case 'as-lig': { const off = !S.hu.sOff; if (await huGravar(H => { H.sOff = off; })) { render(); toast(off ? 'Não pergunto mais do astral' : 'Pergunta do astral ligada'); } return; }
       case 'hu-lig': {
         const off = !S.hu.off; if (!(await huGravar(H => { H.off = off; }))) return; render();
         if (off && S.view === 'painel') toast('Não pergunto mais. Para voltar: Mais, em Configurações.', 'Desfazer', () => huGravar(H => { H.off = false; }).then(render)); else toast(off ? 'Pergunta do dia desligada' : 'Pergunta do dia ligada');
         return;
       }
       case 'hu-apagar': return openSheet(`${shTit('Apagar as respostas?')}<p class="muted">Apaga todos os dias que você respondeu. Os seus gastos não mudam. Não dá para desfazer.</p><button class="btn bx-cheio" data-act="ok">Apagar</button>`, body => {
-        body.onclick = async ev => { if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); if (!ev.target.closest('[data-act="ok"]')) return; if (await huGravar(H => { H.r = {}; })) { closeSheet(); S.huVi = null; render(); toast('Respostas apagadas'); } };
+        body.onclick = async ev => { if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); if (!ev.target.closest('[data-act="ok"]')) return; if (await huGravar(H => { H.r = {}; H.s = {}; })) { closeSheet(); S.huVi = null; render(); toast('Respostas apagadas'); } };
       });
       case 'hu-olho': { const vendo = !store.get('fin_abrir_vendo', false); store.set('fin_abrir_vendo', vendo); olhoTrocar(!vendo); render(); return toast(vendo ? 'O app vai abrir mostrando os valores neste aparelho' : 'O app vai abrir com os valores escondidos'); }
     }
@@ -6471,7 +6554,7 @@
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" ${/role=/.test(attrs) ? '' : 'role="button"'} ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="${/switch/.test(right) ? 'flex:none' : 'width:20px'}">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('📅', 'Bichinho do dia', 'Como ele esteve no mês e quanto você gastou', 'data-go="humor"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('📅', 'Bichinho do dia', 'Resumo da semana e do mês: como você esteve e quanto gastou', 'data-go="humor"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         jeitoNovo() || S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
@@ -8216,7 +8299,7 @@
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
     if (/^(ln|go)-/.test(a.dataset.action)) { lnAcao(a); return; }
-    if (/^hu-/.test(a.dataset.action)) { huAcao(a); return; }
+    if (/^(hu|as)-/.test(a.dataset.action)) { huAcao(a); return; }
     if (/^(pj-|pl-(novo|abrir)$|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
