@@ -1799,3 +1799,15 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .bx-it .ps-ct { flex: none; } .bx-nota a { color: var(--accent); overflow-wrap: anywhere; }
 .ro-c { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .ro-c .ro-l { flex: 1; min-width: 0; margin-bottom: 0; }
 .cv-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 34vh; overflow-y: auto; margin: 12px 0; padding: 12px 14px; background: var(--card-2); border: 1.5px solid var(--line); border-radius: 14px; font: inherit; font-size: 14.5px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+
+/* v2.67: roteiro a dois e contar como foi */
+.ro-f { margin: 4px 0 12px; } .ro-l time.pe { font-size: 13px; }
+.ro-l .tg-l { display: block; margin-top: 5px; } .ro-l .tg { display: inline-block; } .tg { font-size: 12.5px; font-weight: 600; line-height: 1.3; padding: 2px 9px; border-radius: 99px; color: #141414; background: var(--k); }
+.ro-i { margin-bottom: 8px; } .ro-i > .ro-l, .ro-i > .ro-c { margin-bottom: 0; } .ro-q { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 2px 2px 0 12px; } .ro-q .chip { min-height: 44px; }
+.ps-ln.ro-id { flex-wrap: wrap; } .ro-id .ro-q { width: 100%; padding: 0 12px 10px 14px; }
+.rt-c { display: flex; align-items: center; gap: 10px; } .rt-c > div { flex: 1; min-width: 0; } .rt-c b, .rt-c small { display: block; } .rt-c small { color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
+.rt-av { flex: none; display: inline-flex; } .rt-av i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--stk, var(--line)); background: var(--k); color: #141414; font-style: normal; font-weight: 700; } .rt-av i + i { margin-left: -9px; }
+.rt-cod { font-size: 28px; font-weight: 700; letter-spacing: 4px; text-align: center; margin: 8px 0; user-select: all; -webkit-user-select: all; }
+.ct-g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; } .ct-g > button, .ct-g > label { position: relative; aspect-ratio: 1; border: 2px solid var(--stk, var(--line)); border-radius: 14px; overflow: hidden; background: var(--card-2); color: var(--muted); font: inherit; font-size: 13px; display: grid; place-items: center; text-align: center; padding: 0; cursor: pointer; } .ct-g img { width: 100%; height: 100%; object-fit: cover; display: block; } .ct-g > label { border-style: dashed; padding: 8px; color: var(--text); font-weight: 600; } .ct-g > label:focus-within { outline: 3px solid var(--accent); }
+.ct-fo { padding: 12px 0; border-top: 1px solid var(--line); } .ct-fo:first-of-type { border-top: 0; } .ct-fo small { color: var(--muted); }
+.bx-c textarea.input { min-height: 92px; } .bx-c .chips.wrap { padding-bottom: 0; }
