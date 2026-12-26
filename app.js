@@ -289,6 +289,8 @@
       },
       // v2.71 apagar a própria conta (supabase/008_apagar_conta.sql). Ordem: senha de novo, conferir com o banco, fotos, e só então a conta.
       conta: {
+        // o botão só aparece quando a função já existe no banco. Sem a palavra APAGAR, ela só responde e não apaga nada.
+        async pode() { const { error } = await sb.rpc('apagar_minha_conta', { p_confirma: '' }); return !!error && /falta confirmar|senha antiga/.test(error.message); },
         async apagar(email, senha, passo) {
           const { error } = await sb.auth.signInWithPassword({ email, password: senha }); if (error) throw error;
           const c = await sb.rpc('apagar_minha_conta', { p_confirma: '' }); if (!c.error || !/falta confirmar/.test(c.error.message)) throw new Error('o servidor não respondeu como esperado');
@@ -404,7 +406,7 @@
       onAuth() {},
       async signIn() { return { id: 'demo' }; },
       async signOut() { localStorage.removeItem(KEY); location.reload(); },
-      conta: { async apagar(email, senha, passo) { passo('Apagando a conta…'); localStorage.removeItem(KEY); } },
+      conta: { async pode() { return true; }, async apagar(email, senha, passo) { passo('Apagando a conta…'); localStorage.removeItem(KEY); } },
       async resetPw() {}, async updatePw() {},
       async seed() {},
       async gerarFixas(ate) {
@@ -873,6 +875,7 @@
     if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
+    if (S.view === 'mais' && S.podeApagar === undefined) { S.podeApagar = false; api.conta.pode().then(v => { if (v) { S.podeApagar = true; if (S.view === 'mais') render(); } }).catch(() => { S.podeApagar = undefined; }); }
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
     if (S.view === 'importar') mountImportar();
@@ -6683,7 +6686,7 @@
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     const escondido = store.get('fin_abrir_escondido', false), sw = on => `<span class="switch ${on ? 'on' : ''}"></span>`;
     const conta = [row('🔒', 'Trava do app', travaMinha() ? 'Ligada neste aparelho' : 'Desligada · digital, rosto ou o PIN do aparelho', `data-action="trava" role="switch" aria-checked="${!!travaMinha()}"`, sw(travaMinha())),
-      api.demo ? '' : row('🔑', 'Trocar minha senha', 'Escolher uma senha nova', 'data-action="trocar-senha"'), row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', ''), row('🗑️', 'Apagar minha conta', 'Apaga tudo, sem volta', 'data-action="apagar-conta"')];
+      api.demo ? '' : row('🔑', 'Trocar minha senha', 'Escolher uma senha nova', 'data-action="trocar-senha"'), row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', ''), S.podeApagar ? row('🗑️', 'Apagar minha conta', 'Apaga tudo, sem volta', 'data-action="apagar-conta"') : ''];
     if (jeitoNovo()) return viewMaisNovo(row, sw, conta, escondido);
     return `${topbar('Mais')}
       <div class="list">${row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${(S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
@@ -6736,7 +6739,7 @@
         row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"'),
         recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '',
         row('↩️', 'Voltar para o jeito de antes', 'O Painel de sempre, como estava', 'data-action="jeito"')]],
-      conta: ['🔒', 'Segurança e conta', 'Trava, senha, sair e apagar a conta', () => conta]
+      conta: ['🔒', 'Segurança e conta', S.podeApagar ? 'Trava, senha, sair e apagar a conta' : 'Trava, senha e sair', () => conta]
     };
     const g = G[S.maisG], rodape = `<div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${APP} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
     if (g) return `${topbar(g[1], '', '', 'mais-')}<div class="list">${g[3]().filter(Boolean).join('')}</div>${S.maisG === 'config' ? `<div class="section-title">Celular</div>
