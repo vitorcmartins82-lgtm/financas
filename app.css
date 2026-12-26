@@ -1875,3 +1875,8 @@ body.com-net .toast { bottom: calc(var(--nav-h) + var(--safe-b) + 56px); }
 .av-q { display: block; color: #d9e6de; font-size: 12px; margin: 4px 4px 6px; } .av-n + .av-q { margin-top: 12px; }
 .av-n { display: flex; gap: 10px; background: #f4f6f4; color: #15201a; border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; } .av-n img { width: 34px; height: 34px; border-radius: 8px; flex: none; } .av-n span { display: block; }
 .av-falta p { margin: 0; line-height: 1.5; }
+
+/* ---------- v2.74: escolher categoria em dois toques e criar dentro do lançamento ---------- */
+.ct-mais { display: block; min-height: 44px; margin: 8px 0 0; padding: 0 4px; }
+.ct-nova { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; } .ct-nova .btn { width: auto; padding: 0 18px; }
+.lc-todas .cat .l { -webkit-line-clamp: 2 !important; hyphens: manual; }
