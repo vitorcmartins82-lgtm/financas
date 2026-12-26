@@ -1841,3 +1841,20 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .monthnav .m.hu-sm { text-transform: none; } .hu-diz { margin: 14px 4px 0; font-size: 15.5px; line-height: 1.45; } .hu-q2 { margin-bottom: 2px; }
 .hu-f > div:last-child { padding: 12px 14px; align-self: center; min-width: 0; } .hu-f > div:last-child p { padding: 0; } .hu-f small { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; } .hu-f small b { color: #1d7a38; } .hu-f .as-a { border-radius: 0; } .hu-l .as-a { border-radius: 50%; }
 .hu-l u.hb-sc { background: #e0a800; } .hu-l u.hb-st { background: #3fa865; } .hu-l u.hb-sk { background: #8478c8; } .hu-l u.hb-ss { background: #e0683a; } .hu-l u.hb-sb { background: #5f87ad; }
+
+/* v2.71 trava do app, apagar conta e Mais em grupos */
+#trava { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: calc(var(--safe-t, 0px) + 24px) 20px calc(var(--safe-b, 0px) + 24px); background: var(--bg); overflow: auto; }
+#trava > img, #trava .box > img { width: 88px; height: 88px; border-radius: 24px; display: block; margin: 0 auto; }
+#trava .box { width: 100%; max-width: 340px; text-align: center; }
+#trava h1 { font-size: 24px; margin: 18px 0 4px; }
+#trava p { color: var(--muted); margin: 0 0 22px; }
+#trava .linkbtn { display: block; width: 100%; min-height: 44px; margin-top: 8px; }
+#trava .linkbtn[hidden], #trava form[hidden] { display: none; }
+#trava .fraco { color: var(--muted); }
+#trava form { margin-top: 18px; } #trava .input { margin-bottom: 10px; }
+#trava .err, .tv-err { color: var(--red); font-size: 14px; min-height: 20px; margin: 8px 0; }
+.tv-l > div { padding: 12px 14px; } .tv-l > div + div { border-top: 1px solid var(--line, var(--border)); }
+.tv-l b, .tv-l span { display: block; } .tv-l span { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.ap-l { margin: 14px 0; padding-left: 20px; font-size: 14.5px; line-height: 1.45; } .ap-l li + li { margin-top: 6px; }
+.ap-av > b { color: var(--red); }
+.mais-gs { margin-top: 18px; }

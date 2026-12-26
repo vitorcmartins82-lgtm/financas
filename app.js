@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.70.0';
+  const VERSION = '2.71.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -287,6 +287,27 @@
         amostra: slug => q(sb.rpc('roteiro_amostra', { p_slug: slug })),
         cheio: slug => q(sb.rpc('roteiro_cheio', { p_slug: slug }))
       },
+      // v2.71 apagar a própria conta (supabase/008_apagar_conta.sql). Ordem: senha de novo, conferir com o banco, fotos, e só então a conta.
+      conta: {
+        // o botão só aparece quando a função já existe no banco. Sem a palavra APAGAR, ela só responde e não apaga nada.
+        async pode() { const { error } = await sb.rpc('apagar_minha_conta', { p_confirma: '' }); return !!error && /falta confirmar|senha antiga/.test(error.message); },
+        async apagar(email, senha, passo) {
+          const { error } = await sb.auth.signInWithPassword({ email, password: senha }); if (error) throw error;
+          const c = await sb.rpc('apagar_minha_conta', { p_confirma: '' }); if (!c.error || !/falta confirmar/.test(c.error.message)) throw new Error('o servidor não respondeu como esperado');
+          passo('Apagando as fotos…');
+          const bucket = sb.storage.from('comprovantes'), limpar = async pasta => {
+            for (let i = 0; i < 200; i++) {
+              const ls = await q(bucket.list(pasta, { limit: 100 })), arqs = ls.filter(x => x.id), pastas = ls.filter(x => !x.id);
+              for (const x of pastas) await limpar(`${pasta}/${x.name}`);
+              if (!arqs.length) return; await q(bucket.remove(arqs.map(x => `${pasta}/${x.name}`)));
+            }
+            throw new Error('não consegui apagar todas as fotos');
+          };
+          await limpar(uid);
+          passo('Apagando a conta…'); await q(sb.rpc('apagar_minha_conta', { p_confirma: 'APAGAR' }));
+          try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* o login já não existe mais */ }
+        }
+      },
       banco: {
         async pode() { try { const { data } = await sb.auth.getUser(); return data?.user?.app_metadata?.pluggy === true; } catch (e) { return false; } },
         async sync(body = {}) { const { data, error } = await sb.functions.invoke('bancos', { body }); if (error) { let d = null; try { d = await error.context.json(); } catch (e) {} if (d) return d; throw error; } return data; },
@@ -385,6 +406,7 @@
       onAuth() {},
       async signIn() { return { id: 'demo' }; },
       async signOut() { localStorage.removeItem(KEY); location.reload(); },
+      conta: { async pode() { return true; }, async apagar(email, senha, passo) { passo('Apagando a conta…'); localStorage.removeItem(KEY); } },
       async resetPw() {}, async updatePw() {},
       async seed() {},
       async gerarFixas(ate) {
@@ -741,9 +763,10 @@
       S.user = await api.session();
       api.onAuth((ev, user) => {
         if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderLogin(); return; }
-        if (ev === 'SIGNED_OUT') { S.user = null; S.ready = false; renderLogin(); }
+        if (ev === 'SIGNED_OUT') { if (S.apagou) return; travaTira(); S.user = null; S.ready = false; renderLogin(); }
       });
       if (!S.user) return rbSlug() ? renderPublico(rbSlug()) : renderLogin();
+      if (travaMinha() && !(await travar())) return; // com a trava ligada, nada é carregado antes de destrancar
       await startApp();
     } catch (e) {
       console.error(e);
@@ -852,6 +875,7 @@
     if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
+    if (S.view === 'mais' && S.podeApagar === undefined) { S.podeApagar = false; api.conta.pode().then(v => { if (v) { S.podeApagar = true; if (S.view === 'mais') render(); } }).catch(() => { S.podeApagar = undefined; }); }
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
     if (S.view === 'importar') mountImportar();
@@ -869,6 +893,7 @@
 
   const OBRA_VIEWS = ['lancamentos', 'cartoes', 'conta']; // telas que podem estar abertas "por dentro" do controle separado
   function go(view) {
+    if (/^mais-/.test(view)) { S.maisG = view.slice(5); view = 'mais'; } else if (['painel', 'lancamentos', 'projetos'].includes(view)) S.maisG = ''; // ao voltar de uma tela, o Mais reabre no grupo de onde ela saiu
     if (jeitoNovo()) {
       const dentro = view === 'caixaobra' && recurso('obra'), sai = S.caixa === 'obra' && !dentro && !(view === 'cartoes' && S.view === 'lancamentos');
       if (dentro) { if (S.caixa !== 'obra' || S.view !== 'cartoes') { S.lnLado = null; S.mes = mesDe(hoje()); S.lancMes = S.atual; } S.caixa = 'obra'; S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; }
@@ -1771,7 +1796,8 @@
   // A dois: os mesmos campos moram nas tabelas roteiro_* (S.rots, S.rtIt), e as reservas do dono entram como linhas com ref 'r:<item>:a|b'.
   const SEM_D = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'], PE_D = ['Manhã', 'Tarde', 'Noite'], RT_COR = ['#ffb3c4', '#7ad3a8', '#9bc6ff', '#ffd23f', '#d9b8ff', '#ffc48a'];
   const rtDe = p => p && !p.de && !S.rotOff ? (S.rots || []).find(r => r.dono === r.eu && r.proj === p.id) : p && p.de ? (S.rots || []).find(r => r.id === p.de) : null;
-  const rotDeOutro = () => (S.rots || []).filter(r => r.dono !== r.eu);
+  const rotHerdado = r => r.dono === r.eu && /^herdado-/.test(r.proj); // quem criou apagou a conta: a viagem ficou com quem continuou
+  const rotDeOutro = () => (S.rots || []).filter(r => r.dono !== r.eu || rotHerdado(r));
   const rtPrim = n => String(n || '').trim().split(/\s+/)[0] || 'Alguém';
   const rtNome = (R, u) => { const m = R.membros.find(x => x.user_id === u); return m ? rtPrim(m.nome) : 'quem saiu'; };
   const rtOutros = R => R.membros.filter(m => m.user_id !== R.eu);
@@ -1916,10 +1942,10 @@
   }
   const rtConviteTxt = (R, cod) => `Vamos montar o roteiro de ${R.para || R.nome} juntos no Bichim?\n\nAbra: ${location.origin}${location.pathname}?viagem=${cod}\n\nSe pedir um código, é ${cod}. Ele vale para uma pessoa.`;
   function rtGenteSheet(p, R) {
-    const dono = R.dono === R.eu; let fim = false; const tiraQ = {};
+    const dono = R.dono === R.eu, her = rotHerdado(R); let fim = false; const tiraQ = {};
     openSheet(`${shTit(dono ? 'Quem monta junto' : esc(R.nome))}<div class="list">${R.membros.map(m => `<div class="ps-ln"><div class="et-ln"><b>${esc(m.nome)}${m.user_id === R.eu ? ' (você)' : ''}</b>${m.user_id === R.dono ? '<em>criou a viagem</em>' : ''}</div>${dono && m.user_id !== R.eu ? `<span class="ps-ct"><button class="chip" data-tira="${m.user_id}">Tirar</button></span>` : ''}</div>`).join('')}</div>
       ${dono && R.membros.length < 6 ? `<div class="card bx-c"><b>Convidar</b><p class="muted">O código vale para uma pessoa. Depois que ela entra, nasce outro.</p><div class="rt-cod" id="rt-cod">…</div><div class="btn-row"><button class="btn ghost" data-act="copiar" disabled>Copiar</button><button class="btn verde" data-act="zap" disabled>WhatsApp</button></div></div>` : ''}
-      <button class="btn ghost bx-cheio" data-act="fim">${dono ? 'Parar de montar junto' : 'Sair deste roteiro'}</button><p class="faint bx-nota">${dono ? 'O roteiro continua no seu projeto. Só a outra pessoa deixa de ver.' : 'O roteiro continua com quem criou.'}</p>`, body => {
+      <button class="btn ghost bx-cheio" data-act="fim">${her ? 'Apagar este roteiro' : dono ? 'Parar de montar junto' : 'Sair deste roteiro'}</button><p class="faint bx-nota">${her ? 'Quem criou saiu do Bichim, e o roteiro ficou com você. Apagar vale para todos que montam junto.' : dono ? 'O roteiro continua no seu projeto. Só a outra pessoa deixa de ver.' : 'O roteiro continua com quem criou.'}</p>`, body => {
       let cod = ''; if (dono && $('#rt-cod', body)) api.roteiro.codigo(R.id).then(c => { cod = c; const el = $('#rt-cod', body); if (el) { el.textContent = c; $$('[data-act="copiar"],[data-act="zap"]', body).forEach(b => { b.disabled = false; }); } }).catch(() => { const el = $('#rt-cod', body); if (el) el.textContent = 'sem internet'; });
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const ac = b.dataset.act;
         if (ac === 'fechar') return closeSheet();
@@ -1928,11 +1954,12 @@
         if (b.dataset.tira) { if (!tiraQ[b.dataset.tira]) { tiraQ[b.dataset.tira] = 1; b.textContent = 'Confirmar?'; return; } b.disabled = true; try { await api.roteiro.tirarPessoa(R.id, b.dataset.tira); S.rots = await api.roteiro.meus(); closeSheet(); toast('Pronto, saiu do roteiro'); render(); } catch (e) { b.disabled = false; toast('Não consegui: ' + (e.message || e)); } return; }
         if (ac === 'fim') { if (!fim) { fim = true; b.textContent = 'Toque para confirmar'; return; } b.disabled = true;
           try {
-            if (dono) { // traz tudo de volta para o projeto antes de apagar o roteiro dos dois
+            if (her) await api.roteiro.apagar(R.id);
+            else if (dono) { // traz tudo de volta para o projeto antes de apagar o roteiro dos dois
               const ls = (await api.roteiro.itens(R.id)).map(rtLinha), rm = {}, rot = []; ls.forEach(x => { if (/^r:/.test(x.ref)) { if (x.fz || x.re) rm[x.ref] = { fz: x.fz, re: x.re }; } else { const { q, ref, ...y } = x; rot.push({ ...y, id: y.id.slice(0, 8) }); } });
               if (!(await pjEditar(p.id, q => { q.rot = rot; q.rm = { ...(q.rm || {}), ...rm }; }))) throw new Error('o projeto não salvou'); await api.roteiro.apagar(R.id);
             } else await api.roteiro.tirarPessoa(R.id, R.eu);
-            S.rots = await api.roteiro.meus(); closeSheet(); toast(dono ? 'Agora o roteiro é só seu' : 'Você saiu do roteiro'); if (!dono) { S.rjId = null; go(jeitoNovo() ? 'projetos' : 'mais'); } else render();
+            S.rots = await api.roteiro.meus(); closeSheet(); toast(her ? 'Roteiro apagado' : dono ? 'Agora o roteiro é só seu' : 'Você saiu do roteiro'); if (!dono || her) { S.rjId = null; go(jeitoNovo() ? 'projetos' : 'mais'); } else render();
           } catch (e) { b.disabled = false; toast('Não consegui: ' + (e.message || e)); } } };
     });
   }
@@ -2709,7 +2736,7 @@
   }
   function casaLinkConvite() {
     const app = location.origin + location.pathname;
-    const msg = `Criei a nossa casa no Bichim 🏠\nAssim a gente vê quanto a casa custou no mês e quem pagou o quê. O resto continua separado: você só vê o que for da casa.\n\n1. Entre no app: ${app}\n2. Mais → Casa do casal → Tenho um código\n3. Código: ${S.casa.codigo}`;
+    const msg = `Criei a nossa casa no Bichim 🏠\nAssim a gente vê quanto a casa custou no mês e quem pagou o quê. O resto continua separado: você só vê o que for da casa.\n\n1. Entre no app: ${app}\n2. Projetos (ou Mais) → Casa do casal → Tenho um código\n3. Código: ${S.casa.codigo}`;
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   }
   function viewCasa() {
@@ -2735,7 +2762,7 @@
     const aberta = S.casaCatAberta;
     const sozinho = c.membros.length < 2;
     return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, jeitoNovo() ? 'projetos' : 'mais')}
-      ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Mais → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
+      ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Projetos (ou Mais) → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
       ${nav}
       <div class="card cs-top"><div class="muted">A casa custou</div><div class="cs-v num">${cache && cache.load ? '…' : fmt(tot)}</div>
         ${tot ? `<div class="muted" style="font-size:13px">✓ ${fmt(pago)} já pago${tot - pago > 0.004 ? ` · ${fmt(tot - pago)} a pagar` : ''}</div>` : ''}
@@ -3457,7 +3484,7 @@
       <div class="card ct-card">${cat ? `<div style="font-size:13.5px;margin-bottom:6px">Os gastos com a categoria <b>${esc(cat.icone || '')} ${esc(cat.nome)}</b> contam aqui. As partes dividem esses gastos.</div>
         ${subs.length ? `<div class="ct-partes">${subs.map(c => `<span>${esc(c.icone || '•')} ${esc(c.nome)}</span>`).join('')}</div>` : '<div class="faint" style="font-size:12.5px">Ainda sem partes.</div>'}
         <button class="chip" data-action="ct-partes" style="margin-top:10px">✨ ${subs.length ? 'Completar com as partes sugeridas' : 'Criar as partes sugeridas'}</button>
-        <div class="faint" style="font-size:11.5px;margin-top:6px">Sugestão para “${esc(E.nome || C.nome)}”: ${ctrlSug(E.nome || C.nome).join(', ')}. Dá para mudar em Mais → Categorias.</div>`
+        <div class="faint" style="font-size:11.5px;margin-top:6px">Sugestão para “${esc(E.nome || C.nome)}”: ${ctrlSug(E.nome || C.nome).join(', ')}. Dá para mudar em ${emMais('Categorias', 'Organizar')}.</div>`
         : `<div class="faint" style="font-size:12.5px">Ao salvar, crio a categoria “${esc(E.nome || 'com o nome escolhido')}” para os gastos dele. Depois dá para criar as partes.</div>`}
       </div>
       <button class="btn" data-action="ct-salvar" style="margin-top:16px">Salvar</button>
@@ -4201,7 +4228,7 @@
 
   // ---------- esconder os valores (v2.64): troca o texto já na tela, então vale para qualquer lugar do app ----------
   // Só muda o que se vê. Conta, mensagem de WhatsApp e arquivo exportado continuam com o número de verdade.
-  const OLHO = { on: !store.get('fin_abrir_vendo', false), de: new WeakMap() }; // abre escondido, a não ser que a pessoa tenha escolhido o contrário em Mais (vale por aparelho)
+  const OLHO = { on: store.get('fin_abrir_escondido', false), de: new WeakMap() }; // abre mostrando; quem quiser liga em Mais para abrir escondido (vale por aparelho)
   // de: texto da tela -> [escondido, original]
   const VALOR = /(R\$[\s\u00a0]*(?:menos de )?|\u2060)\d+(?:[.,]\d+)*(?:[\s\u00a0]mil\b)?/g; // R$ 1.234,56 e os números curtos, que levam a marca invisível DIN
   function olhoTexto(n) {
@@ -4228,7 +4255,8 @@
   // o valor que a pessoa acabou de digitar continua à vista ao passar para o próximo campo
   document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[inputmode="decimal"]')) e.target.dataset.ver = '1'; }, true);
   let olhoSaiu = 0;
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') olhoSaiu = Date.now(); else if (olhoSaiu && !OLHO.on && !store.get('fin_abrir_vendo', false) && Date.now() - olhoSaiu > 5 * 60000) olhoTrocar(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') olhoSaiu = Date.now(); else if (olhoSaiu && !OLHO.on && store.get('fin_abrir_escondido', false) && Date.now() - olhoSaiu > 5 * 60000) olhoTrocar(true); });
+  const emMais = (t, g) => jeitoNovo() ? `Mais → ${g} → ${t}` : `Mais → ${t}`; // no jeito novo os itens ficam dentro de grupos
   const topbar = (title, sub = '', right = '', back = '') => `
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
@@ -5034,8 +5062,8 @@
       { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar', pr: atras ? cl(1 / (1 + atras)) : 1, st: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}` : 'Nada atrasado', go: 'act:ver-pendentes' },
       { ic: '😴', n: 'Bichim dormindo', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir delivery', pr: cl(semDel / 7), st: ultDel ? `${semDel} de 7 dias sem delivery` : 'Ainda sem pedidos de delivery', go: 'orcamento' },
       { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos', pr: cl(streak / 7), st: `${streak} de 7 dias seguidos`, go: 'act:novo' },
-      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: 'Complete uma meta em Mais → Metas', pr: cl(metaPr), st: (S.metas || []).length ? `A mais perto está em ${Math.round(cl(metaPr) * 100)}%` : 'Crie uma meta para começar', go: 'metas' },
-      { ic: '💾', n: 'Backup feito', ok: backup, dica: 'Mais → Exportar tudo', pr: backup ? 1 : 0, st: backup ? 'Cópia guardada' : 'Um toque em Exportar tudo', go: 'exportar' },
+      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: `Complete uma meta em ${emMais('Metas', 'Planejar')}`, pr: cl(metaPr), st: (S.metas || []).length ? `A mais perto está em ${Math.round(cl(metaPr) * 100)}%` : 'Crie uma meta para começar', go: 'metas' },
+      { ic: '💾', n: 'Backup feito', ok: backup, dica: emMais('Exportar tudo', 'Organizar'), pr: backup ? 1 : 0, st: backup ? 'Cópia guardada' : 'Um toque em Exportar tudo', go: 'exportar' },
       { ic: '🎯', n: 'Tudo no limite', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites do Orçamento', pr: o.length ? cl((o.length - passou.length) / o.length) : 0, st: o.length ? `${o.length - passou.length} de ${o.length} dentro do limite` : 'Ponha limites no Orçamento', go: 'orcamento' }
     ];
     // as figurinhas que ninguém quer: aparecem quando o Bichim apronta
@@ -5120,7 +5148,7 @@
         <div class="jg-trof">${J.arte.map((t, i) => `<button class="jg-b ${t.ok ? 'ruim' : 'off'}" data-action="jg-arte" data-i="${i}">${bimg('bichim-atk', 'bb')}<span>${t.n}</span></button>`).join('')}</div>
         ${!r ? recado('Nenhuma arte do Bichim este mês. Segurou bonito!', 'festa', '') : ''}`;
     }
-    return `${topbar(aba === 'mapa' ? `Mapa de ${mesN}` : 'Troféus', LEMA, '', '')}${seg}${corpo}`;
+    return `${topbar(aba === 'mapa' ? `Mapa de ${mesN}` : 'Troféus', LEMA, '', S.maisG === 'bichim' ? 'mais' : '')}${seg}${corpo}`;
   }
   function painelLimpo(P, saud) {
     const h = hoje(), m = catMap(), cm = contaMap(), mesNome = nomeMes(mesDe(h)).split(' ')[0];
@@ -5831,8 +5859,10 @@
   }
   const huHoje = () => { const k = S.hu && !S.hu.off && (S.hu.r || {})[hoje()]; return HU[k] ? k : ''; };
   function huSeguidos() { const r = (S.hu && S.hu.r) || {}; let d = hoje(), n = 0; while (r[d] === 'e') { n++; d = addDays(d, -1); } return n; }
+  // no primeiro dia a pessoa só conhece o app: a pergunta começa no dia seguinte ao da primeira conta cadastrada
+  const huJa = () => Object.keys((S.hu && S.hu.r) || {}).length > 0 || S.contas.some(c => c.criado_em && new Date(c.criado_em).toLocaleDateString('sv-SE') < hoje());
   function huInicio(P) {
-    if (!S.hu || S.hu.off) return inicioBichim(P);
+    if (!S.hu || S.hu.off || !huJa()) return inicioBichim(P);
     if (huPesado()) return huCuidado() + (!(S.hu.r || {})[hoje()] || S.huTroca === hoje() ? huPergunta() : asPergunta());
     return huResumo() + huCorpo(P);
   }
@@ -5958,13 +5988,13 @@
       case 'as-lig': { const off = !S.hu.sOff; if (await huGravar(H => { H.sOff = off; })) { render(); toast(off ? 'Não pergunto mais do astral' : 'Pergunta do astral ligada'); } return; }
       case 'hu-lig': {
         const off = !S.hu.off; if (!(await huGravar(H => { H.off = off; }))) return; render();
-        if (off && S.view === 'painel') toast('Não pergunto mais. Para voltar: Mais, em Configurações.', 'Desfazer', () => huGravar(H => { H.off = false; }).then(render)); else toast(off ? 'Pergunta do dia desligada' : 'Pergunta do dia ligada');
+        if (off && S.view === 'painel') toast('Não pergunto mais. Para voltar: Mais, em O Bichim.', 'Desfazer', () => huGravar(H => { H.off = false; }).then(render)); else toast(off ? 'Pergunta do dia desligada' : 'Pergunta do dia ligada');
         return;
       }
       case 'hu-apagar': return openSheet(`${shTit('Apagar as respostas?')}<p class="muted">Apaga todos os dias que você respondeu. Os seus gastos não mudam. Não dá para desfazer.</p><button class="btn bx-cheio" data-act="ok">Apagar</button>`, body => {
         body.onclick = async ev => { if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); if (!ev.target.closest('[data-act="ok"]')) return; if (await huGravar(H => { H.r = {}; H.s = {}; })) { closeSheet(); S.huVi = null; render(); toast('Respostas apagadas'); } };
       });
-      case 'hu-olho': { const vendo = !store.get('fin_abrir_vendo', false); store.set('fin_abrir_vendo', vendo); olhoTrocar(!vendo); render(); return toast(vendo ? 'O app vai abrir mostrando os valores neste aparelho' : 'O app vai abrir com os valores escondidos'); }
+      case 'hu-olho': { const vendo = store.get('fin_abrir_escondido', false); store.set('fin_abrir_escondido', !vendo); olhoTrocar(!vendo); render(); return toast(vendo ? 'O app vai abrir mostrando os valores neste aparelho' : 'O app vai abrir com os valores escondidos'); }
     }
   }
   function lnAcao(a) {
@@ -6503,6 +6533,107 @@
   }
 
   // =====================================================================
+  // TRAVA DO APP (v2.71): digital, rosto ou o PIN que o aparelho já usa. Vale por aparelho e por pessoa.
+  // É uma tranca de tela: protege de quem pega o aparelho aberto. O login continua sendo a senha,
+  // que também é a saída quando a digital falha. O app nunca recebe digital nem rosto, só o "sim" do aparelho.
+  // =====================================================================
+  const travaMinha = () => { const t = store.get('fin_trava', null); return t && t.id && S.user && t.u === S.user.id ? t : null; };
+  const b64 = { de: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), para: b => btoa(String.fromCharCode(...new Uint8Array(b))) };
+  const sorteio = n => crypto.getRandomValues(new Uint8Array(n));
+  let travaCtl = null, travaFim = null, travaSaiu = 0;
+  async function travaPedir(t) {
+    if (travaCtl) travaCtl.abort(); const ctl = travaCtl = new AbortController();
+    try {
+      const r = await navigator.credentials.get({ signal: ctl.signal, publicKey: { challenge: sorteio(32), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: b64.de(t.id), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+      return !!r && !!(new Uint8Array(r.response.authenticatorData)[32] & 4); // bit que diz que o aparelho conferiu a pessoa
+    } finally { if (travaCtl === ctl) travaCtl = null; }
+  }
+  const travaFundo = on => ['#app', '#nav', '#sheet-root'].forEach(x => { const el = $(x); if (el) el.inert = on; });
+  // tampa: esconde a tela enquanto o app está em segundo plano, sem pedir nada ainda
+  function travaTampa() {
+    if ($('#trava')) return; const el = document.createElement('div'); el.id = 'trava'; el.innerHTML = '<img src="icons/icon.svg" alt="">';
+    document.body.appendChild(el); travaFundo(true);
+  }
+  function travaTira(ok = false) {
+    if (travaCtl) travaCtl.abort(); const el = $('#trava'); if (el) el.remove(); travaFundo(false);
+    const f = travaFim; travaFim = null; if (f) f(ok);
+  }
+  // devolve true quando a pessoa destranca, e false se ela sair da conta
+  function travar() {
+    const t = travaMinha(); if (!t) return Promise.resolve(true);
+    travaTampa(); const el = $('#trava'); if (travaFim) return Promise.resolve(false);
+    el.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="App trancado"><img src="icons/icon.svg" alt=""><h1>Bichim trancado</h1><p>Só você abre.</p>
+      <button class="btn block" data-t="abrir">Destrancar</button>
+      <button class="linkbtn" data-t="senha">Usar a minha senha</button>
+      <form hidden><input class="input" type="email" autocomplete="username" value="${esc(S.user.email || '')}" readonly tabindex="-1" aria-label="E-mail"><input class="input" type="password" autocomplete="current-password" placeholder="Senha do Bichim" aria-label="Senha do Bichim" required><button class="btn block" type="submit">Entrar com a senha</button></form>
+      <div class="err" role="alert"></div><button class="linkbtn fraco" data-t="sair">Sair da conta</button></div>`;
+    const err = m => { const x = $('.err', el); if (x) x.textContent = m; }, f = $('form', el);
+    const tentar = async sozinho => { err(''); try { if (await travaPedir(t)) return travaTira(true); err('O aparelho não confirmou que é você.'); } catch (e) { if (!sozinho && e.name !== 'AbortError') err('Não deu certo. Tente de novo ou use a sua senha.'); } };
+    el.onclick = async ev => {
+      const b = ev.target.closest('[data-t]'); if (!b) return;
+      if (b.dataset.t === 'abrir') return tentar(false);
+      if (b.dataset.t === 'senha') { if (travaCtl) travaCtl.abort(); f.hidden = false; b.hidden = true; err(''); $('[type="password"]', f).focus(); return; }
+      if (b.dataset.t === 'sair') { b.disabled = true; try { await api.signOut(); } catch (e) { b.disabled = false; return err('Não consegui sair. Confira a internet.'); } travaTira(); S.user = null; S.ready = false; renderLogin(); }
+    };
+    f.onsubmit = async ev => {
+      ev.preventDefault(); const b = $('[type="submit"]', f); b.disabled = true; err('');
+      try { await api.signIn(S.user.email, $('[type="password"]', f).value); travaTira(true); }
+      catch (e) { b.disabled = false; err(/invalid/i.test(e.message) ? 'Senha incorreta.' : 'Não consegui conferir a senha. Confira a internet.'); }
+    };
+    $('[data-t="abrir"]', el).focus();
+    return new Promise(ok => { travaFim = ok; tentar(true); });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { if (S.ready && travaMinha() && !travaFim) { travaSaiu = Date.now(); travaTampa(); } return; }
+    if (!travaSaiu || travaFim) return; const fora = Date.now() - travaSaiu; travaSaiu = 0;
+    if (fora > 60000 && travaMinha()) travar(); else travaTira();
+  });
+  async function travaTrocar() {
+    if (travaMinha()) { localStorage.removeItem('fin_trava'); render(); return toast('Trava desligada neste aparelho'); }
+    let tem = false; try { tem = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) {}
+    openSheet(`${shTit('Trava do app')}<p class="muted">Ao abrir o Bichim, ou voltar depois de 1 minuto fora, ele pede o que este aparelho já usa para saber que é você.</p>
+      <div class="list tv-l"><div><b>No celular</b><span>Rosto, digital ou o código do aparelho</span></div><div><b>No computador</b><span>Windows Hello (rosto, digital ou PIN) ou Touch ID e senha do Mac</span></div><div><b>Se falhar</b><span>A senha do Bichim sempre abre</span></div></div>
+      <p class="faint bx-nota">Vale só neste aparelho. O Bichim não recebe a sua digital nem o seu rosto.</p>
+      ${tem ? '<button class="btn bx-cheio" data-act="ligar">Ligar a trava</button>' : '<div class="card bx-c"><b>Este aparelho ainda não está pronto</b><p class="muted">Ligue o bloqueio de tela (rosto, digital ou PIN) nas configurações dele e tente de novo.</p></div>'}<div class="err tv-err" role="alert"></div>`, body => {
+      body.onclick = async ev => {
+        if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); const b = ev.target.closest('[data-act="ligar"]'); if (!b) return;
+        b.disabled = true; $('.tv-err', body).textContent = '';
+        try {
+          const c = await navigator.credentials.create({ publicKey: { rp: { id: location.hostname, name: 'Bichim' }, user: { id: sorteio(16), name: 'Trava do Bichim', displayName: 'Trava do Bichim' }, challenge: sorteio(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'discouraged', requireResidentKey: false, userVerification: 'required' }, attestation: 'none', timeout: 60000 } });
+          store.set('fin_trava', { id: b64.para(c.rawId), u: S.user.id });
+          if (!travaMinha()) throw new Error('não gravou'); closeSheet(); render(); toast('Trava ligada neste aparelho');
+        } catch (e) { b.disabled = false; $('.tv-err', body).textContent = 'Não liguei a trava: o aparelho não confirmou. Nada mudou.'; }
+      };
+    });
+  }
+  // ---------- apagar a conta (v2.71) ----------
+  function apagarContaSheet() {
+    const casa = S.casa && S.casa.membros.length > 1, rots = (S.rots || []).filter(r => r.membros.length > 1).length;
+    const junto = [casa ? 'A <b>casa do casal</b> continua com a outra pessoa, sem os seus gastos.' : '', rots ? 'O <b>roteiro a dois</b> continua com quem monta com você.' : '', 'Os <b>links</b> que você compartilhou param de abrir. Quem já copiou um roteiro fica com a cópia.'].filter(Boolean);
+    openSheet(`${shTit('Apagar minha conta')}<div class="card bx-c ap-av"><b>Não dá para desfazer</b><p class="muted">Apaga o seu login e tudo que é seu: contas, lançamentos, cartões, projetos, fotos, metas e respostas do bichinho.</p></div>
+      <ul class="ap-l">${junto.map(x => `<li>${x}</li>`).join('')}</ul>
+      <button class="btn ghost bx-cheio" data-act="copia">Guardar uma cópia antes</button>
+      <form><label><span class="field-label">Senha do Bichim</span><input class="input" type="password" name="s" autocomplete="current-password" required></label>
+      <label><span class="field-label">Escreva APAGAR para confirmar</span><input class="input" name="c" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+      <div class="err tv-err" role="alert"></div><button class="btn danger bx-cheio" type="submit" disabled>Apagar tudo de vez</button></form>`, body => {
+      const f = $('form', body), b = $('[type="submit"]', f), err = $('.tv-err', body), certo = () => f.s.value && f.c.value.trim().toUpperCase() === 'APAGAR'; let indo = false;
+      f.oninput = () => { b.disabled = indo || !certo(); };
+      body.onclick = ev => { if (indo) return; if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); if (ev.target.closest('[data-act="copia"]')) { closeSheet(); go('exportar'); } };
+      f.onsubmit = async ev => {
+        ev.preventDefault(); if (indo || !certo()) return; indo = true; b.disabled = true; err.textContent = ''; b.textContent = 'Conferindo a senha…'; S.apagou = true; let mexeu = false;
+        try { await api.conta.apagar(S.user.email, f.s.value, t => { mexeu = true; b.textContent = t; }); }
+        catch (e) {
+          S.apagou = false; indo = false; b.disabled = false; b.textContent = 'Apagar tudo de vez'; console.warn('apagar conta', e);
+          err.textContent = /invalid/i.test(e.message) ? 'Senha incorreta. Nada foi apagado.' : mexeu ? 'Parou no meio: algumas fotos podem ter saído, mas a conta continua. Tente de novo.' : 'Não consegui agora. Nada foi apagado.'; return;
+        }
+        Object.keys(localStorage).filter(k => /^fin_/.test(k) && k !== 'fin_theme').forEach(k => localStorage.removeItem(k)); try { sessionStorage.clear(); } catch (e) {}
+        S.user = null; S.ready = false; closeSheet(true); $('#nav').classList.add('hidden');
+        $('#app').innerHTML = `<div class="login"><div class="box"><img class="logo" src="icons/icon.svg" alt=""><h1>Conta apagada</h1><p>Os seus dados saíram do Bichim. Obrigado pelo tempo que a gente passou junto.</p><button class="btn block" onclick="location.replace(location.pathname)">Fechar</button></div></div>`;
+      };
+    });
+  }
+
+  // =====================================================================
   // MAIS / CONTAS / CATEGORIAS
   // =====================================================================
   const BANCOS = [['Nubank', '#820ad1'], ['Itaú', '#ec7000'], ['Bradesco', '#cc092f'], ['Banco do Brasil', '#f8d117'], ['Caixa', '#005ca9'], ['Santander', '#ec0000'], ['Inter', '#ff7a00'], ['Mercado Pago', '#00b1ea'], ['PicPay', '#21c25e'], ['C6 Bank', '#242424']];
@@ -6523,7 +6654,7 @@
         <div class="item"><div class="avatar">➕</div><div class="main"><div class="title">Lançar um gasto</div><div class="meta">O botão rosa no meio da barra de baixo. Valor, categoria e pronto.</div></div></div>
         <div class="item"><div class="avatar">🏠</div><div class="main"><div class="title">${jeitoNovo() ? 'Início' : 'Painel'}</div><div class="meta">Quanto tem em conta, o que falta pagar e como o mês vai fechar.</div></div></div>
         <div class="item"><div class="avatar">🏦</div><div class="main"><div class="title">Ajustar os saldos</div><div class="meta">Mais → Contas → toque na conta → saldo de hoje.</div></div></div>
-        <div class="item"><div class="avatar">🧰</div><div class="main"><div class="title">Quer mais?</div><div class="meta">Mais → Recursos extras liga rateio, FGTS, caixa de obra e mais.</div></div></div>
+        <div class="item"><div class="avatar">🧰</div><div class="main"><div class="title">Quer mais?</div><div class="meta">${emMais('Recursos extras', 'Configurações')} liga rateio, FGTS, caixa de obra e mais.</div></div></div>
       </div>
       <button class="btn block" data-action="boas-fim" style="margin-top:14px">Começar a usar</button>`;
     return `<div class="boas">${passos}<h1 class="boas-h">${['Suas contas', 'Seus cartões', 'Tudo pronto'][p - 1]}</h1>${corpo}</div>`;
@@ -6553,24 +6684,73 @@
     const tema = document.documentElement.dataset.theme;
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" ${/role=/.test(attrs) ? '' : 'role="button"'} ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="${/switch/.test(right) ? 'flex:none' : 'width:20px'}">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
+    const escondido = store.get('fin_abrir_escondido', false), sw = on => `<span class="switch ${on ? 'on' : ''}"></span>`;
+    const conta = [row('🔒', 'Trava do app', travaMinha() ? 'Ligada neste aparelho' : 'Desligada · digital, rosto ou o PIN do aparelho', `data-action="trava" role="switch" aria-checked="${!!travaMinha()}"`, sw(travaMinha())),
+      api.demo ? '' : row('🔑', 'Trocar minha senha', 'Escolher uma senha nova', 'data-action="trocar-senha"'), row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', ''), S.podeApagar ? row('🗑️', 'Apagar minha conta', 'Apaga tudo, sem volta', 'data-action="apagar-conta"') : ''];
+    if (jeitoNovo()) return viewMaisNovo(row, sw, conta, escondido);
     return `${topbar('Mais')}
-      <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('📅', 'Bichinho do dia', 'Resumo da semana e do mês: como você esteve e quanto gastou', 'data-go="humor"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${(S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
-        jeitoNovo() || S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
+        S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
-        recurso('obra') && !jeitoNovo() ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
+        recurso('obra') ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
         `${row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
-        recurso('obra') && !jeitoNovo() ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"')}`, ...(jeitoNovo() ? [] : [row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"'), row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')]), recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, row('👁️', 'Esconder valores ao abrir', store.get('fin_abrir_vendo', false) ? 'Desligado · abre mostrando' : 'Ligado · toque no olho para mostrar', `data-action="hu-olho" role="switch" aria-checked="${!store.get('fin_abrir_vendo', false)}"`, `<span class="switch ${store.get('fin_abrir_vendo', false) ? '' : 'on'}"></span>`), jeitoNovo() && S.hu ? row('💬', 'Pergunta do dia', S.hu.off ? 'Desligada' : 'Ligada · uma vez por dia', `data-action="hu-lig" role="switch" aria-checked="${!S.hu.off}"`, `<span class="switch ${S.hu.off ? '' : 'on'}"></span>`) : '', `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`, jeitoNovo() ? row('↩️', 'Voltar para o jeito de antes', 'O Painel de sempre, como estava', 'data-action="jeito"') : ''])}
+        recurso('obra') ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"')}`, row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"'), row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"'), recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, row('👁️', 'Esconder valores ao abrir', escondido ? 'Ligado · toque no olho para mostrar' : 'Desligado · abre mostrando', `data-action="hu-olho" role="switch" aria-checked="${escondido}"`, sw(escondido)), `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
       <div class="section-title">Conta</div>
-      <div class="list">${api.demo ? '' : row('🔑', 'Trocar minha senha', 'Escolher uma senha nova', 'data-action="trocar-senha"')}${row('🚪', 'Sair', esc(S.user?.email || ''), 'data-action="sair"', '')}</div>
+      <div class="list">${conta.join('')}</div>
       <div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${APP} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
+  }
+
+  // jeito novo: os quatro mais usados à mão e o resto em grupos. Nada fica a mais de dois toques.
+  function viewMaisNovo(row, sw, conta, escondido) {
+    const tema = document.documentElement.dataset.theme;
+    const G = {
+      bichim: ['🐛', 'O Bichim', 'Mapa, troféus, a sua nota e o bichinho do dia', () => [
+        row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"'),
+        row('📅', 'Bichinho do dia', 'Resumo da semana e do mês: como você esteve e quanto gastou', 'data-go="humor"'),
+        S.hu ? row('💬', 'Pergunta do dia', S.hu.off ? 'Desligada' : huJa() ? 'Ligada · uma vez por dia' : 'Ligada · começa amanhã', `data-action="hu-lig" role="switch" aria-checked="${!S.hu.off}"`, sw(!S.hu.off)) : '',
+        row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"')]],
+      planejar: ['🎯', 'Planejar', 'Orçamento, metas, previsão, agenda e avisos', () => [
+        row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"'),
+        row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"'),
+        row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"'),
+        row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"'),
+        row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')]],
+      organizar: ['🗂️', 'Organizar', 'Categorias, extrato, fechar o mês e cópia', () => [
+        row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"'),
+        row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"'),
+        row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"'),
+        row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"'),
+        recurso('fgts') ? row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"') : '',
+        consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : '',
+        recurso('rateio') ? row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"') : '',
+        recurso('album') ? row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"') : '',
+        row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')]],
+      config: ['⚙️', 'Configurações', 'Aparência, valores escondidos e recursos extras', () => [
+        row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`),
+        row('👁️', 'Esconder valores ao abrir', escondido ? 'Ligado · toque no olho para mostrar' : 'Desligado · abre mostrando', `data-action="hu-olho" role="switch" aria-checked="${escondido}"`, sw(escondido)),
+        row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"'),
+        recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '',
+        row('↩️', 'Voltar para o jeito de antes', 'O Painel de sempre, como estava', 'data-action="jeito"')]],
+      conta: ['🔒', 'Segurança e conta', S.podeApagar ? 'Trava, senha, sair e apagar a conta' : 'Trava, senha e sair', () => conta]
+    };
+    const g = G[S.maisG], rodape = `<div class="faint" style="text-align:center;font-size:12px;margin-top:20px">${APP} v${VERSION}${api.demo ? ' · demonstração' : ''}</div>`;
+    if (g) return `${topbar(g[1], '', '', 'mais-')}<div class="list">${g[3]().filter(Boolean).join('')}</div>${S.maisG === 'config' ? `<div class="section-title">Celular</div>
+      <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
+        <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>` : ''}`;
+    return `${topbar('Mais')}<div class="list">${[
+      row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"'),
+      row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"'),
+      row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""'),
+      row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"')].join('')}</div>
+      <div class="list mais-gs">${Object.entries(G).map(([k, x]) => row(x[0], x[1], x[2], `data-go="mais-${k}"`)).join('')}</div>${rodape}`;
   }
 
   function viewContas() {
@@ -8046,7 +8226,7 @@
   }
 
   function viewPrevisao() {
-    const titulo = topbar('Previsão', 'Como cada mês começa e termina', '', 'painel');
+    const titulo = topbar('Previsão', 'Como cada mês começa e termina', '', S.maisG ? 'mais' : 'painel');
     if (S.caixa === 'obra') return semPrevObra(titulo);
     if (!S.prev) return titulo + caixaSeg() + '<div class="loading" style="height:40vh"><div class="spinner"></div></div>';
     const R = calcPrevisao(), h = hoje(), mes0 = mesDe(h);
@@ -8295,7 +8475,7 @@
   document.addEventListener('click', async ev => {
     if (ev.target.closest('#sheet-root') || !document.body.contains(ev.target)) return;
     const goEl = ev.target.closest('[data-go]');
-    if (goEl) { if (goEl.dataset.go === 'lancamentos' && jeitoNovo() && goEl.closest('#nav')) { S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; } go(goEl.dataset.go); return; }
+    if (goEl) { if (goEl.dataset.go === 'lancamentos' && jeitoNovo() && goEl.closest('#nav')) { S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; } go(goEl.dataset.go === 'mais' && goEl.closest('#nav') ? 'mais-' : goEl.dataset.go); return; }
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
     if (/^(ln|go)-/.test(a.dataset.action)) { lnAcao(a); return; }
@@ -8485,7 +8665,9 @@
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
       case 'ag-ics': exportarAgenda(a); break;
-      case 'sair': store.set('fin_abrir_vendo', false); await api.signOut(); break; // quem entrar depois neste aparelho começa com os valores escondidos
+      case 'sair': await api.signOut(); break;
+      case 'trava': travaTrocar(); break;
+      case 'apagar-conta': apagarContaSheet(); break;
     }
   });
   document.addEventListener('keydown', ev => {
