@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.68.0';
+  const VERSION = '2.69.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -652,6 +652,7 @@
     if (jeitoNovo() && S.caixa !== 'obra') S.caixa = 'pessoal';
     try { S.oiVisto = !!(await api.meta.get('apresentado')); } catch (e) { S.oiVisto = S.oiVisto !== false; } // se a leitura falhar, não mostra
     try { S.goiabal = (await api.meta.get('goiabal')) || {}; } catch (e) { S.goiabal = S.goiabal || null; }
+    try { S.hu = (await api.meta.get('humor')) || {}; } catch (e) { S.hu = S.hu || null; } // se a leitura falhar, não pergunta
     try { S.ess = (await api.meta.get('essenciais')) || {}; } catch (e) { S.ess = S.ess || {}; }
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
@@ -838,13 +839,13 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, humor: viewHumor, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
     if (jeitoNovo() && S.caixa !== 'pessoal' && !(S.caixa === 'obra' && OBRA_VIEWS.includes(S.view))) S.caixa = 'pessoal';
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
-    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     if ((S.view === 'projeto' || /^proj-(contar|comp)/.test(S.view)) && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
@@ -858,6 +859,7 @@
     if (S.view === 'mes') { const mm = S.rmMes || mesDe(hoje()); if (!(S.rmCache && S.rmCache[mm])) carregarResumoMes(mm); }
     if (S.view === 'porcat' && !(S.pcHist && S.pcHist.ate === histAte())) carregarHist(histAte()).then(() => { if (S.view === 'porcat') render(); });
     if (S.view === 'fixas' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'fixas') render(); });
+    if (S.view === 'humor' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'humor') render(); });
     if (S.view === 'gordura' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'gordura') render(); });
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
     if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
@@ -954,6 +956,7 @@
     if (ass.length > 1) out.push({ m: 'maroto', q: 'Assinatura é igual a mim: pequena, quietinha e come todo mês.', d: `Você tem ${ass.length}, que somam ${fmt(ass.reduce((t, f) => t + +f.valor, 0))} por mês. Cancele a que não usa.`, go: 'fixas' });
     let rep = null; try { rep = bichinhos().find(x => x.k === 'rep'); } catch (e) {}
     if (rep) out.push({ m: 'come', t: 'goiaba', q: `${esc(rep.n)}, ${rep.vezes} vezes no mês? Isso é banquete.`, d: `Já somou ${fmt(rep.v)}. Pequeno e repetido é o que mais passa sem a gente ver.` });
+    if ((h.slice(8) >= '28' || h.slice(8) <= '03') && S.hu && !S.hu.off && Object.keys(S.hu.r || {}).filter(d => d > addDays(h, -31) && HU[S.hu.r[d]]).length >= 7) out.unshift({ m: 'oculos', t: 'lupa', q: 'Anotei como eu estive o mês todo. Quer ver?', d: 'Dá para comparar o gasto dos dias na linha com o dos dias aprontando.', go: 'humor' });
     out.push({ m: 'oculos', q: 'Hoje eu estou quietinho. Aproveita.', d: `A previsão é fechar o mês no azul, com ${fmt(P.previsao)}.`, go: 'previsao' });
     return out;
   }
@@ -4199,7 +4202,7 @@
 
   // ---------- esconder os valores (v2.64): troca o texto já na tela, então vale para qualquer lugar do app ----------
   // Só muda o que se vê. Conta, mensagem de WhatsApp e arquivo exportado continuam com o número de verdade.
-  const OLHO = { on: true, de: new WeakMap() }; // o app sempre abre escondido; mostrar vale só até sair
+  const OLHO = { on: !store.get('fin_abrir_vendo', false), de: new WeakMap() }; // abre escondido, a não ser que a pessoa tenha escolhido o contrário em Mais (vale por aparelho)
   // de: texto da tela -> [escondido, original]
   const VALOR = /(R\$[\s\u00a0]*(?:menos de )?|\u2060)\d+(?:[.,]\d+)*(?:[\s\u00a0]mil\b)?/g; // R$ 1.234,56 e os números curtos, que levam a marca invisível DIN
   function olhoTexto(n) {
@@ -4226,7 +4229,7 @@
   // o valor que a pessoa acabou de digitar continua à vista ao passar para o próximo campo
   document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[inputmode="decimal"]')) e.target.dataset.ver = '1'; }, true);
   let olhoSaiu = 0;
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') olhoSaiu = Date.now(); else if (olhoSaiu && !OLHO.on && Date.now() - olhoSaiu > 5 * 60000) olhoTrocar(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') olhoSaiu = Date.now(); else if (olhoSaiu && !OLHO.on && !store.get('fin_abrir_vendo', false) && Date.now() - olhoSaiu > 5 * 60000) olhoTrocar(true); });
   const topbar = (title, sub = '', right = '', back = '') => `
     <header class="topbar">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
@@ -5322,7 +5325,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      if (NV) return `${topo}${hero}${inicioBichim(P)}${falasInicio(P)[0].m === 'calmo' ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
+      if (NV) return `${topo}${hero}${huInicio(P)}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
@@ -5784,6 +5787,102 @@
     const antes = (S.ess || {})[k];
     const grava = async v => { const E = { ...((await api.meta.get('essenciais')) || {}) }; if (v) E[k] = v; else delete E[k]; await api.meta.set('essenciais', E); S.ess = E; render(); };
     try { await grava(g); toast(msg, 'Desfazer', () => grava(antes).then(() => toast('Desfeito')).catch(e => toast('Erro: ' + e.message))); } catch (e) { toast('Erro: ' + e.message); }
+  }
+  // ---------- o bichinho do dia (v2.69): uma pergunta por dia no Início ----------
+  // Preferência 'humor' = { off, r: { 'AAAA-MM-DD': 'e' | 't' | 'q' | 'a' | '-' } }. '-' = pulou.
+  // Fala de como a pessoa está: é só dela. Não entra em roteiro, casa, link compartilhado nem em mensagem nenhuma.
+  const HU = {
+    e: { n: 'Tô na linha', nos: 'na linha', q: 'Que orgulho! Assim a gente vai longe.' },
+    t: { n: 'Tô aprontando', nos: 'aprontando', q: 'Foi só uma mordidinha... Bora anotar?' },
+    q: { n: 'Tô de boa', nos: 'de boa', q: 'Dia sem gastar também conta, viu?' },
+    a: { n: 'Tô no aperto', nos: 'no aperto', q: 'Calma, a gente resolve junto.' }
+  };
+  const huArte = k => `<div class="hu-a hu-${k}">${ART.humor(k)}</div>`;
+  const huHoje = () => { const k = S.hu && !S.hu.off && (S.hu.r || {})[hoje()]; return HU[k] ? k : ''; };
+  function huSeguidos() { const r = (S.hu && S.hu.r) || {}; let d = hoje(), n = 0; while (r[d] === 'e') { n++; d = addDays(d, -1); } return n; }
+  function huInicio(P) {
+    if (!S.hu || S.hu.off) return inicioBichim(P);
+    const h = hoje(), dado = (S.hu.r || {})[h], fs = falasInicio(P), calmo = fs[0].m === 'calmo';
+    if (!dado || S.huTroca === h) return `${calmo ? inicioBichim(P) : ''}<section class="hu-c"><h2>E aí, como tá o seu bichinho hoje?</h2>
+      <div class="hu-g">${Object.keys(HU).map(k => `<button data-action="hu-dia" data-k="${k}" class="${dado === k ? 'on' : ''}">${huArte(k)}<b>${HU[k].n}</b></button>`).join('')}</div>
+      <div class="hu-p"><button data-action="hu-pular">${dado ? 'Deixar como estava' : 'Hoje não'}</button>${dado ? '' : '<button data-action="hu-lig">Não perguntar mais</button>'}</div></section>`;
+    const k = huHoje(); if (!k) return inicioBichim(P);
+    // no aperto não tem piada o dia todo; conta atrasada volta a vir primeiro quando a pessoa abre o app de novo
+    if (S.huVi !== h && (k !== 'a' || calmo)) return inicioBichim(P);
+    const n = huSeguidos(), mais = k !== 'a' || calmo;
+    const d = k === 'e' ? (n > 1 ? `Já são ${n} dias seguidos na linha.` : 'Volte amanhã para juntar dias seguidos.')
+      : k === 't' ? 'Anotado na hora, fica mais fácil de achar depois.'
+      : k === 'q' ? 'Se lembrar de algum gasto, é só tocar no +.' : huVence();
+    return `<div class="bx-ini hu-r">${huArte(k)}<div class="bx-ini-f"><q>${HU[k].q}</q>${k === 'a' ? d : `<p>${d}</p>`}<div class="bx-fb">${k === 't' ? '<button data-action="novo">Anotar o gasto ›</button>' : k === 'a' ? '<button data-action="ver-pendentes">Ver o que vence ›</button>' : ''}${mais ? `<button data-action="hu-segue">${calmo ? 'Próximo aviso' : 'Fala mais'}</button>` : ''}<button data-action="hu-troca">Trocar</button></div></div></div>`;
+  }
+  // o que vence em 7 dias, do mais perto para o mais longe, com uma dica
+  function huVence() {
+    const h = hoje(), m = catMap(), ids = obraIds(), xs = agruparFaturas((S.pend || []).filter(l => l.tipo === 'despesa' && noCaixa(l, ids) && l.data >= h && l.data <= addDays(h, 7))).sort((a, b) => a.data.localeCompare(b.data));
+    if (!xs.length) return '<p>Nenhuma conta anotada vence nos próximos 7 dias. Dá para respirar e olhar o mês com calma.</p>';
+    return `<ul class="hu-v">${xs.slice(0, 3).map(x => `<li><span>${esc(x.fatura ? 'Fatura ' + nomeCartao(x.tag) : x.descricao || catLabel(x.categoria_id, m))}<small>${fmtDia(x.data)}</small></span><b class="num">${fmt(+x.valor)}</b></li>`).join('')}</ul>
+      <p>${xs.length > 3 ? `E mais ${xs.length - 3} nos próximos 7 dias. ` : ''}<b>Dica:</b> não vai dar para tudo? Pague primeiro o que corta serviço ou cobra juros, e combine o resto.</p>`;
+  }
+  // sempre parte do que está no servidor; se a leitura falhar, não grava nada
+  async function huGravar(fn) {
+    try { const H = (await api.meta.get('humor')) || {}, N = { ...H, r: { ...(H.r || {}) } }; fn(N); await api.meta.set('humor', N); S.hu = N; return true; }
+    catch (e) { toast('Não consegui salvar: ' + (e.message || e)); return false; }
+  }
+  // gastos do dia a dia por jeito: fora contas fixas, fatura antiga em valor único e parcelas depois da primeira. O dia de hoje ainda não acabou, então não entra.
+  function huMes(mm) {
+    const r = (S.hu && S.hu.r) || {}, h = hoje(), dias = Object.keys(r).filter(d => mesDe(d) === mm && HU[r[d]]), xs = goItens(mm); if (!xs) return null;
+    const J = {}; Object.keys(HU).forEach(k => { J[k] = { k, n: 0, fim: 0, v: 0, cat: {} }; });
+    dias.forEach(d => { J[r[d]].n++; if (d < h) J[r[d]].fim++; });
+    const m = catMap();
+    xs.filter(x => !x.fx).forEach(x => x.itens.forEach(l => {
+      const k = r[l.dUso], pc = parcelaDe(l.descricao) || parcelaDe(l.observacao); if (!HU[k] || l.dUso >= h || (l.etiquetas || []).includes('fatura-paga') || (pc && +pc.split('/')[0] > 1)) return;
+      const c = m[l.categoria_id] ? m[l.categoria_id].nome : 'Sem categoria'; J[k].v += +l.valor; J[k].cat[c] = (J[k].cat[c] || 0) + +l.valor;
+    }));
+    Object.values(J).forEach(j => { j.md = j.fim ? j.v / j.fim : null; });
+    return { J, n: dias.length };
+  }
+  // só compara com pelo menos 3 dias de cada lado; antes disso seria chute
+  function huConta(J, k) {
+    const j = J[k], o = Object.values(J).filter(x => x.k !== k), on = o.reduce((t, x) => t + x.fim, 0), ov = o.reduce((t, x) => t + x.v, 0);
+    if (j.fim < 3 || on < 3 || !(ov > 0) || !(j.v > 0)) return null;
+    const x = j.md / (ov / on), top = Object.entries(j.cat).sort((a, b) => b[1] - a[1])[0];
+    return { x, top: top && top[1] >= j.v * .4 ? top[0] : '' };
+  }
+  function viewHumor() {
+    const m0 = mesDe(hoje()); if (!S.huM || S.huM > m0 || S.huM < addMeses(m0, -5)) S.huM = m0;
+    const mm = S.huM, r = (S.hu && S.hu.r) || {}, { ini, fim } = mesRange(mm), nd = +fim.slice(8), pad = new Date(ini + 'T12:00:00').getDay(), D = huMes(mm);
+    const cab = `${topbar('Bichinho do dia', 'Só você vê', '', 'mais')}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="hu-mes" data-n="-1" aria-label="Mês anterior" ${mm <= addMeses(m0, -5) ? 'disabled' : ''}>${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="hu-mes" data-n="1" aria-label="Próximo mês" ${mm >= m0 ? 'disabled' : ''}>${ICON.next}</button></div>`;
+    if (!S.hu) return cab + '<div class="empty">Não consegui abrir as suas respostas. Tente de novo daqui a pouco.</div>';
+    const cal = `<div class="hu-cal"><div class="hu-w">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(d => `<span>${d}</span>`).join('')}</div><div class="hu-d">${'<i></i>'.repeat(pad)}${Array.from({ length: nd }, (_, i) => { const d = `${mm}-${String(i + 1).padStart(2, '0')}`, k = HU[r[d]] ? r[d] : ''; return `<span class="${d === hoje() ? 'h' : ''}" ${k ? `role="img" aria-label="Dia ${i + 1}: ${HU[k].nos}"` : ''}>${k ? huArte(k) : ''}<small>${i + 1}</small></span>`; }).join('')}</div></div>`;
+    let corpo = '';
+    if (!D) corpo = '<div class="loading" style="height:20vh"><div class="spinner"></div></div>';
+    else if (!D.n) corpo = `<div class="empty">${mm === m0 ? 'Quando você responder à pergunta do Início, o dia aparece aqui.' : 'Nenhuma resposta neste mês.'}</div>`;
+    else {
+      const js = Object.values(D.J).filter(j => j.n), mx = Math.max(...js.map(j => j.md || 0), 1), ct = huConta(D.J, 't'), ca = huConta(D.J, 'a'), c = ct && ct.x >= 1.3 ? ['t', ct] : ca && ca.x >= 1.3 ? ['a', ca] : null;
+      const vz = x => x >= 1.85 && x <= 2.15 ? 'o dobro dos' : x > 2.15 ? `${Math.round(x)} vezes o dos` : `${Math.round((x - 1) * 100)}% maior que nos`;
+      const f = c ? `Nos dias ${HU[c[0]].nos}, o gasto por dia foi ${vz(c[1].x)} outros${c[1].top ? `, e o que mais pesou foi ${esc(c[1].top)}` : ''}.` : ct ? 'Os dias aprontando não pesaram muito mais que os outros. Bom sinal.' : 'Ainda são poucos dias para comparar. Continue respondendo, que eu te conto.';
+      corpo = `<div class="hu-f">${huArte(c ? c[0] : 'e')}<p>${f}</p></div><div class="section-title">Gasto por dia, em média</div><div class="hu-l">${js.map(j => `<div>${huArte(j.k)}<span><b>${HU[j.k].nos.replace(/^./, x => x.toUpperCase())}</b><small>${j.n} dia${j.n > 1 ? 's' : ''}</small><i><u class="hb-${j.k}" style="width:${j.md ? Math.max(3, j.md / mx * 100) : 0}%"></u></i></span><b class="num">${j.md == null ? 'hoje' : fmt(j.md)}</b></div>`).join('')}</div>
+        <p class="ln-dica">Conta só o gasto do dia a dia: contas fixas e parcelas antigas ficam de fora. A compra no cartão vale no dia em que foi feita.</p>`;
+    }
+    return `${cab}${cal}${corpo}<button class="pl-av" role="switch" aria-checked="${!S.hu.off}" data-action="hu-lig"><span><b>Perguntar todo dia</b><small>Uma vez por dia, no Início.</small></span><span class="switch ${S.hu.off ? '' : 'on'}"></span></button>${huHoje() ? '<button class="btn ghost bx-cheio" data-action="hu-troca">Trocar a resposta de hoje</button>' : ''}${Object.keys(r).length ? '<button class="btn ghost bx-cheio" data-action="hu-apagar">Apagar as minhas respostas</button>' : ''}`;
+  }
+  async function huAcao(a) {
+    const h = hoje();
+    switch (a.dataset.action) {
+      case 'hu-dia': { const k = a.dataset.k; if (!HU[k] || S.huIndo) return; S.huIndo = true; const ok = await huGravar(H => { H.r[h] = k; }); S.huIndo = false; if (ok) { S.huTroca = null; S.huVi = h; S.bxLn = 0; render(); } return; }
+      case 'hu-pular': if ((S.hu.r || {})[h]) { S.huTroca = null; return render(); } if (await huGravar(H => { H.r[h] = '-'; })) render(); return;
+      case 'hu-troca': S.huTroca = h; return S.view === 'painel' ? render() : go('painel');
+      case 'hu-segue': S.huVi = null; S.bxLn = 0; return render();
+      case 'hu-mes': S.huM = addMeses(S.huM, +a.dataset.n); return render();
+      case 'hu-lig': {
+        const off = !S.hu.off; if (!(await huGravar(H => { H.off = off; }))) return; render();
+        if (off && S.view === 'painel') toast('Não pergunto mais. Para voltar: Mais, em Configurações.', 'Desfazer', () => huGravar(H => { H.off = false; }).then(render)); else toast(off ? 'Pergunta do dia desligada' : 'Pergunta do dia ligada');
+        return;
+      }
+      case 'hu-apagar': return openSheet(`${shTit('Apagar as respostas?')}<p class="muted">Apaga todos os dias que você respondeu. Os seus gastos não mudam. Não dá para desfazer.</p><button class="btn bx-cheio" data-act="ok">Apagar</button>`, body => {
+        body.onclick = async ev => { if (ev.target.closest('[data-act="fechar"]')) return closeSheet(); if (!ev.target.closest('[data-act="ok"]')) return; if (await huGravar(H => { H.r = {}; })) { closeSheet(); S.huVi = null; render(); toast('Respostas apagadas'); } };
+      });
+      case 'hu-olho': { const vendo = !store.get('fin_abrir_vendo', false); store.set('fin_abrir_vendo', vendo); olhoTrocar(!vendo); render(); return toast(vendo ? 'O app vai abrir mostrando os valores neste aparelho' : 'O app vai abrir com os valores escondidos'); }
+    }
   }
   function lnAcao(a) {
     switch (a.dataset.action) {
@@ -6369,10 +6468,10 @@
   }
   function viewMais() {
     const tema = document.documentElement.dataset.theme;
-    const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" role="button" ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="width:20px">${right}</div></div>`;
+    const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" ${/role=/.test(attrs) ? '' : 'role="button"'} ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="${/switch/.test(right) ? 'flex:none' : 'width:20px'}">${right}</div></div>`;
     const grupo = (t, d, itens) => `<div class="mais-g"><div class="section-title">${t}<small>${d}</small></div><div class="list">${itens.filter(Boolean).join('')}</div></div>`;
     return `${topbar('Mais')}
-      <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
+      <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('📅', 'Bichinho do dia', 'Como ele esteve no mês e quanto você gastou', 'data-go="humor"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         jeitoNovo() || S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
@@ -6382,7 +6481,7 @@
       ${grupo('🎯 Planejar', 'Para o dinheiro durar até o fim do mês', [
         `${row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
-        recurso('obra') && !jeitoNovo() ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"')}`, ...(jeitoNovo() ? [] : [row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"'), row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')]), recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`, jeitoNovo() ? row('↩️', 'Voltar para o jeito de antes', 'O Painel de sempre, como estava', 'data-action="jeito"') : ''])}
+        recurso('obra') && !jeitoNovo() ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"')}`, ...(jeitoNovo() ? [] : [row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"'), row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"')]), recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, row('👁️', 'Esconder valores ao abrir', store.get('fin_abrir_vendo', false) ? 'Desligado · abre mostrando' : 'Ligado · toque no olho para mostrar', `data-action="hu-olho" role="switch" aria-checked="${!store.get('fin_abrir_vendo', false)}"`, `<span class="switch ${store.get('fin_abrir_vendo', false) ? '' : 'on'}"></span>`), jeitoNovo() && S.hu ? row('💬', 'Pergunta do dia', S.hu.off ? 'Desligada' : 'Ligada · uma vez por dia', `data-action="hu-lig" role="switch" aria-checked="${!S.hu.off}"`, `<span class="switch ${S.hu.off ? '' : 'on'}"></span>`) : '', `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`, jeitoNovo() ? row('↩️', 'Voltar para o jeito de antes', 'O Painel de sempre, como estava', 'data-action="jeito"') : ''])}
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
@@ -8117,6 +8216,7 @@
     const a = ev.target.closest('[data-action]'); if (!a) return;
     const id = a.dataset.id;
     if (/^(ln|go)-/.test(a.dataset.action)) { lnAcao(a); return; }
+    if (/^hu-/.test(a.dataset.action)) { huAcao(a); return; }
     if (/^(pj-|pl-(novo|abrir)$|bx-|jeito$)/.test(a.dataset.action)) { pjAcao(a); return; }
     switch (a.dataset.action) {
       case 'novo': abrirLancamento(); break;
@@ -8302,7 +8402,7 @@
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
       case 'ag-ics': exportarAgenda(a); break;
-      case 'sair': await api.signOut(); break;
+      case 'sair': store.set('fin_abrir_vendo', false); await api.signOut(); break; // quem entrar depois neste aparelho começa com os valores escondidos
     }
   });
   document.addEventListener('keydown', ev => {
