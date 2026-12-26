@@ -1858,3 +1858,12 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ap-l { margin: 14px 0; padding-left: 20px; font-size: 14.5px; line-height: 1.45; } .ap-l li + li { margin-top: 6px; }
 .ap-av > b { color: var(--red); }
 .mais-gs { margin-top: 18px; }
+
+/* v2.72 sem internet: faixa discreta acima do menu */
+#net { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + var(--safe-b) + 8px); z-index: 29; max-width: calc(100% - 32px); padding: 8px 14px; min-height: 36px; border-radius: 99px; border: 2px solid #1b1b1b; background: #ffd84d; color: #1b1b1b; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#net.erro { background: #ffb3a7; }
+body.com-net #app { padding-bottom: calc(var(--nav-h) + var(--safe-b) + 76px); }
+body.com-net .toast { bottom: calc(var(--nav-h) + var(--safe-b) + 56px); }
+.fila-m { font-weight: 700; color: var(--amber); }
+.net-l { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.net-l > div { flex: 1; min-width: 0; } .net-l small { display: block; color: var(--muted); } .net-l small.neg { color: var(--red); }
