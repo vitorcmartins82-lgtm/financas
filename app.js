@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.67.0';
+  const VERSION = '2.68.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -279,6 +279,14 @@
         tirarPessoa: (id, quem) => q(sb.from('roteiro_membros').delete().eq('roteiro_id', id).eq('user_id', quem)),
         apagar: id => q(sb.from('roteiros').delete().eq('id', id))
       },
+      // v2.68 link do roteiro: guarda uma cópia do que o dono escolheu (supabase/007_compartilhar.sql). A amostra é a única leitura sem login.
+      link: {
+        meus: () => q(sb.from('roteiro_links').select('*')),
+        publicar: (proj, amostra, cheio) => q(sb.rpc('roteiro_publicar', { p_proj: proj, p_amostra: amostra, p_cheio: cheio })),
+        parar: slug => q(sb.from('roteiro_links').delete().eq('slug', slug)),
+        amostra: slug => q(sb.rpc('roteiro_amostra', { p_slug: slug })),
+        cheio: slug => q(sb.rpc('roteiro_cheio', { p_slug: slug }))
+      },
       banco: {
         async pode() { try { const { data } = await sb.auth.getUser(); return data?.user?.app_metadata?.pluggy === true; } catch (e) { return false; } },
         async sync(body = {}) { const { data, error } = await sb.functions.invoke('bancos', { body }); if (error) { let d = null; try { d = await error.context.json(); } catch (e) {} if (d) return d; throw error; } return data; },
@@ -445,6 +453,13 @@
         async upload(b) { const p = 'demo/fig-' + uuid(); fotos[p] = URL.createObjectURL(b); return p; },
         async urls(ps) { return ps.map(p => ({ path: p, signedUrl: fotos[p] || '' })); },
         async remove() {}
+      },
+      link: {
+        async meus() { return clone(db.links || []); },
+        async publicar(proj, amostra, cheio) { const ls = db.links = db.links || []; let l = ls.find(x => x.proj === proj); if (!l) ls.push(l = { slug: uuid().replace(/-/g, '').slice(0, 12), proj }); Object.assign(l, clone({ amostra, cheio })); save(); return clone(l); },
+        async parar(slug) { db.links = db.links.filter(x => x.slug !== slug); save(); },
+        async amostra(slug) { const l = (db.links || []).find(x => x.slug === slug); return l ? clone(l.amostra) : null; },
+        async cheio(slug) { const l = (db.links || []).find(x => x.slug === slug); return l ? clone({ amostra: l.amostra, cheio: l.cheio }) : null; }
       },
       roteiro: (() => { // no exemplo, a outra pessoa é o "Léo" e entra sozinha logo depois do convite
         const R = () => (db.rots = db.rots || []), acha = id => R().find(r => r.id === id), it = id => R().flatMap(r => r.itens).find(x => x.id === id);
@@ -641,6 +656,7 @@
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
+    try { S.links = await api.link.meus(); S.lkOff = false; } catch (e) { S.lkOff = !S.links; S.links = S.links || []; }
     try { S.rots = await api.roteiro.meus(); S.rotOff = false; } catch (e) { S.rotOff = !S.rots; S.rots = S.rots || []; } // sem a tabela, a parte de montar junto some
     if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
@@ -726,7 +742,7 @@
         if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderLogin(); return; }
         if (ev === 'SIGNED_OUT') { S.user = null; S.ready = false; renderLogin(); }
       });
-      if (!S.user) return renderLogin();
+      if (!S.user) return rbSlug() ? renderPublico(rbSlug()) : renderLogin();
       await startApp();
     } catch (e) {
       console.error(e);
@@ -755,7 +771,7 @@
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
     else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo'].includes(v)) S.view = v;
     if (jeitoNovo()) { const d = v === 'caixaobra' && recurso('obra'); S.caixa = d ? 'obra' : 'pessoal'; if (d) { S.view = 'lancamentos'; S.lancMes = S.atual; } }
-    render(); rtConvite();
+    if (!rbAbrir()) render(); rtConvite();
   }
 
   async function refresh(keepMes = true) {
@@ -822,7 +838,7 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-item': viewProjItem, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
     if (jeitoNovo() && S.caixa !== 'pessoal' && !(S.caixa === 'obra' && OBRA_VIEWS.includes(S.view))) S.caixa = 'pessoal';
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
@@ -831,7 +847,7 @@
     const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
-    if ((S.view === 'projeto' || S.view === 'proj-contar') && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
+    if ((S.view === 'projeto' || /^proj-(contar|comp)/.test(S.view)) && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
     if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -874,7 +890,7 @@
   // =====================================================================
   const ART = window.BICHIM_ART;
   const jeitoNovo = () => BICHIM && S.jeito === 'novo';
-  const VIEWS_PROJ = ['proj-contar', 'rot-junto', 'projetos', 'proj-novo', 'proj-montar', 'projeto', 'proj-extras', 'proj-etapa', 'proj-item'];
+  const VIEWS_PROJ = ['proj-contar', 'rot-junto', 'proj-comp', 'proj-comp-ver', 'rot-recebido', 'projetos', 'proj-novo', 'proj-montar', 'projeto', 'proj-extras', 'proj-etapa', 'proj-item'];
   const r2 = v => Math.round((+v || 0) * 100) / 100;
   const fmtP = v => { const n = r2(v); return n % 1 ? fmt(n) : fmt(n).replace(/,00$/, ''); }; // nos projetos, valor redondo sem centavos
   const pjTag = (l, k) => { const t = (l.etiquetas || []).find(x => x.startsWith(k + ':')); return t ? t.slice(k.length + 1) : null; };
@@ -1842,7 +1858,7 @@
       ${dias.map(d => { const xs = ev.filter(x => x.d === d).sort(rtOrdem), k = p.ini ? difDias(p.ini, d) + 1 : 0; return `<section class="ro-d ${d === h ? 'hoje' : ''}"><div class="ro-t"><b>${SEM_D[new Date(d + 'T12:00:00').getDay()]}, ${fmtCurto(d)}</b><small>${d === h ? 'hoje' : k > 0 && k <= n ? `dia ${k}` : ''}</small>${fecho ? '' : `<button data-action="pj-rot" data-id="" data-d="${d}" aria-label="Incluir em ${fmtCurto(d)}">+ Incluir</button>`}</div>${xs.map(linha).join('')}</section>`; }).join('')}
       ${volta && !ideias.length ? '' : `<div class="section-title">${volta ? 'Ficou para a próxima' : 'Ideias sem dia'}${fecho || volta ? '' : '<button data-action="pj-rot" data-id="">+ Incluir</button>'}</div>
       ${ideias.length ? `<div class="list">${ideias.map(x => { const c = ctIcones(x, x.t), q = querem(x), b = `<button class="et-ln" data-action="pj-rot" data-id="${x.id}"><b>${esc(x.t)}</b><em>escolher o dia ›</em>${nota(x) ? `<small>${nota(x)}</small>` : ''}</button>`; return c || q ? `<div class="ps-ln ro-id">${b}${c}${q}</div>` : b; }).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`}
-      ${volta && !p.de ? ctResumo(p) : ''}`;
+      ${volta && !p.de ? ctResumo(p) : ''}${p.de || S.lkOff || !ev.some(x => !ehRes(x)) ? '' : volta ? `<button class="btn ghost bx-cheio" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'}</button>` : `<button class="pl-link" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'} ›</button>`}`;
   }
   function rotSheet(p, r, d0) {
     const R = rtDe(p), junto = R && R.membros.length > 1, volta = rotVolta(p), novo = !r, i = r && r.i && pjItens(p).find(x => x.id === r.i), it = lig(p).it; let pagar = false, tirar = false, pe = r && r.pe != null ? r.pe : null;
@@ -1959,7 +1975,7 @@
     }
   }
   // ---------- contar como foi (v2.67): p.conta = { mes, ano, clima, mov, volta, opi, nota, priv, forn: { pessoa: 0|1|2 }, fotos: [{ f, t }] } ----------
-  const CT_CLIMA = ['Só sol', 'Sol e pancadas de chuva', 'Choveu muito', 'Frio'], CT_MOV = ['Vazio', 'Normal', 'Lotado'], CT_VOLTA = [['Voltaria', '#7ad3a8'], ['Voltaria com ressalva', '#ffd23f'], ['Não voltaria', '#ffb3c4']];
+  const CT_FORN = ['De novo', 'Com ressalva', 'Nunca mais'], CT_CLIMA = ['Só sol', 'Sol e pancadas de chuva', 'Choveu muito', 'Frio'], CT_MOV = ['Vazio', 'Normal', 'Lotado'], CT_VOLTA = [['Voltaria', '#7ad3a8'], ['Voltaria com ressalva', '#ffd23f'], ['Não voltaria', '#ffb3c4']];
   const ctFotos = p => S.ctD && S.ctD.p === p.id ? S.ctD.fotos : (p.conta || {}).fotos || [];
   function ctRasc(p) { // rascunho: o que a pessoa digita não se perde quando a tela redesenha
     if (S.ctD && S.ctD.p === p.id) return S.ctD; const c = p.conta || {}, i = p.ini || hoje();
@@ -1977,7 +1993,7 @@
       <div class="card bx-c"><b>Quando você foi?</b><div class="grid2" style="margin-top:8px"><select class="input" data-ctf="mes" aria-label="Mês">${MESES.map((m, i) => `<option value="${i + 1}" ${D.mes === i + 1 ? 'selected' : ''}>${m[0].toUpperCase() + m.slice(1)}</option>`).join('')}</select><select class="input" data-ctf="ano" aria-label="Ano">${anos.map(y => `<option ${y === D.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div><p class="muted">Preço e clima mudam com a época e com os anos.</p>
         <div class="field-label">Como estava o tempo?</div>${op('clima', CT_CLIMA)}<div class="field-label">E o lugar?</div>${op('mov', CT_MOV)}</div>
       <div class="card bx-c"><b>Fotos</b><div class="ct-g">${D.fotos.map((f, i) => `<button data-action="pj-ct-foto" data-id="${i}" aria-label="${esc(f.t || `Foto ${i + 1}`)}">${u[f.f] ? `<img src="${esc(u[f.f])}" alt="">` : 'abrindo…'}</button>`).join('')}${D.fotos.length < 12 ? `<label>${S.ctSobe ? 'Guardando…' : '+ Pôr fotos'}<input type="file" accept="image/*" multiple data-ctfoto class="nt-f" ${S.ctSobe ? 'disabled' : ''}></label>` : ''}</div><p class="muted">${D.fotos.length} de 12.</p></div>
-      <div class="card bx-c"><b>Quem você contratou</b>${ps.map(z => `<div class="ct-fo"><b>${esc(z.n)}</b>${z.o ? ` <small>${esc(z.o)}</small>` : ''}${op('forn', ['De novo', 'Com ressalva', 'Nunca mais'], z.id)}</div>`).join('') || '<p class="muted">Hotel, guia, locadora. Eles vêm dos seus contatos.</p>'}<button class="btn ghost bx-cheio" data-action="pj-pes" data-id="">Incluir alguém</button></div>
+      <div class="card bx-c"><b>Quem você contratou</b>${ps.map(z => `<div class="ct-fo"><b>${esc(z.n)}</b>${z.o ? ` <small>${esc(z.o)}</small>` : ''}${op('forn', CT_FORN, z.id)}</div>`).join('') || '<p class="muted">Hotel, guia, locadora. Eles vêm dos seus contatos.</p>'}<button class="btn ghost bx-cheio" data-action="pj-pes" data-id="">Incluir alguém</button></div>
       <div class="card bx-c"><b>Sua opinião</b>${op('volta', vs)}<textarea class="input" data-ctf="opi" maxlength="600" aria-label="Sua opinião" placeholder="O que valeu e o que não valeu" style="margin-top:10px">${esc(D.opi)}</textarea></div>
       <div class="card bx-c"><label for="ct-nota"><b>Anotações para quem vai</b></label><textarea class="input" id="ct-nota" data-ctf="nota" maxlength="800" placeholder="Leve dinheiro, chegue cedo…" style="margin-top:8px">${esc(D.nota)}</textarea></div>
       <div class="card bx-c"><label for="ct-priv"><b>Anotações só para mim</b></label><p class="muted">Ficam sempre só com você.</p><textarea class="input" id="ct-priv" data-ctf="priv" maxlength="800">${esc(D.priv)}</textarea></div>
@@ -1998,6 +2014,112 @@
         b.disabled = true; if (await ctSalvar(p, ac === 'tirar' ? 'Foto tirada' : 'Salvo')) { closeSheet(); if (ac === 'tirar') api.figurinha.remove(f.f).catch(() => {}); } else b.disabled = false; };
     });
   }
+  // ---------- compartilhar o roteiro (v2.68): p.comp = { nome, por, val, opi, sf: [fotos fora], si: [passeios fora], forn: { pessoa: true } } ----------
+  // O link guarda uma cópia do que foi escolhido (supabase/007_compartilhar.sql). Nunca entram: dia exato, reservas, valores sem autorização, anotação só da pessoa.
+  const lkDo = p => (S.links || []).find(l => l.proj === p.id);
+  const lkEnd = slug => `${location.origin}${location.pathname}?r=${slug}`;
+  const compDe = p => ({ nome: viaDe(p).para || p.nome, por: rtPrim(meuNome() === '' ? '' : meuNome()), val: false, opi: true, sf: [], si: [], forn: {}, ...(p.comp || {}) });
+  function compLugares(p) { // o que dá para mostrar: passeios com dia, sem as reservas. Depois da volta, só o que foi marcado (se houver marca)
+    const xs = rotPontos(p).filter(x => x.d && !/^r:/.test(x.ref || '')).sort((x, y) => x.d.localeCompare(y.d) || rtOrdem(x, y)), mk = compFoi(p) && xs.some(x => x.fz || x.re) ? xs.filter(x => x.fz || x.re) : xs, dias = [...new Set(xs.map(x => x.d))];
+    return mk.map(x => ({ id: x.id, k: p.ini ? difDias(p.ini, x.d) + 1 : dias.indexOf(x.d) + 1, pe: rtPe(x), t: x.t, n: x.n || '', ln: lkUrl(x.ln) || '', fz: !!x.fz, re: !!x.re }));
+  }
+  const compFoi = p => !!p.fim_em || !!(p.fim && p.fim < hoje()) || !!p.conta;
+  function compMonta(p) { // { amostra, cheio }: exatamente o que sai do app
+    const c = compDe(p), t = p.conta || {}, foi = compFoi(p), lg = compLugares(p).filter(x => !c.si.includes(x.id)).map(({ id, ...x }) => x), n = p.ini && p.fim ? difDias(p.ini, p.fim) + 1 : Math.max(0, ...lg.map(x => x.k)), i = p.ini || hoje(), cl = (s, m) => String(s || '').trim().slice(0, m);
+    const melhores = [...lg.filter(x => x.re), ...lg.filter(x => !x.re && !x.fz), ...lg.filter(x => x.fz && !x.re)].slice(0, 3).map(x => cl(x.t, 120));
+    const amostra = { nome: cl(c.nome, 80), por: cl(c.por, 40), dias: n, foi, lugares: melhores, nl: lg.length, ...(foi ? { mes: t.mes || +i.slice(5, 7), ano: t.ano || +i.slice(0, 4), clima: t.clima ?? null, mov: t.mov ?? null, volta: t.volta ?? null } : {}) };
+    const partes = c.val ? [...p.partes.map(e => [e.n, pjGasto(p, e.id)]), ['Outros', r2(pjGasto(p) - p.partes.reduce((s, e) => s + pjGasto(p, e.id), 0))]].filter(x => x[1] > 0) : [];
+    return { amostra, cheio: { lugares: lg, opi: c.opi ? cl(t.opi, 600) : '', nota: c.opi ? cl(t.nota, 800) : '', fotos: (t.fotos || []).filter(f => !c.sf.includes(f.f)).map(f => ({ f: f.f, t: cl(f.t, 60) })), forn: (p.pessoas || []).filter(z => c.forn[z.id]).map(z => ({ n: cl(z.n, 60), o: cl(z.o, 60), tel: cl(z.tel, 30), ln: lkUrl(z.ln) || '', v: (t.forn || {})[z.id] ?? null })), gastos: partes.length ? { total: r2(partes.reduce((s, x) => s + x[1], 0)), partes } : null } };
+  }
+  const compOrd = v => Array.isArray(v) ? v.map(compOrd) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, compOrd(v[k])])) : v; // o banco devolve as chaves em outra ordem
+  const compIgual = (l, m) => JSON.stringify(compOrd([l.amostra, l.cheio])) === JSON.stringify(compOrd([m.amostra, m.cheio]));
+  const compSw = (k, on, t, d, id = '') => `<button class="pl-av" role="switch" aria-checked="${!!on}" data-action="pj-comp-sw" data-k="${k}" data-id="${esc(id)}"><span><b>${t}</b>${d ? `<small>${d}</small>` : ''}</span><span class="switch ${on ? 'on' : ''}"></span></button>`;
+  function viewCompartilhar() {
+    const p = pjPor(S.pjId); if (!p) return viewProjetos(); const c = compDe(p), l = lkDo(p), t = p.conta || {}, foi = compFoi(p), lg = compLugares(p), ft = t.fotos || [], u = S.pjUrl || {}, ps = p.pessoas || [], R = rtDe(p);
+    if (R && !((S.rtIt || {})[R.id] || {}).ts) setTimeout(() => rtCarregar(R).then(render), 0);
+    const nl = lg.filter(x => !c.si.includes(x.id)).length;
+    return `${topbar('Compartilhar', '', '', 'projeto')}
+      ${l ? `<div class="card bx-c"><b>O seu link está no ar</b><p class="muted">${compIgual(l, compMonta(p)) ? 'Quem abre vê o roteiro como está aqui.' : 'Você mudou coisas depois de criar o link. Quem abre ainda vê como estava.'}</p>${compIgual(l, compMonta(p)) ? '' : '<button class="btn bx-cheio" data-action="pj-comp-ver">Ver e atualizar</button>'}<div class="btn-row"><button class="btn ghost" data-action="pj-comp-copiar">Copiar o link</button><button class="btn verde" data-action="pj-comp-zap">WhatsApp</button></div><button class="btn ghost bx-cheio" data-action="pj-comp-parar">Parar de compartilhar</button></div>` : bxMini('maroto', '', 'foto', 'Você escolhe o que sai daqui.', 'Eu tomo conta do resto. Antes de criar o link, você vê como fica.')}
+      <div class="card bx-c"><label class="field-label" for="co-n" style="margin-top:0">Nome do roteiro</label><input class="input" id="co-n" data-cof="nome" maxlength="80" autocomplete="off" value="${esc(c.nome)}"><label class="field-label" for="co-p">Seu nome ou apelido</label><input class="input" id="co-p" data-cof="por" maxlength="40" autocomplete="off" value="${esc(c.por)}"></div>
+      <div class="card bx-c"><b>O que mostrar</b>${compSw('val', c.val, 'Quanto gastei', c.val ? (pjGasto(p) > 0 ? 'Vai o total e cada parte da viagem.' : 'Ainda não há gasto neste projeto.') : 'Ninguém vê preço nenhum.')}${t.opi || t.nota ? compSw('opi', c.opi, 'Opinião e anotações', 'O que você escreveu para quem vai.') : ''}
+        ${lg.length ? `<details class="co-d"><summary>Passeios: ${nl} de ${lg.length}</summary>${lg.map(x => compSw('item', !c.si.includes(x.id), esc(x.t), `dia ${x.k}${x.n ? ` · ${esc(x.n)}` : ''}`, x.id)).join('')}</details>` : '<p class="muted">Ainda não há passeio com dia no roteiro.</p>'}</div>
+      ${ft.length ? `<div class="card bx-c"><b>Fotos</b><p class="muted">Toque para tirar ou pôr.</p><div class="ct-g">${ft.map((f, i) => { const on = !c.sf.includes(f.f); return `<button class="${on ? '' : 'fora'}" aria-pressed="${on}" data-action="pj-comp-sw" data-k="foto" data-id="${esc(f.f)}" aria-label="${esc(f.t || `Foto ${i + 1}`)}">${u[f.f] ? `<img src="${esc(u[f.f])}" alt="">` : 'abrindo…'}<i>${on ? 'vai' : 'não vai'}</i></button>`; }).join('')}</div></div>` : ''}
+      ${ps.length ? `<div class="card bx-c"><b>Contatos</b><p class="muted">Vão nome, telefone e link. Libere só quem autorizou.</p>${ps.map(z => compSw('forn', c.forn[z.id], esc(z.n), esc([z.o, z.tel].filter(Boolean).join(' · ')), z.id)).join('')}</div>` : ''}
+      <div class="card bx-c"><b>Nunca vai</b><p class="muted">Saldo, contas, cartões, comprovantes, reservas, o dia em que você viaja e as anotações só para você.${foi ? '' : ' Como a viagem ainda não aconteceu, o mês também não vai.'}</p></div>
+      <button class="btn bx-cheio" data-action="pj-comp-ver" ${nl ? '' : 'disabled'}>Ver como fica</button>`;
+  }
+  function viewCompVer() { // prévia, antes de qualquer coisa sair do app
+    const p = pjPor(S.pjId); if (!p) return viewProjetos(); const m = compMonta(p), l = lkDo(p), com = !!S.coCom;
+    return `${topbar('Como fica', '', '', 'proj-comp')}<div class="seg ro-f"><button data-action="pj-comp-modo" data-v="0" class="${com ? '' : 'on'}" aria-pressed="${!com}">Quem não tem o app</button><button data-action="pj-comp-modo" data-v="1" class="${com ? 'on' : ''}" aria-pressed="${com}">Quem tem</button></div>
+      <div class="rb">${rbHtml(m.amostra, com ? m.cheio : null, S.pjUrl || {})}</div><button class="btn bx-cheio" data-action="pj-comp-ok">${l ? 'Atualizar o link' : 'Criar o link'}</button>`;
+  }
+  // a página de quem recebe. Os valores são de quem compartilhou, por isso não obedecem ao olho (data-ver)
+  const rbDias = n => n ? `${n} ${n === 1 ? 'dia' : 'dias'}` : '';
+  function rbHtml(A, C, u) {
+    const N = x => typeof x === 'number' && isFinite(x) ? x : null, tira = (l, v) => N(v) != null && l[v] ? l[v] : '', lug = (C && C.lugares || []).filter(x => x && x.t), nome = esc(A.nome || 'Roteiro'), quem = esc(A.por || 'Alguém'), mes = N(A.mes) && MESES[A.mes - 1] ? `${MESES[A.mes - 1]} de ${N(A.ano) || ''}` : '', clima = [tira(CT_CLIMA, A.clima), tira(CT_MOV, A.mov) && `lugar ${tira(CT_MOV, A.mov).toLowerCase()}`].filter(Boolean).join(', '), v = N(A.volta) != null && CT_VOLTA[A.volta];
+    const dias = [...new Set(lug.map(x => N(x.k) || 1))].sort((x, y) => x - y), velho = N(A.ano) && +hoje().slice(0, 4) - A.ano >= 2;
+    return `<div class="rb-c" aria-hidden="true">${ART.scn.viagem()}${ART.bich('oculos', 'chapeu', 'foto')}</div>
+      <h2 class="rb-t">${nome}</h2><p class="muted rb-p">Roteiro de ${quem}, feito com o Bichim</p>
+      <div class="card bx-c"><b>${[rbDias(N(A.dias)), `${N(A.nl) || lug.length} ${(N(A.nl) || lug.length) === 1 ? 'passeio' : 'passeios'}`].filter(Boolean).join(' · ')}</b><p class="muted">${A.foi ? [mes && `Foi em ${mes}`, clima].filter(Boolean).join('. ') + '.' : 'Viagem planejada, ainda não aconteceu.'}</p>${v ? tg(v) : ''}</div>
+      ${C ? `${C.opi ? `<div class="card bx-c"><b>O que ${quem} achou</b><p class="rb-x">${esc(C.opi)}</p></div>` : ''}
+        ${(C.fotos || []).length ? `<div class="card bx-c"><b>Fotos</b><div class="rb-f" tabindex="0" role="region" aria-label="Fotos, deslize para o lado">${C.fotos.map(f => u[f.f] ? `<figure><img src="${esc(u[f.f])}" alt="${esc(f.t || 'Foto da viagem')}">${f.t ? `<figcaption>${esc(f.t)}</figcaption>` : ''}</figure>` : '').join('') || '<p class="muted">Abrindo as fotos…</p>'}</div></div>` : ''}
+        ${dias.map(d => `<section class="ro-d"><div class="ro-t"><b>Dia ${d}</b></div>${lug.filter(x => (N(x.k) || 1) === d).map(x => { const ln = lkUrl(x.ln); return `<div class="ro-l"><time class="pe">${PE_D[x.pe] || '·'}</time><span><b>${esc(x.t)}</b>${x.n ? `<small>${esc(x.n)}</small>` : ''}${x.fz || x.re ? `<span class="tg-l">${tg(tgFez(x))}</span>` : ''}${ln ? `<a class="rb-ln" href="${esc(ln)}" target="_blank" rel="noopener noreferrer">Abrir o link</a>` : ''}</span></div>`; }).join('')}</section>`).join('')}
+        ${C.gastos && C.gastos.partes ? `<div class="card bx-c" data-ver><b>Quanto custou</b>${velho ? `<p class="muted">Preços de ${N(A.ano)}. Hoje podem estar mais altos.</p>` : ''}${C.gastos.partes.map(x => `<div class="rb-g"><span>${esc(x[0])}</span><span class="num">${fmtP(+x[1] || 0)}</span></div>`).join('')}<div class="rb-g"><b>Total</b><b class="num">${fmtP(+C.gastos.total || 0)}</b></div></div>` : ''}
+        ${(C.forn || []).length ? `<div class="card bx-c"><b>Contatos</b>${C.forn.map(z => `<div class="rb-z"><span><b>${esc(z.n)}</b>${z.o ? `<small>${esc(z.o)}</small>` : ''}${tira(CT_FORN, z.v) ? tg([CT_FORN[z.v], CT_VOLTA[z.v][1]]) : ''}</span>${ctIcones(z, z.n)}</div>`).join('')}</div>` : ''}
+        ${C.nota ? `<div class="card bx-c"><b>Anotações de ${quem}</b><p class="rb-x">${esc(C.nota)}</p></div>` : ''}`
+      : `${(A.lugares || []).length ? `<div class="card bx-c"><b>${A.lugares.length === 1 ? 'Um passeio' : `${A.lugares.length} passeios`} deste roteiro</b><ul class="rb-l">${A.lugares.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}${bxMini('maroto', '', 'cadeado', 'Daqui para baixo eu tranquei.', 'Com o app abrem os dias completos, as fotos, os contatos e as dicas.')}`}`;
+  }
+  // quem abriu o link sem estar logado
+  const rbSlug = () => (new URLSearchParams(location.search).get('r') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  async function renderPublico(slug) {
+    $('#nav').classList.add('hidden'); closeSheet(true); document.title = 'Roteiro no Bichim'; const el = $('#app'); let A;
+    try { A = await api.link.amostra(slug); } catch (e) { console.warn('roteiro', e); el.innerHTML = '<div class="login"><div class="box"><h1>Não consegui abrir</h1><p>Confira a internet e tente de novo.</p><button class="btn" onclick="location.reload()">Tentar de novo</button></div></div>'; return; }
+    el.innerHTML = !A ? '<div class="login"><div class="box"><h1>Este roteiro não está mais aqui</h1><p>Quem criou parou de compartilhar, ou o link veio incompleto. Peça o link de novo.</p></div></div>'
+      : `<div class="rb rb-fora">${rbHtml(A, null, {})}<button class="btn bx-cheio" id="rb-q">Quero copiar este roteiro</button><button class="btn ghost bx-cheio" id="rb-e">Já tenho o app</button></div>`;
+    if (!A) return; $('#rb-e').onclick = renderLogin;
+    $('#rb-q').onclick = () => openSheet(`<h2><span>Quero copiar</span><button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2><p>O Bichim ainda não abriu para todo mundo. Por enquanto, só copia quem já tem conta.</p><button class="btn bx-cheio" data-act="tenho">Já tenho conta</button>`, body => { body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'tenho') return renderLogin(); closeSheet(); }; });
+  }
+  function rbAbrir() { // logado, com ?r= no endereço
+    const s = rbSlug(); if (!s) return false; const u = new URLSearchParams(location.search); u.delete('r'); history.replaceState(null, '', location.pathname + (u.toString() ? '?' + u : '')); S.rb = { s }; go('rot-recebido'); return true;
+  }
+  async function rbCarregar(B) {
+    B.em = true; try { const r = await api.link.cheio(B.s); B.r = r || null; B.u = {}; if (r) { const f = (r.cheio.fotos || []).map(x => x.f); if (f.length) (await api.figurinha.urls(f)).forEach((x, i) => { B.u[f[i]] = x.signedUrl || ''; }); } } catch (e) { console.warn('roteiro recebido', e); if (B.r === undefined) B.erro = true; }
+    B.em = false; if (S.view === 'rot-recebido') render();
+  }
+  function viewRecebido() {
+    const B = S.rb, v = jeitoNovo() ? 'projetos' : 'mais'; if (B && B.r === undefined && !B.em && !B.erro) setTimeout(() => rbCarregar(B), 0);
+    const T = topbar('Roteiro recebido', '', '', v), cx = t => `${T}<div class="card empty" style="padding:18px">${t}</div>`;
+    if (!B) return cx('Abra o link que você recebeu.'); if (B.erro) return cx('Não consegui abrir. Confira a internet.<button class="btn ghost bx-cheio" data-action="pj-rb-de-novo">Tentar de novo</button>'); if (B.r === undefined) return cx('Abrindo o roteiro…');
+    if (!B.r) return cx('Este roteiro não está mais aqui. Quem criou parou de compartilhar.');
+    return `${T}<div class="rb">${rbHtml(B.r.amostra, B.r.cheio, B.u)}</div><button class="btn bx-cheio" data-action="pj-rb-copiar">Copiar para uma viagem minha</button>`;
+  }
+  function rbCopiarSheet() {
+    const { amostra: A, cheio: C } = S.rb.r, todos = C.lugares || [], xs = todos.filter(x => !(x.fz && !x.re)), n = Math.max(+A.dias || 1, ...xs.map(x => +x.k || 1));
+    openSheet(`${shTit('Copiar o roteiro')}<p class="muted">${xs.length === todos.length ? `Vêm os ${xs.length} passeios.` : `Vêm ${xs.length} passeios. Os que ${esc(A.por || 'a pessoa')} não recomenda ficam de fora.`} Depois é seu, e você muda o que quiser.</p><label class="field-label" for="cp-n">Nome da viagem</label><input class="input" id="cp-n" maxlength="60" autocomplete="off" value="${esc(A.nome || 'Viagem')}"><label class="field-label" for="cp-v">Quanto quer gastar no total</label><input class="input num" id="cp-v" inputmode="decimal" autocomplete="off" placeholder="0,00"><label class="field-label" for="cp-d">Dia da ida (se já souber)</label><input class="input" type="date" id="cp-d"><button class="btn bx-cheio" data-act="ok">Copiar</button>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act !== 'ok') return closeSheet();
+        const nome = $('#cp-n', body).value.trim(), total = r2(parseMoney($('#cp-v', body).value)), ini = $('#cp-d', body).value || null; if (!nome) return toast('Dê um nome para a viagem'); if (!(total > 0)) return toast('Digite quanto quer gastar no total');
+        const nid = () => uuid().slice(0, 8), id = nid(), h = { id, mod: 'viagem', criado: hoje(), guardado: [], ex: { on: [], it: {} }, itens: [], nome, total, partes: ART.MD.viagem.c.map(x => ({ id: nid(), n: x, v: 0 })), ini, fim: ini ? addDays(ini, n - 1) : null, via: { para: String(A.nome || '').slice(0, 80) }, lig: { et: true, it: true, pe: true, no: true, ro: true },
+          rot: xs.map(x => ({ id: nid(), t: String(x.t).slice(0, 120), d: ini ? addDays(ini, (+x.k || 1) - 1) : null, h: '', pe: x.pe >= 0 && x.pe <= 2 ? x.pe : null, n: [ini ? '' : `Dia ${+x.k || 1}`, String(x.n || '')].filter(Boolean).join('. ').slice(0, 400), ln: lkUrl(x.ln) || '', tel: '' })), pessoas: (C.forn || []).map(z => ({ id: nid(), n: String(z.n), tp: 'f', o: String(z.o || ''), tel: String(z.tel || ''), ln: lkUrl(z.ln) || '' })) };
+        b.disabled = true; if (!(await pjMudar(l => [h, ...l]))) { b.disabled = false; return; } closeSheet(); S.pjId = id; S.pjAba = 'roteiro'; go('projeto'); toast('Copiado. Agora é seu.'); };
+    });
+  }
+  const compTxt = (p, l) => `Olha o roteiro de ${l.amostra.nome} que eu fiz no Bichim:\n${lkEnd(l.slug)}`;
+  async function compAcao(k, a, p) {
+    const l = p && lkDo(p);
+    switch (k) {
+      case 'pj-comp': return go('proj-comp');
+      case 'pj-comp-ver': S.coCom = false; return go('proj-comp-ver');
+      case 'pj-comp-modo': S.coCom = a.dataset.v === '1'; return render();
+      case 'pj-comp-sw': { const t = a.dataset.k, id = a.dataset.id, c = compDe(p), vira = xs => xs.includes(id) ? xs.filter(x => x !== id) : [...xs, id]; if (t === 'val' || t === 'opi') c[t] = !c[t]; else if (t === 'foto') c.sf = vira(c.sf); else if (t === 'item') c.si = vira(c.si); else c.forn = { ...c.forn, [id]: !c.forn[id] }; const ab = !!$('.co-d[open]'); await pjEditar(p.id, q => { q.comp = c; }); if (ab && $('.co-d')) $('.co-d').open = true; return; }
+      case 'pj-comp-ok': { a.disabled = true; const m = compMonta(p); try { await api.link.publicar(p.id, m.amostra, m.cheio); S.links = await api.link.meus(); } catch (e) { console.error(e); a.disabled = false; return toast('Não consegui criar o link: ' + (e.message || e)); } go('proj-comp'); return toast(l ? 'Link atualizado' : 'Link criado. Agora é só mandar.'); }
+      case 'pj-comp-copiar': try { await navigator.clipboard.writeText(lkEnd(l.slug)); toast('Link copiado'); } catch (e) { toast('Não consegui copiar. Mande pelo WhatsApp.'); } return;
+      case 'pj-comp-zap': window.open('https://wa.me/?text=' + encodeURIComponent(compTxt(p, l)), '_blank', 'noopener'); return;
+      case 'pj-comp-parar': if (!a.dataset.ok) { a.dataset.ok = 1; a.textContent = 'Toque para confirmar'; return; } a.disabled = true; try { await api.link.parar(l.slug); S.links = await api.link.meus(); } catch (e) { a.disabled = false; return toast('Não consegui parar: ' + (e.message || e)); } render(); return toast('Pronto. O link não abre mais.');
+      case 'pj-rb-copiar': return rbCopiarSheet();
+      case 'pj-rb-de-novo': S.rb = { s: S.rb.s }; return render();
+    }
+  }
+  document.addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.cof, p = f && pjPor(S.pjId); if (!p) return; const v = e.target.value.trim(), c = compDe(p); if (!v) { e.target.value = c[f]; return toast('Este campo não pode ficar vazio'); } c[f] = v; pjEditar(p.id, q => { q.comp = c; }); });
   // ---------- notas: o comprovante do próprio lançamento ----------
   const pjPagos = p => pjJunta(pjLancs(p).filter(l => l.tipo === 'despesa' && (l.pago || tagCartao(l))));
   const papelNota = ok => `<svg viewBox="0 0 44 50" aria-hidden="true"><path d="M6 3h32v44l-5-4-6 4-5-4-6 4-5-4-5 4Z" fill="${ok ? '#fff' : 'none'}" stroke="${ok ? '#141414' : 'currentColor'}" stroke-width="2.5" stroke-linejoin="round" ${ok ? '' : 'stroke-dasharray="4 4"'}/>${ok ? '<path d="M12 12h20M12 19h20M12 26h12" stroke="#9aa7b5" stroke-width="2.5"/><path d="m24 34 4 4 8-9" fill="none" stroke="#1c7a3b" stroke-width="3.5"/>' : '<path d="M22 17v14M15 24h14" stroke="currentColor" stroke-width="3"/>'}</svg>`;
@@ -2338,7 +2460,7 @@
     if (S.pjUrlEm && Date.now() - S.pjUrlEm > 45 * 6e4) S.pjUrl = {};
     const u = S.pjUrl = S.pjUrl || {}, faltam = [...p.ex.on.flatMap(e => p.ex.it[e] || []), ...ctFotos(p)].map(i => i.f).filter(f => f && !(f in u)); if (!faltam.length) return;
     faltam.forEach(f => { u[f] = ''; }); // não pede duas vezes
-    try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto' || S.view === 'proj-contar') render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
+    try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto' || /^proj-(contar|comp)/.test(S.view)) render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
   }
   const shTit = t => `<h2><span>${t}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
   function pjItemSheet(p, e, idx) {
@@ -2487,7 +2609,7 @@
       case 'pj-extra': return pjEditar(p.id, q => { const e = a.dataset.e; q.ex.on = q.ex.on.includes(e) ? q.ex.on.filter(x => x !== e) : pjModelo(q).x.map(x => x[0]).filter(x => x === e || q.ex.on.includes(x)); });
       case 'pj-item': return pjItemSheet(p, a.dataset.e, a.dataset.i);
       case 'pj-feito': return pjEditar(p.id, q => { const i = (q.ex.it[a.dataset.e] || [])[+a.dataset.i]; if (i) i.k = !i.k; });
-      default: if (/^pj-(rot|rt|ct)/.test(k)) return rotAcao(k, a, p); if (/^pj-/.test(k)) return pjCresceAcao(k, a, p);
+      default: if (/^pj-(comp|rb)/.test(k)) return compAcao(k, a, p); if (/^pj-(rot|rt|ct)/.test(k)) return rotAcao(k, a, p); if (/^pj-/.test(k)) return pjCresceAcao(k, a, p);
     }
   }
   document.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.pjf; if (f && S.pjD) S.pjD[f] = ev.target.value; const g = ev.target.dataset && ev.target.dataset.pji; if (g && S.pjIt) S.pjIt[g] = ev.target.value; });
