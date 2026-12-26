@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.72.0';
+  const VERSION = '2.73.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -190,7 +190,30 @@
       async sinal() { try { await comPrazo(fetch(CFG.SUPABASE_URL + '/auth/v1/health', { headers: { apikey: CFG.SUPABASE_KEY }, cache: 'no-store' }), 6000); if (!uid) return true; const { data } = await comPrazo(sb.auth.getSession(), 35000); return !!data.session; } catch (e) { return false; } }, // há rede e o login já se renovou
       onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => { const antes = uid; uid = s?.user?.id || (ev !== 'SIGNED_OUT' && guardado()?.id) || null; if (uid !== antes) { prefP = null; renovou = false; } cb(ev, s?.user || null); }); },
       async signIn(email, password) { const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; uid = data.user.id; return data.user; },
-      async signOut() { const { error } = await sb.auth.signOut(); if (error) { localStorage.removeItem('fin-auth'); location.reload(); } }, // sem internet, sai pelo menos deste aparelho
+      // aviso das contas no celular (supabase/009_avisos.sql e functions/avisos). Sem a tabela, a opção não aparece.
+      avisos: {
+        async pode() { const { error } = await sb.from('avisos_aparelhos').select('id').limit(1); if (error && !semTabela(error)) throw error; return !error; },
+        async este() { const a = store.get('fin_aviso', null); if (!a || a.u !== uid) return null; return (await q(sb.from('avisos_aparelhos').select('id,hora,valores').eq('id', a.id)))[0] || null; },
+        async chamar(body) { const { data, error } = await sb.functions.invoke('avisos', { body }); if (error) throw ehRede(error) || error.name === 'FunctionsFetchError' ? erroRede() : new Error('o servidor não respondeu. Tente mais tarde'); return data || {}; },
+        async ligar(o) {
+          const reg = await comPrazo(navigator.serviceWorker.ready, 8000), { chave } = await this.chamar({ acao: 'chave' }); if (!chave) throw new Error('o servidor não respondeu. Tente mais tarde');
+          const k = Uint8Array.from(atob(chave.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+          let s = await reg.pushManager.getSubscription();
+          if (s && s.options.applicationServerKey && String(new Uint8Array(s.options.applicationServerKey)) !== String(k)) { await s.unsubscribe(); s = null; }
+          s = s || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+          const j = s.toJSON(), id = await q(sb.rpc('avisos_ligar', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_hora: o.hora, p_valores: o.valores, p_fuso: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo', p_cfg: o.cfg }));
+          store.set('fin_aviso', { u: uid, id }); return { id, hora: o.hora, valores: o.valores };
+        },
+        mudar: (id, o) => q(sb.from('avisos_aparelhos').update(o).eq('id', id)),
+        async desligar() {
+          const a = store.get('fin_aviso', null); if (!a) return;
+          if (a.u === uid) await q(sb.from('avisos_aparelhos').delete().eq('id', a.id));
+          localStorage.removeItem('fin_aviso');
+          try { const s = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) { /* a linha já saiu do servidor */ }
+        },
+        teste(id) { return this.chamar({ acao: 'teste', id }); }
+      },
+      async signOut() { try { await comPrazo(this.avisos.desligar(), 5000); } catch (e) { console.warn('aviso', e); } const { error } = await sb.auth.signOut(); if (error) { localStorage.removeItem('fin-auth'); location.reload(); } }, // sem internet, sai pelo menos deste aparelho
       resetPw: email => q(sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })),
       updatePw: password => q(sb.auth.updateUser({ password })),
       seed: () => q(sb.rpc('criar_dados_iniciais')),
@@ -422,6 +445,7 @@
       async signIn() { return { id: 'demo' }; },
       async signOut() { localStorage.removeItem(KEY); location.reload(); },
       conta: { async pode() { return true; }, async apagar(email, senha, passo) { passo('Apagando a conta…'); localStorage.removeItem(KEY); } },
+      avisos: { async pode() { return true; }, async este() { return store.get('fin_demo_aviso', null); }, async ligar(o) { const a = { id: 'demo', hora: o.hora, valores: o.valores }; store.set('fin_demo_aviso', a); return a; }, async mudar(id, o) { store.set('fin_demo_aviso', { ...store.get('fin_demo_aviso', {}), ...o }); }, async desligar() { localStorage.removeItem('fin_demo_aviso'); }, async teste() { return { ok: true }; } },
       async resetPw() {}, async updatePw() {},
       async seed() {},
       async gerarFixas(ate) {
@@ -978,7 +1002,7 @@
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
     else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo'].includes(v)) S.view = v;
     if (jeitoNovo()) { const d = v === 'caixaobra' && recurso('obra'); S.caixa = d ? 'obra' : 'pessoal'; if (d) { S.view = 'lancamentos'; S.lancMes = S.atual; } }
-    if (!rbAbrir()) render(); rtConvite();
+    if (!rbAbrir()) render(); rtConvite(); avAtualiza();
   }
 
   async function refresh(keepMes = true) {
@@ -1060,6 +1084,7 @@
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
     if (S.view === 'mais' && S.podeApagar === undefined) { S.podeApagar = false; api.conta.pode().then(v => { if (v) { S.podeApagar = true; if (S.view === 'mais') render(); } }).catch(() => { S.podeApagar = undefined; }); }
+    if (['mais', 'agenda'].includes(S.view) && S.podeAviso === undefined) { S.podeAviso = false; api.avisos.pode().then(async v => { if (!v) return; S.av = await api.avisos.este(); S.podeAviso = true; if (['mais', 'agenda'].includes(S.view)) render(); }).catch(() => { S.podeAviso = undefined; }); }
     if (S.view === 'fechar') mountFechar();
     if (S.view === 'album') mountAlbum();
     if (S.view === 'importar') mountImportar();
@@ -4236,10 +4261,66 @@
         <div class="ag-leg"><span><i class="out"></i>a pagar</span><span><i class="in"></i>a receber</span><span><i class="late"></i>atrasado</span><span><i class="ok"></i>pago</span></div>
       </div>
       <div class="ag-tot"><span>Falta pagar <b class="num neg">${fmt(aPagar)}</b></span><span>Falta receber <b class="num pos">${fmt(aReceber)}</b></span></div>
+      ${S.podeAviso ? `<button class="ag-av" data-action="aviso-cel"><span aria-hidden="true">📲</span><span><b>Aviso no celular</b><small>${avResumo()}</small></span><em>${S.av ? 'mudar' : 'ligar'} ›</em></button>` : ''}
       <button class="btn ag-btn" data-action="ag-ics">🗓️ Levar para a agenda do celular</button>
       <div class="faint" style="font-size:11.5px;margin:6px 4px 0;line-height:1.5">Leva o que ainda vai vencer nos próximos 4 meses, com lembrete às 9h da véspera. No iPhone, toque em "Adicionar todos". No Android, abra o arquivo com o Google Agenda. Pode repetir quando quiser: os eventos são atualizados, não duplicam.</div>
       ${S.agDia ? `<div class="section-title">${fmtCurto(S.agDia)} <button data-action="ag-dia" data-d="${S.agDia}">Ver o mês todo</button></div>` : '<div class="section-title">Vencimentos do mês</div>'}
       ${corpo}`;
+  }
+
+  // ---------- v2.73 aviso das contas no celular: segunda e quinta, no máximo ----------
+  const avHora = h => `${h}h`;
+  const avResumo = () => S.av ? `Ligado · segunda e quinta, às ${avHora(S.av.hora)}` : 'As contas da semana, no máximo 2 avisos por semana';
+  // o que o servidor precisa saber para não contar a obra nem o que não é gasto
+  const avCfg = () => { const m = catMap(), ob = [...obraIds()], ne = S.cats.filter(c => (topCat(c, m) || {}).tipo === 'neutro').map(c => c.id); return { obra_cat: ob, fora_cat: [...new Set([...ob, ...ne])], fora_conta: S.contas.filter(c => contaObra(c.id)).map(c => c.id), cartoes: Object.fromEntries(listaCartoes().map(c => [c.etiqueta, c.nome])) }; };
+  const AV_EX = v => [['Segunda', v ? 'Sua semana: 3 contas até domingo, R$\u00a0935,00' : 'Sua semana: 3 contas até domingo', v ? 'seg: Condomínio R$\u00a0720,00 · qua: Luz R$\u00a095,00 · sex: Internet R$\u00a0120,00' : 'seg: Condomínio · qua: Luz · sex: Internet', v ? 'Semana passada: R$\u00a0410,00 de gastos, menos que na anterior.' : 'Semana passada: gastou menos que na anterior.'],
+    ['Quinta, só se ainda faltar', v ? 'Ainda vence 1 conta até domingo, R$\u00a0120,00' : 'Ainda vence 1 conta até domingo', v ? 'sex: Internet R$\u00a0120,00' : 'sex: Internet', '']];
+  function avisoSheet() {
+    const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), instalado = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const da = api.demo || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window), perm = () => api.demo ? 'granted' : Notification.permission;
+    if (S.av && da && perm() !== 'granted') S.av = null;
+    const D = { hora: S.av ? S.av.hora : 8, valores: !!(S.av && S.av.valores) };
+    openSheet('', body => {
+      const sw = on => `<span class="switch ${on ? 'on' : ''}"></span>`;
+      const des = () => {
+        const on = !!S.av, horas = [7, 8, 9, 12, 18, 20], falta = !da ? (iphone && !instalado ? `<p>No iPhone, o aviso só funciona com o Bichim na tela de início. No Safari, toque em <b>Compartilhar</b> e em <b>Adicionar à Tela de Início</b>. Depois abra por lá e volte aqui.</p>` : `<p>${iphone ? 'Este iPhone precisa do iOS 16.4 ou mais novo.' : 'Este navegador não recebe avisos.'}</p>`)
+          : perm() === 'denied' ? `<p>Os avisos do Bichim estão bloqueados neste aparelho. ${iphone ? 'Abra <b>Ajustes</b>, <b>Notificações</b>, <b>Bichim</b> e ligue <b>Permitir Notificações</b>.' : 'Libere as notificações deste site nas configurações do navegador.'} Depois volte aqui.</p>` : '';
+        body.innerHTML = `${shTit('Aviso no celular')}
+          <p class="muted" style="margin:0 0 12px">As contas da semana chegam sem você abrir o app. São no máximo 2 avisos por semana, e nenhum quando não tem conta vencendo.</p>
+          <div class="av-ex" aria-label="Exemplo do aviso">${AV_EX(D.valores).map(([q, t, l, m]) => `<small class="av-q">${q}</small><div class="av-n"><img src="icons/icon-192.png" alt=""><div><b data-ver>${t}</b><span data-ver>${l}</span>${m ? `<span data-ver>${m}</span>` : ''}</div></div>`).join('')}</div>
+          ${falta ? `<div class="card av-falta">${falta}</div>` : `
+          <div class="field-label"><span>Que horas?</span></div><div class="chips wrap" style="padding-top:0">${(horas.includes(D.hora) ? horas : [...horas, D.hora].sort((a, b) => a - b)).map(h => `<button class="chip ${h === D.hora ? 'on' : ''}" aria-pressed="${h === D.hora}" data-h="${h}">${avHora(h)}</button>`).join('')}</div>
+          <button class="pl-av" role="switch" aria-checked="${D.valores}" data-act="valores"><span><b>Mostrar os valores</b><small>${D.valores ? 'Quem vir a tela bloqueada vê os valores.' : 'Só o nome das contas aparece na tela bloqueada.'}</small></span>${sw(D.valores)}</button>
+          ${on ? `<button class="btn bx-cheio" data-act="teste" style="margin-top:14px">Mandar um aviso de teste</button><button class="btn ghost bx-cheio" data-act="desligar" style="margin-top:8px">Desligar neste aparelho</button>` : '<button class="btn bx-cheio" data-act="ligar" style="margin-top:14px">Ligar neste aparelho</button>'}`}`;
+      };
+      des();
+      const mudar = async (k, v) => {
+        const antes = D[k]; D[k] = v; des(); if (!S.av) return;
+        try { await api.avisos.mudar(S.av.id, { [k]: v }); S.av = { ...S.av, [k]: v }; render(); } catch (e) { D[k] = antes; if (body.isConnected) des(); toast('Não consegui mudar: ' + (e.message || e)); }
+      };
+      body.onclick = async ev => {
+        const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
+        if (a === 'fechar') return closeSheet();
+        if (b.dataset.h) return mudar('hora', +b.dataset.h);
+        if (a === 'valores') return mudar('valores', !D.valores);
+        if (!a) return; const txt = b.textContent; b.disabled = true;
+        try {
+          if (a === 'ligar') {
+            b.textContent = 'Ligando…'; if (!api.demo && await Notification.requestPermission() !== 'granted') { des(); return toast('Sem a permissão, o aviso não chega'); }
+            S.av = await api.avisos.ligar({ ...D, cfg: avCfg() }); render(); des(); return toast('Aviso ligado. Mande um de teste para conferir.');
+          }
+          if (a === 'desligar') { b.textContent = 'Desligando…'; await api.avisos.desligar(); S.av = null; render(); des(); return toast('Aviso desligado neste aparelho'); }
+          if (a === 'teste') { b.textContent = 'Mandando…'; const r = await api.avisos.teste(S.av.id); if (r.erro === 'aparelho') { S.av = null; render(); des(); return toast('Este aparelho parou de receber. Ligue de novo.'); } toast(r.ok ? 'Mandei. Deve chegar em alguns segundos.' : r.erro === 'espere' ? 'Espere meio minuto para mandar outro' : 'O aviso não saiu. Tente mais tarde.'); }
+        } catch (e) { console.error(e); toast('Não consegui: ' + (e.message || e)); }
+        if (b.isConnected) { b.disabled = false; b.textContent = txt; }
+      };
+    });
+  }
+  // uma vez por dia, conta ao servidor se mudou alguma categoria, conta ou cartão
+  async function avAtualiza() {
+    const a = store.get('fin_aviso', null); if (api.demo || !a || a.u !== S.user.id || netFora()) return;
+    const c = avCfg(), t = hoje() + JSON.stringify(c); if (a.t === t) return;
+    try { await api.avisos.mudar(a.id, { cfg: c }); store.set('fin_aviso', { ...a, t }); } catch (e) { console.warn('aviso', e); }
   }
 
   const icsTxt = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -6909,6 +6990,7 @@
         row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"'),
         row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"'),
         row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"'),
+        S.podeAviso ? row('📲', 'Aviso no celular', avResumo(), 'data-action="aviso-cel"') : '',
         row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')]],
       organizar: ['🗂️', 'Organizar', 'Categorias, extrato, fechar o mês e cópia', () => [
         row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"'),
@@ -8916,6 +8998,7 @@
         await api.signOut(); break;
       }
       case 'net-ver': netSheet(); break;
+      case 'aviso-cel': avisoSheet(); break;
       case 'trava': travaTrocar(); break;
       case 'apagar-conta': apagarContaSheet(); break;
     }
@@ -8932,5 +9015,6 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
   if (api.net) netLigar();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.ir === 'agenda' && S.ready) { closeSheet(true); S.agMes = null; S.agDia = null; go('agenda'); } });
   boot().then(() => { if (S.ready && api.net && api.net.fila().length) netTentar(); });
 })();
