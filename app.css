@@ -1867,3 +1867,11 @@ body.com-net .toast { bottom: calc(var(--nav-h) + var(--safe-b) + 56px); }
 .fila-m { font-weight: 700; color: var(--amber); }
 .net-l { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
 .net-l > div { flex: 1; min-width: 0; } .net-l small { display: block; color: var(--muted); } .net-l small.neg { color: var(--red); }
+
+/* v2.73 aviso no celular */
+.ag-av { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin: 0 0 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+.ag-av > span:first-child { font-size: 22px; } .ag-av > span:nth-child(2) { flex: 1; min-width: 0; } .ag-av small { display: block; color: var(--muted); font-size: 13px; } .ag-av em { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.av-ex { background: #22382d; border-radius: 16px; padding: 10px 12px 12px; margin-bottom: 12px; }
+.av-q { display: block; color: #d9e6de; font-size: 12px; margin: 4px 4px 6px; } .av-n + .av-q { margin-top: 12px; }
+.av-n { display: flex; gap: 10px; background: #f4f6f4; color: #15201a; border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; } .av-n img { width: 34px; height: 34px; border-radius: 8px; flex: none; } .av-n span { display: block; }
+.av-falta p { margin: 0; line-height: 1.5; }
