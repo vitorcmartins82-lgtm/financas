@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.66.0';
+  const VERSION = '2.67.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -264,6 +264,21 @@
         salvarEu: (casa, patch) => q(sb.from('casa_membros').update(patch).eq('casa_id', casa).eq('user_id', uid)),
         sair: casa => q(sb.from('casa_membros').delete().eq('casa_id', casa).eq('user_id', uid))
       },
+      // v2.67 Roteiro de viagem a dois: tabelas roteiros/roteiro_* (supabase/006_roteiro.sql). Só dia, hora, passeio, anotação e link; valor e código de reserva nunca vão.
+      roteiro: {
+        async meus() { const ms = await q(sb.from('roteiro_membros').select('roteiro_id,user_id,nome,entrou_em').order('entrou_em')); if (!ms.length) return []; const rs = await q(sb.from('roteiros').select('*')); return rs.map(r => ({ ...r, eu: uid, membros: ms.filter(m => m.roteiro_id === r.id) })); },
+        itens: id => q(sb.from('roteiro_itens').select('*').eq('roteiro_id', id).order('criado_em').order('id')),
+        criar: o => q(sb.rpc('roteiro_criar', { p_proj: o.proj, p_nome: o.nome, p_para: o.para, p_ini: o.ini, p_fim: o.fim, p_meu_nome: o.meu })),
+        entrar: (cod, meu) => q(sb.rpc('roteiro_entrar', { p_codigo: cod, p_meu_nome: meu })),
+        async codigo(id) { return (await q(sb.from('roteiro_convites').select('codigo').eq('roteiro_id', id).single())).codigo; },
+        dados: (id, o) => q(sb.from('roteiros').update(o).eq('id', id)),
+        incluir: (id, linhas) => q(sb.from('roteiro_itens').insert(linhas.map(x => ({ ...x, roteiro_id: id })))),
+        mudar: (item, o) => q(sb.from('roteiro_itens').update(o).eq('id', item)),
+        tirar: ids => q(sb.from('roteiro_itens').delete().in('id', ids)),
+        quero: (item, sim) => q(sb.rpc('roteiro_quero', { p_item: item, p_quero: sim })),
+        tirarPessoa: (id, quem) => q(sb.from('roteiro_membros').delete().eq('roteiro_id', id).eq('user_id', quem)),
+        apagar: id => q(sb.from('roteiros').delete().eq('id', id))
+      },
       banco: {
         async pode() { try { const { data } = await sb.auth.getUser(); return data?.user?.app_metadata?.pluggy === true; } catch (e) { return false; } },
         async sync(body = {}) { const { data, error } = await sb.functions.invoke('bancos', { body }); if (error) { let d = null; try { d = await error.context.json(); } catch (e) {} if (d) return d; throw error; } return data; },
@@ -431,6 +446,25 @@
         async urls(ps) { return ps.map(p => ({ path: p, signedUrl: fotos[p] || '' })); },
         async remove() {}
       },
+      roteiro: (() => { // no exemplo, a outra pessoa é o "Léo" e entra sozinha logo depois do convite
+        const R = () => (db.rots = db.rots || []), acha = id => R().find(r => r.id === id), it = id => R().flatMap(r => r.itens).find(x => x.id === id);
+        const linha = (x, quem) => ({ d: null, pe: null, h: '', n: '', ln: '', tel: '', fz: false, re: false, ref: null, ...x, id: uuid(), criado_por: quem, quer: [quem] });
+        return {
+          async meus() { return clone(R().map(({ itens, ...r }) => ({ ...r, eu: 'eu' }))); },
+          async itens(id) { return clone((acha(id) || { itens: [] }).itens); },
+          async criar(o) { let r = R().find(x => x.proj === o.proj && x.dono === 'eu'); if (!r) { r = { id: uuid(), dono: 'eu', proj: o.proj, nome: o.nome, para: o.para, ini: o.ini, fim: o.fim, cod: 'A1B2C3D4', membros: [{ user_id: 'eu', nome: o.meu }], itens: [] }; R().push(r); save(); } return clone(r); },
+          async entrar(cod, meu) { if (String(cod).length < 6) throw new Error('Código não encontrado'); const d = addDays(hoje(), 40), r = { id: uuid(), dono: 'bia', proj: 'x', nome: 'Natal a dois', para: 'Natal', ini: d, fim: addDays(d, 3), cod: '', membros: [{ user_id: 'bia', nome: 'Bia (exemplo)' }, { user_id: 'eu', nome: meu }], itens: [] }; r.itens.push(linha({ t: 'Ida: Passagem de avião', d, h: '08:10', ref: 'r:x:a' }, 'bia'), linha({ t: 'Passeio de camelo', d: addDays(d, 1), pe: 1, n: 'Fica nas dunas' }, 'bia')); R().push(r); save(); return clone(r); },
+          async codigo(id) { return acha(id).cod; },
+          async dados(id, o) { Object.assign(acha(id), o); save(); },
+          async incluir(id, ls) { acha(id).itens.push(...ls.map(x => linha(x, 'eu'))); save(); },
+          async mudar(i, o) { Object.assign(it(i), o); save(); },
+          async tirar(ids) { R().forEach(r => { r.itens = r.itens.filter(x => !ids.includes(x.id)); }); save(); },
+          async quero(i, sim) { const x = it(i); x.quer = x.quer.filter(u => u !== 'eu').concat(sim ? ['eu'] : []); save(); return x.quer; },
+          async tirarPessoa(id, quem) { const r = acha(id); if (quem === 'eu') db.rots = R().filter(x => x !== r); else r.membros = r.membros.filter(m => m.user_id !== quem); save(); },
+          async apagar(id) { db.rots = R().filter(r => r.id !== id); save(); },
+          async demoEntra(id) { const r = acha(id); if (r && r.membros.length < 2) { r.membros.push({ user_id: 'leo', nome: 'Léo (exemplo)' }); r.itens.push(linha({ t: 'Passeio de camelo', d: r.ini || null, pe: 1, n: 'Vi no Instagram' }, 'leo')); save(); } }
+        };
+      })(),
       casa: {
         async minha() { if (!db.casa) return null; const eu = db.casa.membros[0]; return clone({ ...db.casa, eu }); },
         async criar(nome, meu) { const parc = { casa_id: 'demo-casa', user_id: 'demo-parc', nome: 'Ludmilla (exemplo)', cats: [] }; db.casa = { id: 'demo-casa', nome: nome || 'Nossa casa', codigo: 'K7P2QX', membros: [{ casa_id: 'demo-casa', user_id: 'demo-eu', nome: meu || 'Eu', cats: [] }] }; db.casaParc = parc; save(); return clone(db.casa); },
@@ -607,6 +641,7 @@
     try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
+    try { S.rots = await api.roteiro.meus(); S.rotOff = false; } catch (e) { S.rotOff = !S.rots; S.rots = S.rots || []; } // sem a tabela, a parte de montar junto some
     if (!recurso('obra') && S.caixa !== 'pessoal') S.caixa = 'pessoal';
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
@@ -720,7 +755,7 @@
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
     else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo'].includes(v)) S.view = v;
     if (jeitoNovo()) { const d = v === 'caixaobra' && recurso('obra'); S.caixa = d ? 'obra' : 'pessoal'; if (d) { S.view = 'lancamentos'; S.lancMes = S.atual; } }
-    render();
+    render(); rtConvite();
   }
 
   async function refresh(keepMes = true) {
@@ -787,7 +822,7 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-item': viewProjItem, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-item': viewProjItem, oi: viewOi };
     if (jeitoNovo() && S.caixa !== 'pessoal' && !(S.caixa === 'obra' && OBRA_VIEWS.includes(S.view))) S.caixa = 'pessoal';
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
@@ -796,7 +831,7 @@
     const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
-    if (S.view === 'projeto' && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
+    if ((S.view === 'projeto' || S.view === 'proj-contar') && pjPor(S.pjId)) carregarPjFotos(pjPor(S.pjId));
     if (S.view === 'painel' || S.view === 'jogo') goiabalGuardar();
     if (S.view === 'lancamentos') mountLancamentos();
     if (S.view === 'previsao' && !S.prev) carregarPrevisao();
@@ -839,7 +874,7 @@
   // =====================================================================
   const ART = window.BICHIM_ART;
   const jeitoNovo = () => BICHIM && S.jeito === 'novo';
-  const VIEWS_PROJ = ['projetos', 'proj-novo', 'proj-montar', 'projeto', 'proj-extras', 'proj-etapa', 'proj-item'];
+  const VIEWS_PROJ = ['proj-contar', 'rot-junto', 'projetos', 'proj-novo', 'proj-montar', 'projeto', 'proj-extras', 'proj-etapa', 'proj-item'];
   const r2 = v => Math.round((+v || 0) * 100) / 100;
   const fmtP = v => { const n = r2(v); return n % 1 ? fmt(n) : fmt(n).replace(/,00$/, ''); }; // nos projetos, valor redondo sem centavos
   const pjTag = (l, k) => { const t = (l.etiquetas || []).find(x => x.startsWith(k + ':')); return t ? t.slice(k.length + 1) : null; };
@@ -928,11 +963,12 @@
     const at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
     return `${topbar('Projetos', 'Junte antes, gaste sem susto', `<button class="icon-btn" data-go="proj-novo" aria-label="Novo projeto">${ICON.plus}</button>`, jeitoNovo() ? '' : 'mais')}
       ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? E eu aqui de mala pronta.', 'Escolha um modelo, diga quanto quer gastar e pronto.')}
-      <div class="bx-lista">${at.map(pjCard).join('')}
+      <div class="bx-lista">${at.map(pjCard).join('')}${rotCartoes()}
         ${jeitoNovo() ? cartaoColchao() : ''}
         ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Casa do casal'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
         ${jeitoNovo() && recurso('obra') ? cartaoObraProj() : ''}
         <button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>Novo projeto</span></button></div>
+      ${rotEntrada()}
       ${enc.length ? `<div class="section-title">Encerrados</div><div class="bx-lista bx-enc">${enc.map(pjCard).join('')}</div>` : ''}
       ${(S.metas || []).length ? `<button class="pl-link" data-go="metas">🏆 Suas metas continuam em Metas ›</button>` : ''}`;
   }
@@ -1712,41 +1748,254 @@
         b.disabled = true; const rep = lidos.length - novos.length; if (await pjEditar(p.id, q => { comTel.forEach(x => { const y = convs(q).find(z => semAcento(z.n) === semAcento(x.n)); if (y && !y.tel) y.tel = x.tel; }); q.conv = [...convs(q), ...novos.map(x => ({ id: uuid().slice(0, 8), ...x, s: '' }))]; }, comTel.length ? `${novos.length ? `${novos.length} ${novos.length === 1 ? 'nome incluído' : 'nomes incluídos'} e ` : ''}${comTel.length} ${comTel.length === 1 ? 'telefone guardado' : 'telefones guardados'}` : `${novos.length} ${novos.length === 1 ? 'nome incluído' : 'nomes incluídos'}${rep ? `, ${rep} já ${rep === 1 ? 'estava' : 'estavam'} na lista` : ''}`)) closeSheet(); else b.disabled = false; };
     });
   }
-  // ---------- roteiro: cada dia da viagem, com as reservas já no lugar, e as ideias sem dia ----------
-  const SEM_D = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  // ---------- roteiro (v2.62, a dois desde a v2.67) ----------
+  // Sozinho: p.rot = [{ id, t, d, h, pe, n, i, ln, tel, fz, re }] e p.rm = { 'r:<item>:a': { fz, re } } para as reservas.
+  // A dois: os mesmos campos moram nas tabelas roteiro_* (S.rots, S.rtIt), e as reservas do dono entram como linhas com ref 'r:<item>:a|b'.
+  const SEM_D = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'], PE_D = ['Manhã', 'Tarde', 'Noite'], RT_COR = ['#ffb3c4', '#7ad3a8', '#9bc6ff', '#ffd23f', '#d9b8ff', '#ffc48a'];
+  const rtDe = p => p && !p.de && !S.rotOff ? (S.rots || []).find(r => r.dono === r.eu && r.proj === p.id) : p && p.de ? (S.rots || []).find(r => r.id === p.de) : null;
+  const rotDeOutro = () => (S.rots || []).filter(r => r.dono !== r.eu);
+  const rtPrim = n => String(n || '').trim().split(/\s+/)[0] || 'Alguém';
+  const rtNome = (R, u) => { const m = R.membros.find(x => x.user_id === u); return m ? rtPrim(m.nome) : 'quem saiu'; };
+  const rtOutros = R => R.membros.filter(m => m.user_id !== R.eu);
+  const rtLista = ns => ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} e ${ns[ns.length - 1]}`;
+  const rtAv = R => `<span class="rt-av" aria-hidden="true">${R.membros.map((m, i) => `<i style="--k:${RT_COR[i % 6]}">${esc(rtPrim(m.nome)[0].toUpperCase())}</i>`).join('')}</span>`;
+  const rtFalso = R => ({ id: null, de: R.id, mod: 'viagem', nome: R.nome, ini: R.ini, fim: R.fim, partes: [], itens: [], pessoas: [], rot: [], ex: { on: [], it: {} }, lig: {}, via: { para: R.para } }); // a viagem vista por quem foi convidado
+  const rtLinha = x => ({ id: x.id, t: x.t, d: x.d, h: (x.h || '').slice(0, 5), pe: x.pe, n: x.n, ln: x.ln, tel: x.tel, fz: x.fz, re: x.re, q: x.quer || [], ref: x.ref || '', i: /^i:/.test(x.ref || '') ? x.ref.slice(2) : '' });
+  const rtCampos = r => ({ d: r.d || null, h: r.h || '', pe: r.pe == null ? null : r.pe, t: String(r.t).slice(0, 120), n: String(r.n || '').slice(0, 400), ln: String(r.ln || '').slice(0, 700), tel: String(r.tel || '').slice(0, 30), fz: !!r.fz, re: !!r.re });
+  const rtPe = x => x.h ? (x.h < '12' ? 0 : x.h < '18' ? 1 : 2) : x.pe == null ? 3 : x.pe;
+  const rtOrdem = (x, y) => rtPe(x) - rtPe(y) || (x.h || '99').localeCompare(y.h || '99');
+  function resEventos(p) { // cada reserva guardada vira um ou dois pontos do roteiro
+    if (!lig(p).it) return []; const lk = new Set(rotItens(p).filter(r => r.d && r.i).map(r => r.i)), out = [];
+    pjItens(p).filter(i => i.res && !lk.has(i.id)).forEach(i => { const [a1, b1] = resTipo(p, i), x = i.res, fica = x.df && x.df !== x.d; if (x.d) out.push({ ref: `r:${i.id}:a`, d: x.d, h: x.h || '', t: fica || a1 !== 'Começa' ? `${a1}: ${i.t}` : i.t, n: x.end || '' }); if (fica) out.push({ ref: `r:${i.id}:b`, d: x.df, h: x.hf || '', t: `${b1}: ${i.t}`, n: '' }); });
+    return out;
+  }
+  const rotItens = p => { const R = rtDe(p); return R ? ((S.rtIt || {})[R.id] || { its: [] }).its.filter(x => !/^r:/.test(x.ref)) : p.rot || []; };
+  function rotPontos(p) { // tudo que aparece no roteiro, do mesmo jeito sozinho ou a dois
+    const R = rtDe(p); if (!R) return [...(p.rot || []), ...resEventos(p).map(x => ({ ...x, id: x.ref, ...((p.rm || {})[x.ref] || {}) }))];
+    const its = ((S.rtIt || {})[R.id] || { its: [] }).its; if (p.de) return its;
+    const rs = Object.fromEntries(its.filter(x => /^r:/.test(x.ref)).map(x => [x.ref, x]));
+    return [...rotItens(p), ...resEventos(p).map(x => ({ q: [], ...(rs[x.ref] || { id: x.ref }), ...x }))];
+  }
+  async function rtCarregar(R, calado) {
+    const c = S.rtIt = S.rtIt || {}, k = c[R.id] = c[R.id] || { its: [] }, prim = !k.ok; if (k.em) return; k.em = true;
+    try {
+      let ls = await api.roteiro.itens(R.id); const p = R.dono === R.eu && pjPor(R.proj); k.its = ls.map(rtLinha); k.ts = Date.now(); k.ok = true; k.erro = '';
+      if (p) { // o dono leva as reservas e o nome da viagem para o roteiro dos dois
+        const v = viaDe(p).para || '', dd = { nome: p.nome.slice(0, 80), para: v.slice(0, 80), ini: p.ini || null, fim: p.fim || null };
+        if (Object.keys(dd).some(x => (R[x] || null) !== (dd[x] || null))) { await api.roteiro.dados(R.id, dd); Object.assign(R, dd); }
+        const quer = resEventos(p), tem = k.its.filter(x => /^r:/.test(x.ref)), sobra = tem.filter(x => !quer.some(y => y.ref === x.ref)), nv = quer.filter(x => !tem.some(y => y.ref === x.ref)), mud = quer.map(x => [x, tem.find(y => y.ref === x.ref)]).filter(([x, y]) => y && ['d', 'h', 't', 'n'].some(f => (x[f] || '') !== (y[f] || '')));
+        if (sobra.length) await api.roteiro.tirar(sobra.map(x => x.id)); if (nv.length) await api.roteiro.incluir(R.id, nv.map(x => ({ ...rtCampos(x), ref: x.ref }))); for (const [x, y] of mud) await api.roteiro.mudar(y.id, { d: x.d, h: x.h, t: x.t.slice(0, 120), n: x.n.slice(0, 400) });
+        if (sobra.length || nv.length || mud.length) k.its = (await api.roteiro.itens(R.id)).map(rtLinha);
+      }
+    } catch (e) { console.warn('roteiro', e); k.ts = Date.now(); k.erro = e.message || String(e); if (!calado && k.ok) toast('Não consegui atualizar o roteiro. Confira a internet.'); }
+    k.em = false; if (rtAberto() === R.id && (prim || !$('.sheet.show'))) render();
+  }
+  const rtAberto = () => { const R = S.view === 'rot-junto' ? (S.rots || []).find(r => r.id === S.rjId) : S.view === 'projeto' && S.pjAba === 'roteiro' ? rtDe(pjPor(S.pjId)) : null; return R ? R.id : null; };
+  // enquanto o roteiro está aberto, busca o que a outra pessoa mudou
+  setInterval(() => { const id = rtAberto(), R = id && S.ready && document.visibilityState === 'visible' && !$('.sheet.show') && S.rots.find(r => r.id === id); if (R && Date.now() - (((S.rtIt || {})[id] || {}).ts || 0) > 19000) rtAtualizar(R); }, 5000);
+  async function rtAtualizar(R) {
+    try { const l = await api.roteiro.meus(); S.rots = l; const n = l.find(x => x.id === R.id); if (!n) { if (S.view === 'rot-junto') { S.rjId = null; toast('Este roteiro não está mais com você.'); } return render(); } R = n; } catch (e) { return; }
+    rtCarregar(R, true);
+  }
+  // salva um ponto: sozinho no projeto, a dois na tabela
+  async function rotGravar(p, r, novo, extra, msg) { // extra(q) = o que muda junto no projeto do dono (item a reservar)
+    const R = rtDe(p); if (!R) return pjEditar(p.id, q => { if (extra) extra(q); q.rot = q.rot || []; const k = q.rot.findIndex(x => x.id === r.id); if (k >= 0) q.rot[k] = r; else q.rot.push(r); }, msg);
+    if (extra && !(await pjEditar(p.id, extra))) return false;
+    try { if (novo) await api.roteiro.incluir(R.id, [{ ...rtCampos(r), ref: r.i ? `i:${r.i}` : null }]); else await api.roteiro.mudar(r.id, rtCampos(r)); }
+    catch (e) { console.error(e); toast('Não consegui salvar: ' + (e.message || e)); return false; }
+    await rtJa(R); toast(msg); return true;
+  }
+  async function rtJa(R) { const k = (S.rtIt || {})[R.id]; for (let i = 0; k && k.em && i < 40; i++) await new Promise(z => setTimeout(z, 100)); await rtCarregar(R, true); render(); }
+  async function rotTirar(p, r) {
+    const R = rtDe(p); if (!R) return pjEditar(p.id, q => { q.rot = (q.rot || []).filter(x => x.id !== r.id); }, 'Tirado do roteiro', () => pjEditar(p.id, q => { q.rot = [...(q.rot || []), r]; }));
+    try { await api.roteiro.tirar([r.id]); } catch (e) { toast('Não consegui tirar: ' + (e.message || e)); return false; }
+    await rtJa(R); toast('Tirado do roteiro', 'Desfazer', async () => { try { await api.roteiro.incluir(R.id, [{ ...rtCampos(r), ref: r.ref || null }]); await rtJa(R); } catch (e) { toast('Não consegui desfazer: ' + (e.message || e)); } }); return true;
+  }
+  async function rotMarcar(p, x, m) { // fiz e recomendo
+    const R = rtDe(p), res = /^r:/.test(x.ref || '');
+    if (R) { try { let id = x.id; if (res && id === x.ref) { await rtJa(R); id = (S.rtIt[R.id].its.find(y => y.ref === x.ref) || {}).id; } if (!id) throw new Error('tente de novo'); await api.roteiro.mudar(id, m); await rtJa(R); return true; } catch (e) { toast('Não consegui salvar: ' + (e.message || e)); return false; } }
+    return pjEditar(p.id, q => { if (res) q.rm = { ...(q.rm || {}), [x.ref]: m }; else Object.assign((q.rot || []).find(y => y.id === x.id) || {}, m); });
+  }
+  const rotVolta = p => { const k = p.id || p.de, f = (S.rotF || {})[k]; return f == null ? !!p.fim_em || !!(p.fim && p.fim < hoje()) : !!f; };
+  const tgFez = x => !x.fz && !x.re ? ['Falta marcar', '#ffd23f'] : x.fz && x.re ? ['Fez e recomenda', '#7ad3a8'] : x.re ? ['Não fez, mas recomenda', '#9bc6ff'] : ['Fez, mas não recomenda', '#ffb3c4'];
+  const tg = ([t, c]) => `<span class="tg" style="--k:${c}">${esc(t)}</span>`;
   function viewRoteiro(p) {
-    const rot = p.rot || [], its = lig(p).it ? pjItens(p) : [], h = hoje(), ev = [], ligado = new Set(rot.filter(r => r.d && r.i).map(r => r.i));
-    rot.filter(r => r.d).forEach(r => ev.push({ d: r.d, h: r.h || '', r }));
-    its.filter(i => i.res && !ligado.has(i.id)).forEach(i => { const [a1, b1] = resTipo(p, i), x = i.res; if (x.d) ev.push({ d: x.d, h: x.h || '', i, t: x.df && x.df !== x.d || a1 !== 'Começa' ? `${a1}: ${i.t}` : i.t }); if (x.df && x.df !== x.d) ev.push({ d: x.df, h: x.hf || '', i, t: `${b1}: ${i.t}` }); });
-    const n = p.ini ? difDias(p.ini, p.fim || p.ini) + 1 : 0, todos = n && n <= 21 ? Array.from({ length: n }, (_, k) => addDays(p.ini, k)) : [], dias = [...new Set([...todos, ...ev.map(x => x.d)])].sort(), ideias = rot.filter(r => !r.d);
-    const roCt = (r, h) => { const c = ctIcones(r, r.t); return c ? `<div class="ro-c">${h}${c}</div>` : h; };
-    const nota = r => { const i = r.i && its.find(x => x.id === r.i), x = i && itInfo(p, i); return [r.n && esc(r.n), i && (x.feito ? '<span class="ok">pago</span>' : reservado(p, i, x) ? '<span class="ok">reservado</span>' : '<i class="ad">falta reservar</i>')].filter(Boolean).join(' · '); };
-    const linha = x => x.r ? roCt(x.r, `<button class="ro-l" data-action="pj-rot" data-id="${x.r.id}"><time>${x.h || '·'}</time><span><b>${esc(x.r.t)}</b>${nota(x.r) ? `<small>${nota(x.r)}</small>` : ''}</span></button>`) : `<button class="ro-l" data-action="pj-item-ver" data-id="${x.i.id}"><time>${x.h || '·'}</time><span><b>${esc(x.t)}</b><small>🎫 ${x.i.res.cod ? esc(x.i.res.cod) : 'reserva guardada'}</small></span></button>`;
-    return `${p.ini ? '' : '<div class="card bx-c"><b>Quando vai ser?</b><p class="muted">Com a ida e a volta eu abro um dia para cada passeio.</p><button class="btn bx-cheio" data-action="pj-via" style="margin-top:6px">Pôr as datas</button></div>'}
-      ${dias.map(d => { const xs = ev.filter(x => x.d === d).sort((x, y) => (x.h || '99').localeCompare(y.h || '99')), k = p.ini ? difDias(p.ini, d) + 1 : 0; return `<section class="ro-d ${d === h ? 'hoje' : ''}"><div class="ro-t"><b>${SEM_D[new Date(d + 'T12:00:00').getDay()]}, ${fmtCurto(d)}</b><small>${d === h ? 'hoje' : k > 0 && k <= n ? `dia ${k}` : ''}</small>${p.fim_em ? '' : `<button data-action="pj-rot" data-id="" data-d="${d}" aria-label="Incluir em ${fmtCurto(d)}">+ Incluir</button>`}</div>${xs.map(linha).join('')}</section>`; }).join('')}
-      <div class="section-title">Ideias sem dia${p.fim_em ? '' : '<button data-action="pj-rot" data-id="">+ Incluir</button>'}</div>
-      ${ideias.length ? `<div class="list">${ideias.map(r => { const c = ctIcones(r, r.t), b = `<button class="et-ln" data-action="pj-rot" data-id="${r.id}"><b>${esc(r.t)}</b><em>escolher o dia ›</em>${nota(r) ? `<small>${nota(r)}</small>` : ''}</button>`; return c ? `<div class="ps-ln">${b}${c}</div>` : b; }).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`;
+    const R = rtDe(p), volta = rotVolta(p), C = R && ((S.rtIt || {})[R.id] || {}), junto = R && R.membros.length > 1;
+    if (R && !C.ts && !C.em) setTimeout(() => rtCarregar(R), 0);
+    const fecho = !!p.fim_em, h = hoje(), its = lig(p).it ? pjItens(p) : [], pts = rotPontos(p), ev = pts.filter(x => x.d), ideias = pts.filter(x => !x.d);
+    const n = p.ini ? difDias(p.ini, p.fim || p.ini) + 1 : 0, todos = n && n <= 60 ? Array.from({ length: n }, (_, k) => addDays(p.ini, k)) : [], dias = [...new Set([...todos, ...ev.map(x => x.d)])].sort();
+    const ehRes = x => /^r:/.test(x.ref || ''), acao = x => ehRes(x) && !volta ? (p.de ? 'disabled' : `data-action="pj-item-ver" data-id="${x.ref.split(':')[1]}"`) : `data-action="${volta && x.d ? 'pj-rot-fez' : 'pj-rot'}" data-id="${esc(x.id)}"`;
+    const nota = x => { const i = x.i && its.find(y => y.id === x.i), z = i && itInfo(p, i); return [x.n && esc(x.n), ehRes(x) && (p.de ? `🎫 reserva de ${esc(rtNome(R, R.dono))}` : '🎫 reserva guardada'), i && !volta && (z.feito ? '<span class="ok">pago</span>' : reservado(p, i, z) ? '<span class="ok">reservado</span>' : '<i class="ad">falta reservar</i>')].filter(Boolean).join(' · '); };
+    const querem = x => { // a dois, antes de ir: ideia de um vira combinado quando todos querem
+      if (!junto || volta || ehRes(x)) return ''; const q = x.q.filter(u => R.membros.some(m => m.user_id === u)), eu = q.includes(R.eu), ok = q.length >= R.membros.length, falta = R.membros.filter(m => !q.includes(m.user_id) && m.user_id !== R.eu).map(m => rtPrim(m.nome));
+      return `<div class="ro-q">${ok ? tg(['Combinado', '#7ad3a8']) : tg([!q.length ? 'Ninguém quer ainda' : eu && q.length === 1 ? 'Ideia sua' : `Ideia de ${rtLista(q.filter(u => u !== R.eu).map(u => rtNome(R, u)))}`, '#ffd23f'])}${ok ? '' : eu ? `<small class="muted">esperando ${esc(rtLista(falta))}</small>` : `<button class="chip on" data-action="pj-rot-quero" data-id="${x.id}">${q.length ? 'Também quero' : 'Eu quero'}</button>`}</div>`; };
+    const hora = x => x.h ? `<time>${x.h}</time>` : `<time class="pe">${x.pe == null ? '·' : PE_D[x.pe]}</time>`;
+    const linha = x => { const b = `<button class="ro-l" ${acao(x)}>${hora(x)}<span><b>${esc(x.t)}</b>${nota(x) ? `<small>${nota(x)}</small>` : ''}${volta ? `<span class="tg-l">${tg(tgFez(x))}</span>` : ''}</span></button>`, c = ctIcones(x, x.t); return `<div class="ro-i">${c ? `<div class="ro-c">${b}${c}</div>` : b}${querem(x)}</div>`; };
+    if (R && !C.ok) return C.erro ? `<div class="card empty" style="padding:18px">Não consegui abrir o roteiro. Confira a internet.<button class="btn ghost bx-cheio" data-action="pj-rt-de-novo">Tentar de novo</button></div>` : '<div class="card empty" style="padding:18px">Abrindo o roteiro…</div>';
+    const espera = junto && !volta ? pts.filter(x => !ehRes(x) && !x.q.includes(R.eu)).length : 0;
+    const gente = S.rotOff || fecho && !R ? '' : !R ? (volta ? '' : `<div class="card bx-c"><b>Vai com alguém?</b><p class="muted">Vocês dois montam o mesmo roteiro, cada um no seu celular.</p><button class="btn ghost bx-cheio" data-action="pj-rt-abrir">Montar com alguém</button></div>`)
+      : `<div class="card bx-c rt-c">${rtAv(R)}<div><b>${junto ? `Você e ${esc(rtLista(rtOutros(R).map(m => rtPrim(m.nome))))}` : 'Falta a outra pessoa entrar'}</b><small>${junto ? (espera ? `${espera === 1 ? 'Uma ideia espera' : `${espera} ideias esperam`} a sua resposta.` : 'Os dois mexem no mesmo roteiro.'.replace('Os dois', R.membros.length > 2 ? 'Todos' : 'Os dois')) : 'Mande o convite pelo WhatsApp.'}</small></div><button class="chip" data-action="pj-rt-gente">${junto ? 'Ver' : 'Convidar'}</button></div>`;
+    const semMarca = volta ? ev.filter(x => !x.fz && !x.re).length : 0;
+    return `${n || ev.length ? `<div class="seg ro-f"><button data-action="pj-rot-fase" data-v="0" class="${volta ? '' : 'on'}" aria-pressed="${!volta}">Antes de ir</button><button data-action="pj-rot-fase" data-v="1" class="${volta ? 'on' : ''}" aria-pressed="${volta}">Depois que voltar</button></div>` : ''}${gente}
+      ${volta && ev.length ? `<p class="muted" style="margin:10px 4px">${semMarca ? 'Toque em cada passeio e diga se fez e se recomenda.' : 'Tudo marcado.'}</p>` : ''}
+      ${p.ini || p.de ? '' : '<div class="card bx-c"><b>Quando vai ser?</b><p class="muted">Com a ida e a volta eu abro um dia para cada passeio.</p><button class="btn bx-cheio" data-action="pj-via" style="margin-top:6px">Pôr as datas</button></div>'}
+      ${dias.map(d => { const xs = ev.filter(x => x.d === d).sort(rtOrdem), k = p.ini ? difDias(p.ini, d) + 1 : 0; return `<section class="ro-d ${d === h ? 'hoje' : ''}"><div class="ro-t"><b>${SEM_D[new Date(d + 'T12:00:00').getDay()]}, ${fmtCurto(d)}</b><small>${d === h ? 'hoje' : k > 0 && k <= n ? `dia ${k}` : ''}</small>${fecho ? '' : `<button data-action="pj-rot" data-id="" data-d="${d}" aria-label="Incluir em ${fmtCurto(d)}">+ Incluir</button>`}</div>${xs.map(linha).join('')}</section>`; }).join('')}
+      ${volta && !ideias.length ? '' : `<div class="section-title">${volta ? 'Ficou para a próxima' : 'Ideias sem dia'}${fecho || volta ? '' : '<button data-action="pj-rot" data-id="">+ Incluir</button>'}</div>
+      ${ideias.length ? `<div class="list">${ideias.map(x => { const c = ctIcones(x, x.t), q = querem(x), b = `<button class="et-ln" data-action="pj-rot" data-id="${x.id}"><b>${esc(x.t)}</b><em>escolher o dia ›</em>${nota(x) ? `<small>${nota(x)}</small>` : ''}</button>`; return c || q ? `<div class="ps-ln ro-id">${b}${c}${q}</div>` : b; }).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`}
+      ${volta && !p.de ? ctResumo(p) : ''}`;
   }
   function rotSheet(p, r, d0) {
-    const novo = !r, i = r && r.i && pjItens(p).find(x => x.id === r.i), it = lig(p).it; let pagar = false, tirar = false;
+    const R = rtDe(p), junto = R && R.membros.length > 1, volta = rotVolta(p), novo = !r, i = r && r.i && pjItens(p).find(x => x.id === r.i), it = lig(p).it; let pagar = false, tirar = false, pe = r && r.pe != null ? r.pe : null;
     openSheet(`${shTit(novo ? (d0 ? `Dia ${fmtCurto(d0)}` : 'Nova ideia') : 'Mudar')}${novo ? '' : ctBarra(r, r.t, { mandar: mandarTxt(r.t, { quando: r.d && quandoH(r.d, r.h), n: r.n, ln: r.ln, tel: r.tel }) })}<label class="field-label" for="ro-t">O que fazer</label><input class="input" id="ro-t" maxlength="80" autocomplete="off" placeholder="Ex.: passeio de buggy" value="${esc(r ? r.t : '')}">
+      <div class="field-label">Quando</div><div class="seg" role="group" aria-label="Parte do dia">${PE_D.map((x, k) => `<button data-pe="${k}">${x}</button>`).join('')}</div>
       <div class="grid2"><div><label class="field-label" for="ro-d">Dia (se já souber)</label><input class="input" type="date" id="ro-d" value="${esc(r ? r.d || '' : d0)}" ${p.ini ? `min="${p.ini}"` : ''} ${p.fim ? `max="${p.fim}"` : ''}></div><div><label class="field-label" for="ro-h">Hora</label><input class="input" type="time" id="ro-h" value="${esc(r && r.h || '')}"></div></div>
       <label class="field-label" for="ro-n">Anotação</label><textarea class="input" id="ro-n" maxlength="400" placeholder="Endereço, dica de quem já foi">${esc(r && r.n || '')}</textarea>${ctCampos(r)}
-      ${i ? '<button class="btn ghost bx-cheio" data-act="item">Ver orçamento e reserva</button>' : it ? `<button class="pl-av" role="switch" aria-checked="false" data-act="pagar"><span><b>Precisa reservar ou pagar</b><small>Entra na lista, em Passeios.</small></span><span class="switch"></span></button><div id="ro-pv" hidden><label class="field-label" for="ro-v">Quanto deve custar (se souber)</label><input class="input num" id="ro-v" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>` : ''}
-      <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">Salvar</button></div>${i ? '<p class="faint bx-nota">Tirar do roteiro não apaga a reserva nem os gastos.</p>' : ''}`, body => {
+      ${i ? '<button class="btn ghost bx-cheio" data-act="item">Ver orçamento e reserva</button>' : it && !volta ? `<button class="pl-av" role="switch" aria-checked="false" data-act="pagar"><span><b>Precisa reservar ou pagar</b><small>Entra na lista, em Passeios.</small></span><span class="switch"></span></button><div id="ro-pv" hidden><label class="field-label" for="ro-v">Quanto deve custar (se souber)</label><input class="input num" id="ro-v" inputmode="decimal" autocomplete="off" placeholder="0,00"></div>` : ''}
+      ${junto && !novo && !volta && r.q.includes(R.eu) ? '<button class="lk-mais chip" data-act="naoquero" style="margin-top:14px">Não quero mais</button>' : ''}
+      <div class="btn-row">${novo ? '' : '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>'}<button class="btn" data-act="ok">${junto && novo && !volta ? 'Dar a ideia' : 'Salvar'}</button></div>${i ? '<p class="faint bx-nota">Tirar do roteiro não apaga a reserva nem os gastos.</p>' : junto && !novo ? '<p class="faint bx-nota">O que você mudar aqui muda para todos.</p>' : ''}`, body => {
+      const desPe = () => $$('[data-pe]', body).forEach(b => { const on = +b.dataset.pe === ($('#ro-h', body).value ? rtPe({ h: $('#ro-h', body).value }) : pe) && (pe != null || !!$('#ro-h', body).value); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); desPe();
+      $('#ro-h', body).oninput = desPe;
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const ac = b.dataset.act;
         if (ac === 'fechar') return closeSheet();
+        if (b.dataset.pe) { const v = +b.dataset.pe; if ($('#ro-h', body).value && rtPe({ h: $('#ro-h', body).value }) !== v) $('#ro-h', body).value = ''; pe = pe === v ? null : v; return desPe(); }
         if (ac === 'item') { closeSheet(); return abrirItemPj(p, i.id); }
         if (ac === 'pagar') { pagar = !pagar; b.setAttribute('aria-checked', pagar); $('.switch', b).classList.toggle('on', pagar); $('#ro-pv', body).hidden = !pagar; return; }
-        if (ac === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await pjEditar(p.id, q => { q.rot = (q.rot || []).filter(x => x.id !== r.id); }, 'Tirado do roteiro', () => pjEditar(p.id, q => { q.rot = [...(q.rot || []), r]; }))) closeSheet(); else b.disabled = false; return; }
+        if (ac === 'naoquero') { b.disabled = true; if (await rotQuero(p, r.id, false)) closeSheet(); else b.disabled = false; return; }
+        if (ac === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } b.disabled = true; if (await rotTirar(p, r)) closeSheet(); else b.disabled = false; return; }
         const t = $('#ro-t', body).value.trim(); if (!t) return toast('Escreva o que fazer');
         const ct = lkLer(body); if (!ct) return;
-        const v = pagar ? parseMoney($('#ro-v', body).value) : 0, n = { ...(r || {}), id: r ? r.id : uuid().slice(0, 8), t, d: $('#ro-d', body).value || null, h: $('#ro-h', body).value, n: $('#ro-n', body).value.trim(), ...ct };
-        b.disabled = true;
-        if (await pjEditar(p.id, q => {
-          if (pagar) { let e = q.partes.find(x => /^passei/.test(semAcento(x.n))); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: 'Passeios', v: 0 }); n.i = uuid().slice(0, 8); q.itens = [...pjItens(q), { id: n.i, t, v: v > 0 ? r2(v) : 0, parte: e.id, n: '', k: false, tp: 's', q: '', ...ct }]; }
-          q.rot = q.rot || []; const k = q.rot.findIndex(x => x.id === n.id); if (k >= 0) q.rot[k] = n; else q.rot.push(n);
-        }, n.d ? `No roteiro do dia ${fmtCurto(n.d)}` : 'Ideia guardada')) closeSheet(); else b.disabled = false; };
+        const v = pagar ? parseMoney($('#ro-v', body).value) : 0, n = { ...(r || {}), id: r ? r.id : uuid().slice(0, 8), t, d: $('#ro-d', body).value || null, h: $('#ro-h', body).value, pe, n: $('#ro-n', body).value.trim(), ...ct }; if (n.h) n.pe = rtPe(n); if (novo && volta) n.fz = true;
+        b.disabled = true; const itId = pagar && uuid().slice(0, 8), criar = q => { let e = q.partes.find(x => /^passei/.test(semAcento(x.n))); if (!e) q.partes.push(e = { id: uuid().slice(0, 8), n: 'Passeios', v: 0 }); q.itens = [...pjItens(q), { id: itId, t, v: v > 0 ? r2(v) : 0, parte: e.id, n: '', k: false, tp: 's', q: '', ...ct }]; };
+        if (pagar && !(R && !novo)) n.i = itId;
+        if (await rotGravar(p, n, novo, pagar ? criar : null, n.d ? `No roteiro do dia ${fmtCurto(n.d)}` : 'Ideia guardada')) closeSheet(); else b.disabled = false; };
+    });
+  }
+  async function rotQuero(p, id, sim) {
+    const R = rtDe(p); if (!R) return false;
+    try { await api.roteiro.quero(id, sim); await rtJa(R); const x = S.rtIt[R.id].its.find(y => y.id === id); toast(!sim ? 'Tudo bem, tirei o seu sim' : x && R.membros.every(m => x.q.includes(m.user_id)) ? 'Combinado!' : 'Anotado: você também quer'); return true; } catch (e) { toast('Não consegui salvar: ' + (e.message || e)); return false; }
+  }
+  function rotFezSheet(p, x) {
+    const m = { fz: !!x.fz, re: !!x.re }, sw = (k, t, d) => `<button class="pl-av" role="switch" aria-checked="${m[k]}" data-k="${k}"><span><b>${t}</b><small>${d}</small></span><span class="switch ${m[k] ? 'on' : ''}"></span></button>`, res = /^r:/.test(x.ref || '');
+    openSheet(`${shTit(esc(x.t))}${sw('fz', rtDe(p) ? 'Fizemos' : 'Fiz', 'Foi feito de verdade nessa viagem.')}${sw('re', 'Recomendo', 'Vale até para o que não deu tempo de fazer.')}<div class="btn-row">${res ? '' : '<button class="btn ghost" data-act="mudar" style="flex:0 0 36%">Mudar</button>'}<button class="btn" data-act="ok">Salvar</button></div>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const k = b.dataset.k;
+        if (k) { m[k] = !m[k]; b.setAttribute('aria-checked', m[k]); $('.switch', b).classList.toggle('on', m[k]); return; }
+        if (b.dataset.act === 'mudar') { closeSheet(true); return rotSheet(p, x, ''); } if (b.dataset.act !== 'ok') return closeSheet();
+        b.disabled = true; if (await rotMarcar(p, x, m)) { closeSheet(); render(); } else b.disabled = false; };
+    });
+  }
+  // ---------- convite: quem monta junto ----------
+  const meuNome = () => (S.user && S.user.user_metadata && S.user.user_metadata.nome) || (S.casa && S.casa.eu && S.casa.eu.nome) || (api.demo ? 'Vitor' : '');
+  function rtAbrirSheet(p) {
+    openSheet(`${shTit('Montar com alguém')}<p class="muted">A outra pessoa entra com a conta dela e mexe no mesmo roteiro.</p><div class="card bx-c"><b>O que ela vê</b><p class="muted">Dias, horas, passeios, anotações, links e o endereço das reservas.</p><b style="display:block;margin-top:10px">O que ela não vê</b><p class="muted">Valores, orçamentos, código de reserva, comprovantes, contas e saldo.</p></div><label class="field-label" for="rt-n">Seu nome, como ela vai ver</label><input class="input" id="rt-n" maxlength="40" autocomplete="off" value="${esc(meuNome())}"><button class="btn bx-cheio" data-act="ok">Criar o convite</button>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act !== 'ok') return closeSheet();
+        const meu = $('#rt-n', body).value.trim(); if (!meu) return toast('Escreva o seu nome'); b.disabled = true; b.textContent = 'Um momento…'; let feito = null;
+        try {
+          const r = await api.roteiro.criar({ proj: p.id, nome: p.nome, para: viaDe(p).para || '', ini: p.ini || null, fim: p.fim || null, meu }); feito = r.id;
+          if (!(await api.roteiro.itens(r.id)).length && (p.rot || []).length) await api.roteiro.incluir(r.id, p.rot.map(x => ({ ...rtCampos(x), ref: x.i ? `i:${x.i}` : null })));
+          S.rots = await api.roteiro.meus(); const R = rtDe(p); await rtCarregar(R, true); render(); rtGenteSheet(p, R);
+        } catch (e) { console.error(e); if (feito) try { await api.roteiro.apagar(feito); } catch (x) {} b.disabled = false; b.textContent = 'Criar o convite'; toast('Não consegui criar: ' + (e.message || e)); } };
+    });
+  }
+  const rtConviteTxt = (R, cod) => `Vamos montar o roteiro de ${R.para || R.nome} juntos no Bichim?\n\nAbra: ${location.origin}${location.pathname}?viagem=${cod}\n\nSe pedir um código, é ${cod}. Ele vale para uma pessoa.`;
+  function rtGenteSheet(p, R) {
+    const dono = R.dono === R.eu; let fim = false; const tiraQ = {};
+    openSheet(`${shTit(dono ? 'Quem monta junto' : esc(R.nome))}<div class="list">${R.membros.map(m => `<div class="ps-ln"><div class="et-ln"><b>${esc(m.nome)}${m.user_id === R.eu ? ' (você)' : ''}</b>${m.user_id === R.dono ? '<em>criou a viagem</em>' : ''}</div>${dono && m.user_id !== R.eu ? `<span class="ps-ct"><button class="chip" data-tira="${m.user_id}">Tirar</button></span>` : ''}</div>`).join('')}</div>
+      ${dono && R.membros.length < 6 ? `<div class="card bx-c"><b>Convidar</b><p class="muted">O código vale para uma pessoa. Depois que ela entra, nasce outro.</p><div class="rt-cod" id="rt-cod">…</div><div class="btn-row"><button class="btn ghost" data-act="copiar" disabled>Copiar</button><button class="btn verde" data-act="zap" disabled>WhatsApp</button></div></div>` : ''}
+      <button class="btn ghost bx-cheio" data-act="fim">${dono ? 'Parar de montar junto' : 'Sair deste roteiro'}</button><p class="faint bx-nota">${dono ? 'O roteiro continua no seu projeto. Só a outra pessoa deixa de ver.' : 'O roteiro continua com quem criou.'}</p>`, body => {
+      let cod = ''; if (dono && $('#rt-cod', body)) api.roteiro.codigo(R.id).then(c => { cod = c; const el = $('#rt-cod', body); if (el) { el.textContent = c; $$('[data-act="copiar"],[data-act="zap"]', body).forEach(b => { b.disabled = false; }); } }).catch(() => { const el = $('#rt-cod', body); if (el) el.textContent = 'sem internet'; });
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const ac = b.dataset.act;
+        if (ac === 'fechar') return closeSheet();
+        if (ac === 'copiar') { try { await navigator.clipboard.writeText(rtConviteTxt(R, cod)); toast('Convite copiado. Agora é só colar.'); } catch (e) { toast('Não consegui copiar. Segure o dedo no código.'); } if (api.roteiro.demoEntra) api.roteiro.demoEntra(R.id); return; }
+        if (ac === 'zap') { window.open('https://wa.me/?text=' + encodeURIComponent(rtConviteTxt(R, cod)), '_blank', 'noopener'); if (api.roteiro.demoEntra) api.roteiro.demoEntra(R.id); return; }
+        if (b.dataset.tira) { if (!tiraQ[b.dataset.tira]) { tiraQ[b.dataset.tira] = 1; b.textContent = 'Confirmar?'; return; } b.disabled = true; try { await api.roteiro.tirarPessoa(R.id, b.dataset.tira); S.rots = await api.roteiro.meus(); closeSheet(); toast('Pronto, saiu do roteiro'); render(); } catch (e) { b.disabled = false; toast('Não consegui: ' + (e.message || e)); } return; }
+        if (ac === 'fim') { if (!fim) { fim = true; b.textContent = 'Toque para confirmar'; return; } b.disabled = true;
+          try {
+            if (dono) { // traz tudo de volta para o projeto antes de apagar o roteiro dos dois
+              const ls = (await api.roteiro.itens(R.id)).map(rtLinha), rm = {}, rot = []; ls.forEach(x => { if (/^r:/.test(x.ref)) { if (x.fz || x.re) rm[x.ref] = { fz: x.fz, re: x.re }; } else { const { q, ref, ...y } = x; rot.push({ ...y, id: y.id.slice(0, 8) }); } });
+              if (!(await pjEditar(p.id, q => { q.rot = rot; q.rm = { ...(q.rm || {}), ...rm }; }))) throw new Error('o projeto não salvou'); await api.roteiro.apagar(R.id);
+            } else await api.roteiro.tirarPessoa(R.id, R.eu);
+            S.rots = await api.roteiro.meus(); closeSheet(); toast(dono ? 'Agora o roteiro é só seu' : 'Você saiu do roteiro'); if (!dono) { S.rjId = null; go(jeitoNovo() ? 'projetos' : 'mais'); } else render();
+          } catch (e) { b.disabled = false; toast('Não consegui: ' + (e.message || e)); } } };
+    });
+  }
+  // quem recebeu o convite
+  function rtEntrarSheet(cod = '') {
+    openSheet(`${shTit('Entrar num roteiro')}<p class="muted">Alguém chamou você para montar uma viagem junto.</p><label class="field-label" for="re-cod">Código do convite</label><input class="input num" id="re-cod" maxlength="12" autocomplete="off" autocapitalize="characters" style="font-size:20px;letter-spacing:3px" value="${esc(cod)}"><label class="field-label" for="re-n">Seu nome, como a outra pessoa vai ver</label><input class="input" id="re-n" maxlength="40" autocomplete="off" value="${esc(meuNome())}"><button class="btn bx-cheio" data-act="ok">Entrar</button><p class="faint bx-nota">Vocês só dividem o roteiro. Seus gastos, contas e saldo continuam só seus.</p>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act !== 'ok') return closeSheet();
+        const c = $('#re-cod', body).value.trim(), n = $('#re-n', body).value.trim(); if (!c) return toast('Digite o código'); if (!n) return toast('Escreva o seu nome'); b.disabled = true;
+        try { const r = await api.roteiro.entrar(c, n); S.rots = await api.roteiro.meus(); closeSheet(); if (r.dono === (S.rots.find(x => x.id === r.id) || {}).eu) { toast('Este roteiro já é seu'); return go('projetos'); } S.rjId = r.id; go('rot-junto'); toast('Você entrou no roteiro'); }
+        catch (e) { b.disabled = false; toast(/não encontrado/i.test(e.message || '') ? 'Código não encontrado. Ele vale para uma pessoa: peça outro.' : 'Não consegui entrar: ' + (e.message || e)); } };
+    });
+  }
+  function rtConvite() { // abriu pelo link do convite
+    const u = new URLSearchParams(location.search), c = (u.get('viagem') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12); if (!c) return;
+    u.delete('viagem'); history.replaceState(null, '', location.pathname + (u.toString() ? '?' + u : '') + location.hash);
+    if (S.rotOff) return toast('Não consegui abrir o convite. Tente de novo mais tarde.'); rtEntrarSheet(c.toUpperCase());
+  }
+  const rotCartoes = () => rotDeOutro().map(r => `<button class="bx-pj" data-action="pj-rt-ver" data-id="${r.id}"><span class="bx-pj-c">${ART.scn.viagem().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(r.nome)}</b><small>Roteiro com ${esc(rtLista(rtOutros(r).map(m => rtPrim(m.nome))))}${r.ini ? `, ${plDia(r.ini)}` : ''}</small></span></button>`).join('');
+  const rotEntrada = () => S.rotOff ? '' : '<button class="pl-link" data-action="pj-rt-entrar">Recebi um convite de viagem ›</button>';
+  function viewRotJunto() {
+    const volta = jeitoNovo() ? 'projetos' : 'mais', R = rotDeOutro().find(r => r.id === S.rjId);
+    if (!R) return `${topbar('Viagem a dois', '', '', volta)}${rotDeOutro().length ? `<div class="bx-lista">${rotCartoes()}</div>` : '<div class="card bx-c"><b>Montar um roteiro com alguém</b><p class="muted">Cada um mexe no mesmo roteiro, do seu celular. Só o roteiro é dividido: gastos, contas e saldo continuam separados.</p></div>'}<button class="btn bx-cheio" data-action="pj-rt-entrar">Tenho um código</button>`;
+    const p = rtFalso(R), n = p.ini && p.fim ? difDias(p.ini, p.fim) + 1 : 0;
+    return `${topbar(esc(R.nome), p.ini ? `${plDia(p.ini)}${p.fim && p.fim !== p.ini ? ` a ${plDia(p.fim)} · ${n} dias` : ''}` : 'Sem data ainda', '', volta)}${viewRoteiro(p)}`;
+  }
+  async function rotAcao(k, a, p) {
+    const fora = S.view === 'rot-junto' && rotDeOutro().find(r => r.id === S.rjId); if (fora) p = rtFalso(fora); const ponto = () => rotPontos(p).find(r => String(r.id) === a.dataset.id);
+    switch (k) {
+      case 'pj-rot': return rotSheet(p, a.dataset.id ? ponto() : null, a.dataset.d || '');
+      case 'pj-rot-fez': { const x = ponto(); return x && rotFezSheet(p, x); }
+      case 'pj-rot-quero': a.disabled = true; if (!(await rotQuero(p, a.dataset.id, true))) a.disabled = false; return;
+      case 'pj-rot-fase': S.rotF = { ...(S.rotF || {}), [p.id || p.de]: +a.dataset.v }; return render();
+      case 'pj-rt-abrir': return rtAbrirSheet(p);
+      case 'pj-rt-gente': return rtGenteSheet(p, rtDe(p));
+      case 'pj-rt-entrar': return rtEntrarSheet();
+      case 'pj-rt-ver': S.rjId = a.dataset.id; return go('rot-junto');
+      case 'pj-rt-de-novo': { const R = rtDe(p); S.rtIt[R.id] = { its: [] }; return render(); }
+      case 'pj-ct': S.ctD = null; return go('proj-contar');
+      case 'pj-ct-op': { const D = ctRasc(p), f = a.dataset.f, v = +a.dataset.v; if (f === 'forn') D.forn = { ...D.forn, [a.dataset.id]: D.forn[a.dataset.id] === v ? null : v }; else D[f] = D[f] === v ? null : v; return render(); }
+      case 'pj-ct-foto': return ctFotoSheet(p, a.dataset.id);
+      case 'pj-ct-ok': a.disabled = true; if (await ctSalvar(p, 'Guardado')) { S.ctD = null; S.pjAba = 'roteiro'; go('projeto'); } else a.disabled = false; return;
+    }
+  }
+  // ---------- contar como foi (v2.67): p.conta = { mes, ano, clima, mov, volta, opi, nota, priv, forn: { pessoa: 0|1|2 }, fotos: [{ f, t }] } ----------
+  const CT_CLIMA = ['Só sol', 'Sol e pancadas de chuva', 'Choveu muito', 'Frio'], CT_MOV = ['Vazio', 'Normal', 'Lotado'], CT_VOLTA = [['Voltaria', '#7ad3a8'], ['Voltaria com ressalva', '#ffd23f'], ['Não voltaria', '#ffb3c4']];
+  const ctFotos = p => S.ctD && S.ctD.p === p.id ? S.ctD.fotos : (p.conta || {}).fotos || [];
+  function ctRasc(p) { // rascunho: o que a pessoa digita não se perde quando a tela redesenha
+    if (S.ctD && S.ctD.p === p.id) return S.ctD; const c = p.conta || {}, i = p.ini || hoje();
+    return S.ctD = { p: p.id, mes: +i.slice(5, 7), ano: +i.slice(0, 4), clima: null, mov: null, volta: null, opi: '', nota: '', priv: '', forn: {}, ...JSON.parse(JSON.stringify(c)), fotos: [...(c.fotos || [])] };
+  }
+  const ctSalvar = (p, msg) => { const { p: _, ...c } = ctRasc(p); return pjEditar(p.id, q => { q.conta = JSON.parse(JSON.stringify(c)); }, msg); };
+  function ctResumo(p) {
+    const c = p.conta; if (!c) return `<div class="card bx-c" style="margin-top:16px"><b>Conte como foi</b><p class="muted">Época, tempo, fotos, opinião e quem você contrataria de novo.</p><button class="btn bx-cheio" data-action="pj-ct">Contar como foi</button></div>`;
+    const nf = (c.fotos || []).length; return `<button class="card bx-c vi-c" data-action="pj-ct" style="margin-top:16px"><b>Como foi</b><span>${MESES[c.mes - 1]} de ${c.ano}${c.clima != null ? ` · ${CT_CLIMA[c.clima]}` : ''}</span>${c.volta != null ? `<span>${tg(CT_VOLTA[c.volta])}</span>` : ''}${c.opi ? `<span class="muted">${esc(c.opi.slice(0, 120))}${c.opi.length > 120 ? '…' : ''}</span>` : ''}${nf ? `<small class="muted">${nf} ${nf === 1 ? 'foto' : 'fotos'}</small>` : ''}<em>Mudar ›</em></button>`;
+  }
+  function viewContar() {
+    const p = pjPor(S.pjId); if (!p) return viewProjetos(); const D = ctRasc(p), u = S.pjUrl || {}, Y = +hoje().slice(0, 4), anos = [...new Set([...Array.from({ length: 12 }, (_, k) => Y + 1 - k), D.ano])].sort((x, y) => y - x);
+    const op = (f, l, id = '') => `<div class="chips wrap" style="padding-top:4px">${l.map((x, i) => { const on = (f === 'forn' ? D.forn[id] : D[f]) === i; return `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" data-action="pj-ct-op" data-f="${f}" data-id="${id}" data-v="${i}">${x}</button>`; }).join('')}</div>`, vs = CT_VOLTA.map(x => x[0]), ps = p.pessoas || [];
+    return `${topbar('Contar como foi', '', '', 'projeto')}
+      <div class="card bx-c"><b>Quando você foi?</b><div class="grid2" style="margin-top:8px"><select class="input" data-ctf="mes" aria-label="Mês">${MESES.map((m, i) => `<option value="${i + 1}" ${D.mes === i + 1 ? 'selected' : ''}>${m[0].toUpperCase() + m.slice(1)}</option>`).join('')}</select><select class="input" data-ctf="ano" aria-label="Ano">${anos.map(y => `<option ${y === D.ano ? 'selected' : ''}>${y}</option>`).join('')}</select></div><p class="muted">Preço e clima mudam com a época e com os anos.</p>
+        <div class="field-label">Como estava o tempo?</div>${op('clima', CT_CLIMA)}<div class="field-label">E o lugar?</div>${op('mov', CT_MOV)}</div>
+      <div class="card bx-c"><b>Fotos</b><div class="ct-g">${D.fotos.map((f, i) => `<button data-action="pj-ct-foto" data-id="${i}" aria-label="${esc(f.t || `Foto ${i + 1}`)}">${u[f.f] ? `<img src="${esc(u[f.f])}" alt="">` : 'abrindo…'}</button>`).join('')}${D.fotos.length < 12 ? `<label>${S.ctSobe ? 'Guardando…' : '+ Pôr fotos'}<input type="file" accept="image/*" multiple data-ctfoto class="nt-f" ${S.ctSobe ? 'disabled' : ''}></label>` : ''}</div><p class="muted">${D.fotos.length} de 12.</p></div>
+      <div class="card bx-c"><b>Quem você contratou</b>${ps.map(z => `<div class="ct-fo"><b>${esc(z.n)}</b>${z.o ? ` <small>${esc(z.o)}</small>` : ''}${op('forn', ['De novo', 'Com ressalva', 'Nunca mais'], z.id)}</div>`).join('') || '<p class="muted">Hotel, guia, locadora. Eles vêm dos seus contatos.</p>'}<button class="btn ghost bx-cheio" data-action="pj-pes" data-id="">Incluir alguém</button></div>
+      <div class="card bx-c"><b>Sua opinião</b>${op('volta', vs)}<textarea class="input" data-ctf="opi" maxlength="600" aria-label="Sua opinião" placeholder="O que valeu e o que não valeu" style="margin-top:10px">${esc(D.opi)}</textarea></div>
+      <div class="card bx-c"><label for="ct-nota"><b>Anotações para quem vai</b></label><textarea class="input" id="ct-nota" data-ctf="nota" maxlength="800" placeholder="Leve dinheiro, chegue cedo…" style="margin-top:8px">${esc(D.nota)}</textarea></div>
+      <div class="card bx-c"><label for="ct-priv"><b>Anotações só para mim</b></label><p class="muted">Ficam sempre só com você.</p><textarea class="input" id="ct-priv" data-ctf="priv" maxlength="800">${esc(D.priv)}</textarea></div>
+      <button class="btn bx-cheio" data-action="pj-ct-ok">Guardar</button>`;
+  }
+  const ctDigita = e => { const f = e.target.dataset && e.target.dataset.ctf; if (!f || !S.ctD) return; S.ctD[f] = f === 'mes' || f === 'ano' ? +e.target.value : e.target.value; };
+  document.addEventListener('input', ctDigita); document.addEventListener('change', ctDigita);
+  document.addEventListener('change', async ev => {
+    if (!ev.target.dataset || !('ctfoto' in ev.target.dataset)) return; const p = pjPor(S.pjId), D = ctRasc(p), fs = [...ev.target.files].slice(0, 12 - D.fotos.length); if (!fs.length) return; S.ctSobe = true; render(); let ruins = 0;
+    for (const f of fs) { try { const b = await comprimirFoto(f, 1400); if (!b) throw new Error('formato'); D.fotos.push({ f: await api.figurinha.upload(b, 'projetos'), t: '' }); } catch (e) { console.warn('foto', e); ruins++; } }
+    S.ctSobe = false; const ok = await ctSalvar(p); if (!ok) return; toast(ruins ? `${ruins} ${ruins === 1 ? 'foto não subiu' : 'fotos não subiram'}` : 'Fotos guardadas');
+  });
+  function ctFotoSheet(p, i) {
+    const D = ctRasc(p), f = D.fotos[+i]; if (!f) return; let tirar = false;
+    openSheet(`${shTit('Foto')}<div class="nt-ver"><img src="${esc((S.pjUrl || {})[f.f] || '')}" alt=""></div><label class="field-label" for="cf-t">Onde foi</label><input class="input" id="cf-t" maxlength="60" autocomplete="off" value="${esc(f.t || '')}"><div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button><button class="btn" data-act="ok">Salvar</button></div>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const ac = b.dataset.act; if (ac !== 'ok' && ac !== 'tirar') return closeSheet();
+        if (ac === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; } D.fotos = D.fotos.filter(x => x !== f); } else f.t = $('#cf-t', body).value.trim();
+        b.disabled = true; if (await ctSalvar(p, ac === 'tirar' ? 'Foto tirada' : 'Salvo')) { closeSheet(); if (ac === 'tirar') api.figurinha.remove(f.f).catch(() => {}); } else b.disabled = false; };
     });
   }
   // ---------- notas: o comprovante do próprio lançamento ----------
@@ -1818,7 +2067,6 @@
         if (ok) { if (liga) await carregarProjLanc([p.id]); render(); scrollTo(0, 0); } else a.disabled = false; return; }
       case 'pj-res': { const y = pjItens(p).find(z => z.id === (a.dataset.id || S.pjI)); return y && resSheet(p, y); }
       case 'pj-res-abrir': return abrirReserva(p, a.dataset.id);
-      case 'pj-rot': return rotSheet(p, (p.rot || []).find(r => r.id === a.dataset.id), a.dataset.d || '');
       case 'pj-et-nova': return pjEtSheet(p, null);
       case 'pj-et-mudar': { const e = p.partes.find(x => x.id === S.pjEt); return e && pjEtSheet(p, e); }
       case 'pj-et-and': { const e = p.partes.find(x => x.id === S.pjEt), v = +a.dataset.v; if (!e || etPronto(e) === v) return; const antes = { ok: !!e.ok, and: +e.and || 0 }, por = d => q => { Object.assign(q.partes.find(x => x.id === e.id) || {}, d); };
@@ -2088,9 +2336,9 @@
   }
   async function carregarPjFotos(p) {
     if (S.pjUrlEm && Date.now() - S.pjUrlEm > 45 * 6e4) S.pjUrl = {};
-    const u = S.pjUrl = S.pjUrl || {}, faltam = p.ex.on.flatMap(e => p.ex.it[e] || []).map(i => i.f).filter(f => f && !(f in u)); if (!faltam.length) return;
+    const u = S.pjUrl = S.pjUrl || {}, faltam = [...p.ex.on.flatMap(e => p.ex.it[e] || []), ...ctFotos(p)].map(i => i.f).filter(f => f && !(f in u)); if (!faltam.length) return;
     faltam.forEach(f => { u[f] = ''; }); // não pede duas vezes
-    try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto') render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
+    try { (await api.figurinha.urls(faltam)).forEach((r, i) => { u[r.path || faltam[i]] = r.signedUrl || ''; }); S.pjUrlEm = Date.now(); if (S.view === 'projeto' || S.view === 'proj-contar') render(); } catch (e) { faltam.forEach(f => { delete u[f]; }); console.warn('fotos do projeto', e); }
   }
   const shTit = t => `<h2><span>${t}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" aria-label="Fechar" style="width:34px;height:34px">${ICON.x}</button></h2>`;
   function pjItemSheet(p, e, idx) {
@@ -2239,7 +2487,7 @@
       case 'pj-extra': return pjEditar(p.id, q => { const e = a.dataset.e; q.ex.on = q.ex.on.includes(e) ? q.ex.on.filter(x => x !== e) : pjModelo(q).x.map(x => x[0]).filter(x => x === e || q.ex.on.includes(x)); });
       case 'pj-item': return pjItemSheet(p, a.dataset.e, a.dataset.i);
       case 'pj-feito': return pjEditar(p.id, q => { const i = (q.ex.it[a.dataset.e] || [])[+a.dataset.i]; if (i) i.k = !i.k; });
-      default: if (/^pj-/.test(k)) return pjCresceAcao(k, a, p);
+      default: if (/^pj-(rot|rt|ct)/.test(k)) return rotAcao(k, a, p); if (/^pj-/.test(k)) return pjCresceAcao(k, a, p);
     }
   }
   document.addEventListener('input', ev => { const f = ev.target.dataset && ev.target.dataset.pjf; if (f && S.pjD) S.pjD[f] = ev.target.value; const g = ev.target.dataset && ev.target.dataset.pji; if (g && S.pjIt) S.pjIt[g] = ev.target.value; });
@@ -6004,6 +6252,7 @@
     return `${topbar('Mais')}
       <div class="list">${jeitoNovo() ? '' : row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${jeitoNovo() ? row('🗺️', 'Mapa do mês, Troféus e Nota', 'O que o Bichim comeu, o seu goiabal e a sua nota', 'data-go="jogo"') + row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"') + row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"') : (S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
+        jeitoNovo() || S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
         S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
