@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.73.0';
+  const VERSION = '2.74.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -103,7 +103,7 @@
     ['Não é gasto', 'neutro', '#64748b', '🔁', ['Transferência mesma titularidade', 'Pagamento de fatura', 'Aplicação e resgate']]
   ];
   // ícone próprio de cada subcategoria (o resto usa o da categoria-mãe)
-  const ICONE_SUB = { 'Supermercado': '🛒', 'Restaurantes, bares e lanchonetes': '🍽️', 'Delivery de alimentos': '🛵', 'Padaria e lanche': '🥐', 'Bebidas': '🍺', 'Café': '☕', 'Aluguel ou prestação': '🔑', 'Condomínio': '🏢', 'Energia': '💡', 'Água': '🚿', 'Gás': '🔥', 'Postos de gasolina': '⛽', 'App de transporte': '🚕', 'Estacionamentos': '🅿️', 'Farmácia': '💊', 'Academia': '🏋️', 'Streaming': '📺', 'Celular': '📱', 'Internet': '🌐', 'TV': '📺', 'Eletricidade': '💡', 'Manutenção': '🔧', 'Itens para casa': '🛋️',
+  const ICONE_SUB = { 'Dogs': '🐶', 'Pets': '🐶', 'Pet': '🐶', 'Supermercado': '🛒', 'Restaurantes, bares e lanchonetes': '🍽️', 'Delivery de alimentos': '🛵', 'Padaria e lanche': '🥐', 'Bebidas': '🍺', 'Café': '☕', 'Aluguel ou prestação': '🔑', 'Condomínio': '🏢', 'Energia': '💡', 'Água': '🚿', 'Gás': '🔥', 'Postos de gasolina': '⛽', 'App de transporte': '🚕', 'Estacionamentos': '🅿️', 'Farmácia': '💊', 'Academia': '🏋️', 'Streaming': '📺', 'Celular': '📱', 'Internet': '🌐', 'TV': '📺', 'Eletricidade': '💡', 'Manutenção': '🔧', 'Itens para casa': '🛋️',
     'Pet Shops e veterinários': '🐾', 'Pet shop e veterinário': '🐾', 'Presentes': '🎁', 'Eletrônicos': '🎧', 'Vestuário': '👕', 'Casa e decoração': '🛋️', 'Viagens': '✈️', 'Passeios e eventos': '🎟️', 'Bares e saídas': '🍻', 'Futebol e ingressos': '⚽', 'Hobbies': '🎨',
     'Pedágio': '🛣️', 'IPVA e licenciamento': '📋', 'Locação de veículos': '🚙', 'Serviços automotivos': '🔧', 'Manutenção do carro': '🔧', 'Plano de saúde': '🏥', 'Consultas e exames': '🩺', 'Ótica': '👓',
     'Auto': '🏍️', 'Apps e softwares': '📲', 'Apple e iCloud': '🍎', 'Tarifas bancárias': '🏦', 'Taxas de cartão de crédito': '💳', 'Pagamento de fatura': '💳', 'Aplicação e resgate': '🐷', 'Rendimentos': '📈', 'Reembolsos': '↩️',
@@ -7171,7 +7171,7 @@
   function viewCategorias() {
     const tops = S.cats.filter(c => !c.pai_id);
     return `${topbar('Categorias', 'Toque para ver os gastos · ✏️ para editar', `<button class="icon-btn" data-action="nova-cat" aria-label="Nova categoria">${ICON.plus}</button>`, 'mais')}
-      <button class="btn" data-action="ver-cat" data-id="" style="margin-top:6px">📊 Ver os gráficos</button>
+      <div class="btn-row" style="margin-top:6px"><button class="btn ghost" data-action="ver-cat" data-id="">📊 Gráficos</button><button class="btn" data-action="nova-cat">＋ Nova categoria</button></div>
       ${tops.map(t => {
         const subs = S.cats.filter(c => c.pai_id === t.id);
         return `<div class="card" style="margin-top:10px;${t.ativa ? '' : 'opacity:.5'}">
@@ -7457,11 +7457,7 @@
     let catsHtml = '';
     if (F.tipo !== 'transferencia') {
       if (F.showAll) {
-        const want = F.tipo === 'receita' ? ['receita'] : ['despesa', 'neutro'];
-        catsHtml = `<div class="field-label"><span>Categoria</span><button data-act="cats-less">Mais usadas</button></div><div class="catlist">${S.cats.filter(c => !c.pai_id && c.ativa && want.includes(c.tipo) && (recurso('obra') || !obraIds().has(c.id))).map(t => {
-          const subs = S.cats.filter(c => c.pai_id === t.id && c.ativa);
-          return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${(subs.length ? subs : [t]).map(s => `<button class="chip ${F.categoria_id === s.id ? 'on' : ''}" data-cat="${s.id}">${esc(s.nome)}</button>`).join('')}${subs.length ? `<button class="chip ${F.categoria_id === t.id ? 'on' : ''}" data-cat="${t.id}" style="opacity:.8">Só ${esc(t.nome)}</button>` : ''}</div></div>`;
-        }).join('')}</div>`;
+        catsHtml = catsTodasHtml();
       } else {
         const oIds = recurso('obra') ? null : obraIds(); let lista = catsOrdenadas(F.tipo).filter(c => !oIds || !oIds.has(c.id)).slice(0, 7);
         if (F.categoria_id && !lista.some(c => c.id === F.categoria_id) && m[F.categoria_id]) lista = [m[F.categoria_id], ...lista.slice(0, 6)];
@@ -7528,6 +7524,28 @@
     const extra = pj && !temLado() ? '📁 ' + esc(pj.nome) : F.descricao ? '✍️ ' + esc(F.descricao.length > 14 ? F.descricao.slice(0, 13) + '…' : F.descricao) : '✍️ Detalhes';
     return `${F.tipo === 'transferencia' ? b('conta', `De ${nomeC(F.conta_id)}`) + b('para', `Para ${F.conta_destino_id ? nomeC(F.conta_destino_id) : 'qual conta?'}`) : b('conta', c ? `${logoCartao(c, 18) || '💳'} ${esc(c.nome)}` : nomeC(F.conta_id))}${b('data', `📅 ${dia}${pend}`)}${b('mais', extra)}`;
   }
+  // "Todas": primeiro as categorias (Moradia, Alimentação…), depois as partes da que foi tocada. Dá para criar uma nova sem sair do lançamento.
+  function catsTodasHtml() {
+    const m = catMap(), want = F.tipo === 'receita' ? ['receita'] : ['despesa', 'neutro'], mae = F.catMae && m[F.catMae], sel = m[F.categoria_id], selT = sel && topCat(sel, m);
+    const nova = onde => F.catNova ? `<div class="ct-nova"><input class="input" id="f-cat-nova" maxlength="40" placeholder="${mae ? `Ex.: ${esc((SUBS_SUGERIDAS[mae.nome] || ['Dogs'])[0])}` : 'Nome da categoria'}" autocomplete="off" enterkeyhint="done" aria-label="Nome da nova categoria"><button class="btn" data-act="cat-criar">Criar</button></div>` : onde;
+    if (mae) {
+      const subs = S.cats.filter(c => c.pai_id === mae.id && c.ativa), op = (c, n) => `<button class="lc-op ${F.categoria_id === c.id ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${F.categoria_id === c.id}"><span>${esc(n)}</span></button>`;
+      return `<div class="field-label"><span>${esc(mae.icone)} ${esc(mae.nome)}: qual?</span><button data-act="cats-less">Voltar</button></div><div class="lc-ops">${subs.map(c => op(c, c.nome)).join('')}${op(mae, `Só ${mae.nome}`)}</div>${nova(`<button class="linkbtn ct-mais" data-act="cat-nova">＋ Criar outra em ${esc(mae.nome)}</button>`)}`;
+    }
+    const tops = S.cats.filter(c => !c.pai_id && c.ativa && want.includes(c.tipo) && (recurso('obra') || !obraIds().has(c.id)));
+    return `<div class="field-label"><span>Todas as categorias</span><button data-act="cats-less">Voltar</button></div><div class="catgrid">${tops.map(c => { const on = !!selT && selT.id === c.id; return `<button class="cat ${on ? 'on' : ''}" ${S.cats.some(x => x.pai_id === c.id && x.ativa) ? `data-mae="${c.id}"` : `data-cat="${c.id}"`} aria-pressed="${on}"><span class="e" style="background:${hexA(corCat(c), .18)}">${esc(c.icone)}</span><span class="l">${esc(c.nome.replace(/[^\s-]{13,}/g, w => { const k = /^tele/i.test(w) ? 8 : 7; return w.slice(0, k) + '\u00ad' + w.slice(k); }))}</span></button>`; }).join('')}</div>${nova('<button class="linkbtn ct-mais" data-act="cat-nova">＋ Criar categoria</button>')}`;
+  }
+  async function criarCatNoLanc(body) {
+    const i = $('#f-cat-nova', body), nome = i && i.value.trim(), eu = F; if (!nome) return toast('Dê um nome');
+    const mae = F.catMae ? S.cats.find(c => c.id === F.catMae) : null, irmas = S.cats.filter(c => (c.pai_id || null) === (mae ? mae.id : null)), achar = l => l.find(c => (c.pai_id || null) === (mae ? mae.id : null) && semAcento(c.nome) === semAcento(nome));
+    let c = achar(irmas); const bt = $('[data-act="cat-criar"]', body); if (bt) bt.disabled = true;
+    try {
+      if (c && !c.ativa) return toast(`${c.nome} está desativada. Ative em ${emMais('Categorias', 'Organizar')}.`);
+      if (!c) { await api.cats.save({ nome, icone: ICONE_SUB[nome] || (mae ? mae.icone : '🏷️'), ativa: true, tipo: mae ? mae.tipo : F.tipo === 'receita' ? 'receita' : 'despesa', cor: mae ? mae.cor : CORES[irmas.length % CORES.length], pai_id: mae ? mae.id : null, ordem: irmas.length + 1 }); S.cats = await api.cats.list(); c = achar(S.cats); toast(`${nome} criada`); }
+      if (F !== eu || !c) return; // a janela foi fechada enquanto salvava
+      syncForm(body); F.categoria_id = c.id; F.catManual = true; F.showAll = F.catNova = false; F.catMae = null; renderLancSheet(body);
+    } catch (e) { toast('Não criou: ' + e.message); } finally { if (bt) bt.disabled = false; }
+  }
   function renderLancNovo(body, contas) {
     const m = catMap(), h = hoje(), p = F.pane, nv = jeitoNovo(), obra = nv ? F.lado === 'obra' : S.caixa === 'obra', vCat = F.tipo !== 'transferencia' && !p;
     const dono = c => !nv || contaObra(c.id) === obra; // no "+" normal, as contas do controle separado ficam de fora
@@ -7535,10 +7553,7 @@
     const fora = nv && !obra || !recurso('obra') ? obraIds() : new Set(), sel = m[F.categoria_id];
     let cats = '';
     if (vCat && F.showAll) {
-      const want = F.tipo === 'receita' ? ['receita'] : ['despesa', 'neutro'];
-      cats = `<div class="lc-todas"><div class="field-label"><span>Todas as categorias</span><button data-act="cats-less">Voltar</button></div><div class="catlist">${S.cats.filter(c => !c.pai_id && c.ativa && want.includes(c.tipo) && (recurso('obra') || !obraIds().has(c.id))).map(t => {
-        const subs = S.cats.filter(c => c.pai_id === t.id && c.ativa);
-        return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${(subs.length ? subs : [t]).map(x => `<button class="chip ${F.categoria_id === x.id ? 'on' : ''}" data-cat="${x.id}">${esc(x.nome)}</button>`).join('')}${subs.length ? `<button class="chip ${F.categoria_id === t.id ? 'on' : ''}" data-cat="${t.id}" style="opacity:.8">Só ${esc(t.nome)}</button>` : ''}</div></div>`; }).join('')}</div></div>`;
+      cats = `<div class="lc-todas">${catsTodasHtml()}</div>`;
     } else if (vCat) {
       const idsO = obraIds(); let l = nv && obra ? S.cats.filter(c => c.ativa && idsO.has(c.id)).slice(0, 7) : catsOrdenadas(F.tipo).filter(c => !fora.has(c.id)).slice(0, 7);
       if (sel && !l.some(c => c.id === sel.id)) l = [sel, ...l.slice(0, 6)];
@@ -7671,6 +7686,7 @@
       F.categoria_id = t.dataset.cat; F.catManual = true; F.sugInfo = ''; const sg = $('#f-sug', body); if (sg) sg.innerHTML = '';
       syncForm(body); F.showAll = false; renderLancSheet(body); return;
     }
+    if (t.dataset.mae) { syncForm(body); F.catMae = t.dataset.mae; F.catNova = false; renderLancSheet(body); return; }
     if (t.dataset.cartao) { syncForm(body); const c = listaCartoes().find(x => x.etiqueta === t.dataset.cartao); if (c) { if (F.cartao !== c.etiqueta) { F.cartaoNovo = !F.id || !F.cartaoOrig || F.cartaoNovo; if (F.cartaoNovo && F.data > hoje()) F.data = hoje(); } F.cartao = c.etiqueta; F.conta_id = c.conta_id; if (F.cartaoNovo) F.pago = false; F.contaManual = true; } F.pane = null; renderLancSheet(body); return; }
     if (t.dataset.conta && F.cartao) { syncForm(body); F.cartao = null; F.cartaoNovo = false; F.contaManual = true; F.conta_id = t.dataset.conta; F.pago = F.data <= hoje(); F.pane = null; aplicarContaObra(); renderLancSheet(body); return; }
     if (t.dataset.conta) { F.contaManual = true; F.conta_id = t.dataset.conta; if (F.conta_destino_id === F.conta_id) F.conta_destino_id = null; if (!F.id) { aplicarContaObra(); F.pane = F.tipo === 'transferencia' && !F.conta_destino_id ? 'para' : null; renderLancSheet(body); return; } if (aplicarContaObra()) { syncForm(body); renderLancSheet(body); return; } $$('[data-conta]', body).forEach(b => b.classList.toggle('on', b.dataset.conta === F.conta_id)); return; }
@@ -7685,8 +7701,10 @@
     switch (t.dataset.act) {
       case 'fechar': closeSheet(); break;
       case 'teclado': F.pane = null; F.showAll = false; renderLancSheet(body); break;
-      case 'cats-all': F.showAll = true; renderLancSheet(body); break;
-      case 'cats-less': F.showAll = false; renderLancSheet(body); break;
+      case 'cats-all': F.showAll = true; F.catMae = null; F.catNova = false; renderLancSheet(body); break;
+      case 'cats-less': if (F.catMae) F.catMae = null; else F.showAll = false; F.catNova = false; renderLancSheet(body); break;
+      case 'cat-nova': { F.catNova = true; renderLancSheet(body); const i = $('#f-cat-nova', body); if (i) { i.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); criarCatNoLanc(body); } }; i.focus(); i.scrollIntoView({ block: 'center' }); } break; }
+      case 'cat-criar': criarCatNoLanc(body); break;
       case 'more': F.showMore = true; renderLancSheet(body); break;
       case 'casa': { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; F.casa = !on; renderLancSheet(body); break; }
       case 'pago': {
@@ -8317,9 +8335,10 @@
       <div class="chips" style="justify-content:center;margin-top:10px">${[['despesa', 'Saídas'], ['receita', 'Entradas']].map(([k, n]) => `<button class="chip ${tipo === k ? 'on' : ''}" data-action="pc-tipo" data-t="${k}">${n}</button>`).join('')}</div>
       ${!U ? '<div class="loading" style="height:40vh"><div class="spinner"></div></div>' : `      <div class="card gr ro-card">${rosca(R.arr, 'pc', rotulo, R.prev ? `${fmt(R.prev)} ainda ${tipo === 'receita' ? 'vai entrar' : 'a pagar'}` : '', false)}
         ${sel && sel.kind ? `<button class="btn" data-action="abrir-det" data-kind="${sel.kind}" data-id="${esc(sel.id)}">Abrir ${esc(sel.nome)} ›</button>` : um && tipo === 'despesa' ? `<div class="ro-fr">${esc(um.icone)} <b>${esc(um.nome)}</b> foi o que mais pesou: ${pct(um.tot, R.tot)} do mês.<br><small>Toque nas cores para ver cada uma.</small></div>` : ''}</div>
-      <div class="section-title">${tipo === 'receita' ? 'Todas as entradas' : modo === 'grupos' ? 'Todos os grupos' : 'Todas as categorias'}</div>
+      <div class="section-title">${tipo === 'receita' ? 'Todas as entradas' : modo === 'grupos' ? 'Grupos com gasto no mês' : 'Com gasto no mês'}</div>
       ${tipo === 'despesa' ? `<div class="seg pill-seg" style="margin-bottom:12px">${[['cats', 'Uma por uma'], ['grupos', 'Em grupos']].map(([k, n]) => `<button class="${modo === k ? 'on' : ''}" data-action="pc-modo" data-m="${k}">${n}</button>`).join('')}</div>` : ''}
       ${R.arr.length ? figCats(R.arr, R.tot, cmp, tipo) : `<div class="card empty"><div class="e">📭</div>Nada ${tipo === 'receita' ? 'entrou' : 'gasto'} neste mês.</div>`}
+      <button class="btn ghost" data-go="categorias" style="margin-top:12px">🏷️ Ver todas ou criar categoria</button>
       ${graf}
       ${obraCards}
       <div class="faint" style="font-size:12px;line-height:1.5;margin:14px 4px">Toque numa categoria para ver as subcategorias, os lugares e cada gasto. As setas comparam com a média dos 3 meses anteriores.<br><b>Compra no cartão conta no dia em que você comprou</b> (parcelada, uma parcela por mês). O dinheiro sai quando a fatura vence: isso fica em A pagar e em Cartões.${inclui.length ? ` Aqui entra também ${inclui.join(' e ')}, por isso o total pode ser maior que o do Resumo do mês.` : ''}${S.caixa === 'pessoal' && O && O.arr.length ? ` ${esc(CX())} aparece à parte e não soma no total.` : ''}</div>`}`;
