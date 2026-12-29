@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.75.0';
+  const VERSION = '2.76.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -412,8 +412,8 @@
       L(-12, 'despesa', 320.00, 'Shopee', inter, 'Marketplace');
       L(-14, 'despesa', 77.15, 'Seguro de vida', itau, 'Vida');
       L(-15, 'despesa', 61.20, 'Compra sem categoria', inter, 'A classificar');
-      L(11, 'despesa', 189.90, 'Restaurante (cartão)', itau, 'Restaurantes, bares e lanchonetes', { etiquetas: ['cartao-platinum'] });
-      L(11, 'despesa', 74.30, 'Farmácia (cartão)', itau, 'Farmácia', { etiquetas: ['cartao-platinum'] });
+      L(11, 'despesa', 189.90, 'Restaurante (cartão)', itau, 'Restaurantes, bares e lanchonetes', { etiquetas: ['cartao-platinum'], observacao: `Compra em ${addDays(h, -1).split('-').reverse().join('/')}` });
+      L(11, 'despesa', 74.30, 'Farmácia (cartão)', itau, 'Farmácia', { etiquetas: ['cartao-platinum'], observacao: `Compra em ${addDays(h, -3).split('-').reverse().join('/')}` });
       db.lanc.push({ id: uuid(), tipo: 'transferencia', valor: 300, data: addDays(h, -1), descricao: 'Passei para o Itaú', observacao: null, conta_id: inter, conta_destino_id: itau, categoria_id: null, pago: true, etiquetas: [], comprovante_path: null, fixa_id: null, competencia: null, origem: 'manual', criado_em: now() });
       L(-2, 'despesa', 86.00, 'Bar do Zé', inter, 'Bares e saídas');
       L(-5, 'despesa', 64.50, 'Bar do Zé', inter, 'Bares e saídas');
@@ -893,7 +893,7 @@
       api.lanc.range(ini, fim), api.lanc.pendentes(addDays(h, 31)), api.lanc.uso(addDays(h, -90)),
       api.lanc.range(addDays(fim, 1), mesRange(addMeses(mesDe(h), 2)).fim) // compras deste mês que caem nas próximas faturas
     ]);
-    Object.assign(S, { contas, cats, fixas, saldos, atual, pend, uso });
+    Object.assign(S, { contas, cats, fixas, saldos, atual, pend, uso, seguintes });
     S.usoAtual = [...atual, ...seguintes].map(comUso).filter(l => mesDe(l.data) === mesDe(h));
     try { S.cartoes = await api.cartoes.list(); S.semTabelaCartoes = false; } catch (e) { S.cartoes = []; S.semTabelaCartoes = true; }
     try { S.cartAbertos = (await api.lanc.pendentes(addDays(h, 420))).filter(l => tagCartao(l)); } catch (e) { S.cartAbertos = []; }
@@ -4849,6 +4849,25 @@
   // =====================================================================
   // PAINEL
   // =====================================================================
+  // Últimos gastos (v2.76): o que já foi gasto, conta e cartão juntos, do mais novo para o mais antigo.
+  // Cartão entra no dia da compra, mesmo com a fatura por pagar; da compra parcelada, só a primeira parcela (as outras não são gasto novo).
+  function ultimosGastos(ids = obraIds(), m = catMap()) {
+    const h = hoje(), vis = new Map();
+    [S.hist, S.seguintes, S.cartAbertos, S.atual].forEach(xs => (xs || []).forEach(l => vis.set(l.id, l)));
+    return [...vis.values()].filter(l => l.tipo === 'despesa' && !/^DUPLICADO:/i.test(l.observacao || ''))
+      .map(l => (l.etiquetas || []).includes('fatura-paga') ? l : comUso(l))
+      .filter(l => { const n = l._o && (parcelaDe(l.descricao) || parcelaDe(l.observacao)); return l.pago && l.data <= h && !(n && +n.split('/')[0] > 1) && noCaixa(l, ids) && contaNoFluxo(l, m, ids); })
+      .sort((a, b) => b.data.localeCompare(a.data) || String(b.criado_em || '').localeCompare(String(a.criado_em || '')));
+  }
+  // marca ou desmarca "da casa" direto na lista: troca só a etiqueta, igual ao botão do lançamento
+  async function casaMarcar(id) {
+    const l = await api.lanc.get(id); if (!l || !S.casa || casaSoVe() || l.tipo !== 'despesa') return;
+    const on = !ehDaCasa(l), auto = casaAuto(l.categoria_id), et = (l.etiquetas || []).filter(t => t !== 'casa' && t !== 'nao-casa');
+    if (on && !auto) et.push('casa'); else if (!on && auto) et.push('nao-casa');
+    await api.lanc.save({ id, etiquetas: et });
+    [S.hist, S.seguintes, S.atual, S.pend, S.posPend, S.lancMes, S.cartAbertos, S.usoAtual, S.buscaRes].forEach(xs => (xs || []).forEach(x => { if (x.id === id) { x.etiquetas = et; if (x._o) x._o.etiquetas = et; } }));
+    S.casaCache = {}; toast(!on ? 'Não é mais da casa' : tagCartao(l) && mesDe(l.data) !== mesDe(hoje()) ? `Marcado como da casa. Aparece em ${nomeMes(mesDe(l.data))}, quando a fatura vence` : 'Marcado como da casa');
+  }
   function calcPainel() {
     const h = hoje(), m = catMap(), cm = contaMap(), ids = obraIds();
     const modo = S.caixa;
@@ -4893,7 +4912,7 @@
       });
       gastos = Object.entries(porCat).map(([id, v]) => ({ c: m[id] || { id: null, nome: 'A classificar', icone: '❓', cor: '#94a3b8' }, v })).sort((a, b) => b.v - a.v);
     }
-    const ultimos = S.atual.filter(doModo).slice(0, 5);
+    const ultimos = ultimosGastos(ids, m);
     if (modo === 'pessoal') { const RM = resumoMes(S.atual); entr = RM.feito.ent; said = RM.feito.sai; entrPrev = RM.falta.ent; saidPrev = RM.falta.sai; }
     if (modo === 'obra') delta = 0; // caixa da obra não tem previsão: só o que já aconteceu
     return { modo, saldoContas, saldoBenefTot, sObra, saldoTotal, entr, said, entrPrev, saidPrev, previsao: saldoTotal + delta, atrasadas, proximas, vence2, negativas, classificar, gastos, ultimos };
@@ -5266,7 +5285,7 @@
     { k: 'agenda', ic: '🗓️', n: 'Agenda', d: 'Os vencimentos dos próximos 7 dias', go: 'agenda' },
     { k: 'vasco', ic: '⚽', n: 'Cantinho do Vasco', d: 'Placar do mês, artilheiro dos gastos e a figurinha do dia', go: 'album' },
     { k: 'previsao', ic: '📅', n: 'Previsão do fim do mês', d: 'Quanto deve sobrar no último dia do mês', go: 'previsao' },
-    { k: 'ultimos', ic: '🕑', n: 'Últimos lançamentos', d: 'Os 4 lançamentos mais recentes', go: 'lancamentos' },
+    { k: 'ultimos', ic: '🕑', n: 'Últimos gastos', d: 'O que você gastou por último, na conta e no cartão', go: 'lancamentos' },
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' },
     { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto previu e quanto já gastou, com o ritmo do mês e a comida em casa x fora', go: 'orcamento' },
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
@@ -5765,11 +5784,13 @@
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
     R.ultimos = () => {
-      const ult = P.ultimos.slice(0, 4).map(l => { const v = catVisual(l.categoria_id, m), co = cm[l.conta_id], rec = l.tipo === 'receita', sb = simboloLanc(l, m, cm, 40);
-        return `<div class="pl-l" role="button" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${co && l.tipo !== 'transferencia' ? `<span class="pl-lb">${logoConta(co, 16)}</span>` : ''}</span>
-          <span class="pl-lm"><b>${esc(l.descricao || catLabel(l.categoria_id, m))}</b><small>${filaMarca(l)}${fmtCurto(l.data)} · ${esc((m[l.categoria_id] || {}).nome || (l.tipo === 'transferencia' ? 'Transferência' : 'A classificar'))}</small></span>
-          <b class="num ${rec ? 'pos' : 'neg'}">${rec ? '+' : l.tipo === 'despesa' ? '−' : ''}${fmt(+l.valor)}</b></div>`; }).join('');
-      return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos lançamentos', ver('ultimos', 'todos'))}<div class="pl-ult">${ult}</div></div>` : '';
+      const n = S.ultN || 8, xs = P.ultimos.slice(0, n), casa = S.casa && !casaSoVe(), cart = {}; try { listaCartoes().forEach(c => { cart[c.etiqueta] = c; }); } catch (e) {}
+      const ult = xs.map(l => { const v = catVisual(l.categoria_id, m), tag = tagCartao(l), k = tag && cart[tag], co = cm[l.conta_id], sb = simboloLanc(l, m, cm, 40), on = casa && ehDaCasa(l);
+        const nome = tag ? (l.descricao || '').replace(/^cart[aã]o [^:]{1,24}:\s*/i, '') : l.descricao, onde = tag ? '💳 ' + (k ? k.nome : nomeCartao(tag)) : co ? co.nome : '', lb = k ? logoCartao(k, 16) : !tag && co ? logoConta(co, 16) : '';
+        return `<div class="pl-l" role="button" tabindex="0" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${lb ? `<span class="pl-lb">${lb}</span>` : ''}</span>
+          <span class="pl-lm"><b>${esc(nome || catLabel(l.categoria_id, m))}</b><small>${filaMarca(l)}${l.data === h ? 'hoje' : l.data === addDays(h, -1) ? 'ontem' : fmtCurto(l.data)} · ${esc(onde)}</small><small>${esc((m[l.categoria_id] || {}).nome || 'A classificar')}</small></span>
+          <b class="num neg">−${fmt(+l.valor)}</b>${casa ? `<button class="ug-casa ${on ? 'on' : ''}" data-action="ug-casa" data-id="${l.id}" aria-pressed="${on}" aria-label="${on ? 'É da casa. Tocar para tirar' : 'Marcar como da casa'}">🏠</button>` : ''}</div>`; }).join('');
+      return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos gastos', `${casa ? '<span class="ug-dica">Toque na 🏠 se for da casa</span>' : ''}${ver('ultimos', 'todos')}`)}<div class="pl-ult ug">${ult}</div>${P.ultimos.length > n ? '<button class="btn ghost" data-action="ug-mais" style="margin-top:6px">Ver mais</button>' : ''}</div>` : '';
     };
 
     const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
@@ -5917,7 +5938,7 @@
     const m = catMap(), cm = contaMap();
     const maxG = P.gastos[0]?.v || 1;
     const totalG = P.gastos.reduce((s, g) => s + g.v, 0);
-    const ultimos = P.ultimos;
+    const ultimos = P.ultimos.slice(0, 5);
     const heroLabel = P.modo === 'obra' ? `${CXi()} ${CX()}` : P.modo === 'pessoal' ? `👤 Seu saldo (sem ${CX().toLowerCase()})` : `Saldo em contas (com ${CX().toLowerCase()})`;
     const dv = dividaObra(), cxo = saldoContasObra(), temDv = !api.demo && Math.abs(dv) > 0.009;
     const linDv = temDv ? (dv > 0 ? `você deve à obra ${fmt(dv)}` : `a obra te deve ${fmt(-dv)}`) : '';
@@ -5970,7 +5991,7 @@
             <div class="bar-row ${g.c.id ? 'click' : ''}" ${g.c.id ? `role="button" data-action="ver-cat" data-id="${g.c.id}"` : (P.modo === 'obra' ? `role="button" data-action="buscar" data-q="${esc(g.c.nome)}"` : '')}><div style="font-size:19px">${esc(g.c.icone)}</div>
               <div><div class="n"><span>${esc(g.c.nome)}</span><span>${Math.round(g.v / totalG * 100)}%</span></div><div class="bar"><i style="width:${(g.v / maxG * 100).toFixed(1)}%;background:${g.c.cor}"></i></div></div>
               <div class="num" style="font-weight:650;font-size:14px">${fmt(g.v)}</div></div>`).join('') : '<div class="empty" style="padding:14px">Sem gastos este mês.</div>'}${P.modo !== 'obra' && P.gastos.length ? '<div class="faint" style="font-size:12px;margin-top:6px">Toque numa categoria para ver os lançamentos.</div>' : ''}</div>
-          <div class="section-title">Últimos lançamentos <button data-go="lancamentos">Ver todos</button></div>
+          <div class="section-title">Últimos gastos <button data-go="lancamentos">Ver todos</button></div>
           ${ultimos.length ? `<div class="list">${ultimos.map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>` : `<div class="card empty" style="padding:22px"><div class="e">✍️</div>Toque no <b>+</b> para lançar o primeiro gasto.</div>`}
         </div>
       </div>`;
@@ -9227,7 +9248,9 @@
       case 'mt-padrao': salvarPainel(PAINEL_PADRAO); toast('Painel no padrão'); break;
       case 'pb-cats': S.pbCatsTodas = !S.pbCatsTodas; render(); break;
       case 'pb-mais': S.pbMais = !S.pbMais; if (!S.pbMais) S.pbAberto = null; render(); break;
-      case 'pb-abrir': S.apMes = null; S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
+      case 'ug-mais': S.ultN = (S.ultN || 8) + 12; render(); break;
+      case 'ug-casa': { a.disabled = true; try { await casaMarcar(a.dataset.id); } catch (e) { toast(ehRede(e) ? 'Sem internet: marque quando o sinal voltar.' : 'Não consegui marcar: ' + (e.message || e)); } render(); break; }
+      case 'pb-abrir': S.apMes = null; S.ultN = 0; S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'pb-jeito': salvarPainel({ ...cfgPainel(), jeito: a.dataset.j }); toast(a.dataset.j === 'completo' ? 'Painel completo' : 'Painel resumido'); break;
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;
