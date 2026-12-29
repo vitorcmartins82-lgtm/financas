@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.74.0';
+  const VERSION = '2.75.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -291,7 +291,7 @@
       // v2.44 Casa do casal: tabelas casas/casa_membros + funções casa_* (supabase/004_casa.sql). Os lançamentos continuam só de cada um.
       casa: {
         async minha() {
-          const ms = await q(sb.from('casa_membros').select('casa_id,user_id,nome,cats,entrou_em').order('entrou_em'));
+          const ms = await q(sb.from('casa_membros').select('*').order('entrou_em'));
           const eu = ms.find(m => m.user_id === uid); if (!eu) return null;
           const c = await q(sb.from('casas').select('*').eq('id', eu.casa_id).single());
           return { ...c, membros: ms.filter(m => m.casa_id === eu.casa_id), eu };
@@ -300,6 +300,9 @@
         entrar: (cod, meu) => q(sb.rpc('casa_entrar', { p_codigo: cod, p_meu_nome: meu })),
         gastos: (casa, ini, fim) => q(sb.rpc('casa_gastos', { p_casa: casa, p_ini: ini, p_fim: fim })),
         salvarEu: (casa, patch) => q(sb.from('casa_membros').update(patch).eq('casa_id', casa).eq('user_id', uid)),
+        convidar: (casa, papel) => q(sb.rpc('casa_convidar', { p_casa: casa, p_papel: papel })),
+        papel: (casa, quem, papel) => q(sb.rpc('casa_mudar_papel', { p_casa: casa, p_quem: quem, p_papel: papel })),
+        tirar: (casa, quem) => q(sb.rpc('casa_tirar', { p_casa: casa, p_quem: quem })),
         sair: casa => q(sb.from('casa_membros').delete().eq('casa_id', casa).eq('user_id', uid))
       },
       // v2.67 Roteiro de viagem a dois: tabelas roteiros/roteiro_* (supabase/006_roteiro.sql). Só dia, hora, passeio, anotação e link; valor e código de reserva nunca vão.
@@ -324,6 +327,19 @@
         parar: slug => q(sb.from('roteiro_links').delete().eq('slug', slug)),
         amostra: slug => q(sb.rpc('roteiro_amostra', { p_slug: slug })),
         cheio: slug => q(sb.rpc('roteiro_cheio', { p_slug: slug }))
+      },
+      // v2.75 projeto com outra pessoa (supabase/010_projeto_junto.sql): tudo por funções, que conferem quem é e o que pode
+      junto: {
+        meus: () => q(sb.rpc('proj_meus')),
+        criar: (doc, meu) => q(sb.rpc('proj_compartilhar', { p_doc: doc, p_meu_nome: meu })),
+        salvar: (id, doc, versao) => q(sb.rpc('proj_salvar', { p_id: id, p_doc: doc, p_versao: versao })),
+        gastos: id => q(sb.rpc('proj_gastos', { p_id: id })),
+        convidar: (id, papel) => q(sb.rpc('proj_convidar', { p_id: id, p_papel: papel })),
+        cancelar: (id, cod) => q(sb.rpc('proj_cancelar', { p_id: id, p_codigo: cod })),
+        entrar: (cod, meu) => q(sb.rpc('proj_entrar', { p_codigo: cod, p_meu_nome: meu })),
+        papel: (id, quem, papel) => q(sb.rpc('proj_mudar_papel', { p_id: id, p_quem: quem, p_papel: papel })),
+        tirar: (id, quem) => q(sb.rpc('proj_tirar', { p_id: id, p_quem: quem })),
+        parar: id => q(sb.rpc('proj_parar', { p_id: id }))
       },
       // v2.71 apagar a própria conta (supabase/008_apagar_conta.sql). Ordem: senha de novo, conferir com o banco, fotos, e só então a conta.
       conta: {
@@ -541,6 +557,24 @@
           async demoEntra(id) { const r = acha(id); if (r && r.membros.length < 2) { r.membros.push({ user_id: 'leo', nome: 'Léo (exemplo)' }); r.itens.push(linha({ t: 'Passeio de camelo', d: r.ini || null, pe: 1, n: 'Vi no Instagram' }, 'leo')); save(); } }
         };
       })(),
+      junto: (() => { // no exemplo, a outra pessoa é a "Bia" e entra sozinha logo depois do convite
+        const J = () => (db.juntos = db.juntos || []), acha = id => J().find(j => j.id === id), cod = () => uuid().replace(/-/g, '').slice(0, 10).toUpperCase();
+        const bia = (id, d, t, v, parte, pago = true) => ({ id: 'bia-' + id + d, user_id: 'bia', quem: 'Bia (exemplo)', tipo: 'despesa', data: addDays(hoje(), -d), valor: v, descricao: t, categoria: 'Casa', icone: '🧾', pago, cartao: false, etiquetas: ['proj:' + id, ...(parte ? ['parte:' + parte] : [])], criado_em: hoje() });
+        return {
+          async meus() { return clone(J()); },
+          async criar(doc, meu) { const j = { id: uuid(), papel: 'dono', versao: 1, doc: clone(doc), membros: [{ user_id: 'eu', nome: meu, papel: 'dono' }], convites: [], gastos: [] }; J().push(j); save(); return j.id; },
+          async salvar(id, doc, v) { const j = acha(id); if (j.papel === 'ver') throw new Error('você só pode ver este projeto'); if (j.versao !== v) return 0; j.doc = clone(doc); save(); return ++j.versao; },
+          async gastos(id) { return clone(acha(id).gastos); },
+          async convidar(id, papel) { const c = cod(); acha(id).convites.push({ codigo: c, papel }); save(); return c; },
+          async cancelar(id, c) { const j = acha(id); j.convites = j.convites.filter(x => x.codigo !== c); save(); },
+          async entrar(c, meu) { if (!/^(VER|JUNTO)/i.test(c)) throw new Error('Código não encontrado'); const id = uuid().slice(0, 8), pt = ['Material', 'Mão de obra', 'Imprevistos'].map(n => ({ id: uuid().slice(0, 8), n, v: 0 })), doc = { id, mod: 'reforma', nome: 'Reforma da Bia', total: 9000, partes: pt, criado: hoje(), guardado: [], ex: { on: [], it: {} }, itens: [{ id: 'i1', t: 'Tinta', v: 380, parte: pt[0].id, n: '', k: false }], ini: null, fim: null };
+            J().push({ id: uuid(), papel: /^VER/i.test(c) ? 'ver' : 'junto', versao: 1, doc, membros: [{ user_id: 'bia', nome: 'Bia (exemplo)', papel: 'dono' }, { user_id: 'eu', nome: meu, papel: /^VER/i.test(c) ? 'ver' : 'junto' }], convites: [], gastos: [bia(id, 3, 'Pedreiro, 1ª semana', 1200, pt[1].id), bia(id, 6, 'Cimento e areia', 640, pt[0].id)] }); save(); return id; },
+          async papel(id, u, p) { acha(id).membros.find(m => m.user_id === u).papel = p; save(); },
+          async tirar(id, u) { const j = acha(id); if (u === 'eu') db.juntos = J().filter(x => x !== j); else { j.membros = j.membros.filter(m => m.user_id !== u); j.gastos = []; } save(); },
+          async parar(id) { db.juntos = J().filter(j => j.id !== id); save(); },
+          async demoEntra(id) { const j = acha(id), c = j && j.convites.shift(); if (!c || j.membros.length > 1) return; j.membros.push({ user_id: 'bia', nome: 'Bia (exemplo)', papel: c.papel }); if (c.papel === 'junto') j.gastos.push(bia(j.doc.id, 0, 'Sinal que a Bia pagou', 250, (j.doc.partes[0] || {}).id)); save(); }
+        };
+      })(),
       casa: {
         async minha() { if (!db.casa) return null; const eu = db.casa.membros[0]; return clone({ ...db.casa, eu }); },
         async criar(nome, meu) { const parc = { casa_id: 'demo-casa', user_id: 'demo-parc', nome: 'Ludmilla (exemplo)', cats: [] }; db.casa = { id: 'demo-casa', nome: nome || 'Nossa casa', codigo: 'K7P2QX', membros: [{ casa_id: 'demo-casa', user_id: 'demo-eu', nome: meu || 'Eu', cats: [] }] }; db.casaParc = parc; save(); return clone(db.casa); },
@@ -559,6 +593,10 @@
           return [...meus, ...parc].sort((a, b) => b.data.localeCompare(a.data));
         },
         async salvarEu(casa, patch) { Object.assign(db.casa.membros[0], patch); save(); },
+        async convidar(c, papel) { db.casaPapel = papel; save(); return papel === 'ver' ? 'VERCASA234' : 'CASAJUNTO2'; },
+        async demoEntra() { if (db.casa.membros.length < 2) { db.casa.membros.push({ ...db.casaParc, papel: db.casaPapel || 'junto' }); save(); } },
+        async papel(c, u, p) { db.casa.membros.find(m => m.user_id === u).papel = p; save(); },
+        async tirar(c, u) { db.casa.membros = db.casa.membros.filter(m => m.user_id !== u); save(); },
         async sair() { db.casa = null; save(); }
       },
       banco: {
@@ -743,6 +781,7 @@
         })
       },
       casa: { ...b.casa, minha: () => nome('casa', () => b.casa.minha()) },
+      junto: { ...b.junto, meus: () => nome('juntos', () => b.junto.meus()), gastos: id => nome('jg:' + id, () => b.junto.gastos(id)), ...Object.fromEntries(['criar', 'salvar', 'convidar', 'cancelar', 'entrar', 'papel', 'tirar', 'parar'].map(k => [k, (...x) => gravar(() => b.junto[k](...x))])) },
       link: { ...b.link, meus: () => nome('links', () => b.link.meus()) },
       roteiro: { ...b.roteiro, meus: () => nome('rots', () => b.roteiro.meus()) },
       conta: { ...b.conta, async apagar(...a) { const u = b.uid(); await b.conta.apagar(...a); clearTimeout(tmr); M = null; localStorage.removeItem('fin_fila_' + u); await caixinha.del(u).catch(() => {}); } },
@@ -882,7 +921,10 @@
     try { S.goiabal = (await api.meta.get('goiabal')) || {}; } catch (e) { S.goiabal = S.goiabal || null; }
     try { S.hu = (await api.meta.get('humor')) || {}; } catch (e) { S.hu = S.hu || null; } // se a leitura falhar, não pergunta
     try { S.ess = (await api.meta.get('essenciais')) || {}; } catch (e) { S.ess = S.ess || {}; }
-    try { S.projetos = (await api.meta.get('projetos')) || []; } catch (e) { S.projetos = S.projetos || []; }
+    try { S.pjMeus = (await api.meta.get('projetos')) || []; } catch (e) { S.pjMeus = S.pjMeus || []; }
+    try { S.juntos = await api.junto.meus(); S.junOff = false; } catch (e) { S.junOff = !S.juntos; S.juntos = S.juntos || []; } // sem a função no banco, a opção de convidar some
+    if (S.juntos.length) try { S.pjPriv = (await api.meta.get('proj_priv')) || {}; } catch (e) { S.pjPriv = S.pjPriv || {}; }
+    pjLista();
     if (S.projetos.length) await carregarProjLanc(S.projetos.filter(p => !p.fim_em || p.id === S.pjId).map(p => p.id));
     try { S.casa = await api.casa.minha(); S.casaOff = false; } catch (e) { S.casa = null; S.casaOff = true; }
     try { S.links = await api.link.meus(); S.lkOff = false; } catch (e) { S.lkOff = !S.links; S.links = S.links || []; }
@@ -1075,6 +1117,7 @@
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
+    if (/^proj(eto$|-(etapa|item|contar|comp|comp-ver|extras|montar)$)/.test(S.view) && soVe(pjPor(S.pjId))) soVer($('#app'));
     const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
@@ -1133,6 +1176,7 @@
   const semTagProj = ts => (ts || []).filter(t => !/^(proj|parte|plano|item):/.test(t));
   const pjPor = id => (S.projetos || []).find(p => p.id === id) || null;
   const pjAtivos = () => (S.projetos || []).filter(p => !p.fim_em);
+  const pjLancaveis = () => pjAtivos().filter(p => !soVe(p));
   const pjModelo = p => ART.MD[p.mod] || ART.MD.zero;
   const pjLancs = p => (S.pjLanc || {})[p.id] || [];
   const pjValor = (p, l) => l.tipo === 'despesa' && !pjAg(p, l) ? +l.valor : 0; // receita do projeto é entrada (pjConta().ent), não desconta do gasto
@@ -1153,15 +1197,158 @@
       const ls = fx[q.fx] = await api.lanc.porFixa(q.fx), ja = new Set((novo[id] || []).map(l => l.id));
       novo[id] = [...(novo[id] || []), ...ls.filter(l => l.pago && !ja.has(l.id) && !pjTag(l, 'proj')).map(l => ({ ...l, etiquetas: [...(l.etiquetas || []), 'proj:' + id, ...(q.parte ? ['parte:' + q.parte] : [])] }))].sort((x, y) => y.data.localeCompare(x.data));
     } catch (e) { console.warn('parcelas do projeto', e); } }));
+    // projeto dividido: junta os lançamentos das outras pessoas, só para ver
+    await Promise.all(ids.map(async id => { const p = pjPor(id); if (!p || !p.junto || !novo[id]) return; const meus = novo[id].filter(l => !l.alheio), antes = ((S.pjLanc || {})[id] || []).filter(l => l.alheio);
+      let os; try { os = (await api.junto.gastos(p.junto.id)).map(junAlheio); } catch (e) { console.warn('gastos do projeto', e); os = antes; }
+      novo[id] = [...meus, ...os].sort((x, y) => y.data.localeCompare(x.data)); }));
     S.pjFx = fx; S.pjLanc = novo;
   }
   // sempre parte da lista que está no servidor: outro aparelho pode ter mudado o projeto. Se a leitura falhar, não grava nada.
   async function pjMudar(fn, msg, desfazer) {
-    try { const lista = (await api.meta.get('projetos')) || [], nova = fn(lista) || lista; await api.meta.set('projetos', nova); S.projetos = nova; }
+    try { const lista = (await api.meta.get('projetos')) || [], nova = fn(lista) || lista; await api.meta.set('projetos', nova); S.pjMeus = nova; pjLista(); }
     catch (e) { console.error(e); toast('Não consegui salvar o projeto: ' + (e.message || e)); return false; }
     render(); if (msg) toast(msg, desfazer && 'Desfazer', desfazer); return true;
   }
-  const pjEditar = (id, fn, msg, desfazer) => pjMudar(l => { const p = l.find(x => x.id === id); if (!p) throw new Error('ele não existe mais'); fn(p); return l; }, msg, desfazer);
+  const pjEditar = (id, fn, msg, desfazer) => (S.juntos || []).some(j => j.doc.id === id) ? junEditar(id, fn, msg, desfazer) : pjMudar(l => { const p = l.find(x => x.id === id); if (!p) throw new Error('ele não existe mais'); fn(p); return l; }, msg, desfazer);
+
+  // ---------- projeto com outra pessoa (v2.75) ----------
+  // O projeto dividido mora no servidor (S.juntos); os outros, na configuração da pessoa (S.pjMeus). S.projetos é a soma dos dois.
+  // Os gastos continuam nos lançamentos de cada um. Os dos outros chegam por api.junto.gastos, marcados com alheio: só para ver.
+  const TXT_LIVRE = new Set(['n', 't', 'q', 'o', 'nome', 'opi', 'nota', 'tel', 'ln', 'cod', 'end', 'loc', 'para', 'tit']);
+  // o texto veio de outra conta: o que não é escrita da pessoa perde aspas e sinais, para nunca virar código na tela
+  const junLimpo = (v, k = '') => typeof v === 'string' ? (v = v.replace(/</g, '‹').replace(/>/g, '›'), TXT_LIVRE.has(k) ? v : v.replace(/["'`&]/g, '')) : Array.isArray(v) ? v.map(x => junLimpo(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([c, x]) => [junLimpo(c), junLimpo(x, c)])) : v;
+  function junPronto(j) {
+    const { doc, ...r } = j, p = junLimpo(doc); ['partes', 'guardado'].forEach(k => { if (!Array.isArray(p[k])) p[k] = []; }); p.ex = p.ex && Array.isArray(p.ex.on) && p.ex.it ? p.ex : { on: [], it: {} };
+    if (p.conta) p.conta.priv = (S.pjPriv || {})[p.id] || ''; p.junto = r; return p;
+  }
+  const pjLista = () => { const js = (S.juntos || []).map(junPronto); S.projetos = [...js, ...(S.pjMeus || []).filter(p => !js.some(j => j.id === p.id))]; };
+  const soVe = p => !!(p && p.junto && p.junto.papel === 'ver');
+  const pjDono = p => !p.junto || p.junto.papel === 'dono';
+  const junEu = p => api.demo ? 'eu' : S.user && S.user.id;
+  const junOutros = p => p.junto ? p.junto.membros.filter(m => m.user_id !== junEu(p)) : [];
+  const semJunto = p => { const { junto, ...x } = JSON.parse(JSON.stringify(p)); return x; };
+  // relê, aplica e salva. Se a outra pessoa salvou no meio, relê e aplica de novo: nada de um passa por cima do outro.
+  async function junEditar(id, fn, msg, desfazer) {
+    try {
+      let ok = false;
+      for (let t = 0; t < 5 && !ok; t++) {
+        const js = await api.junto.meus(), j = js.find(x => x.doc.id === id); if (!j) throw new Error('ele não está mais com você'); if (j.papel === 'ver') throw new Error('você só pode ver');
+        const p = junLimpo(j.doc); fn(p); if (p.conta) delete p.conta.priv; const v = await api.junto.salvar(j.id, p, j.versao);
+        if (v) { ok = true; j.doc = p; j.versao = v; S.juntos = js; pjLista(); }
+      }
+      if (!ok) throw new Error('a outra pessoa está mudando agora. Tente de novo');
+    } catch (e) { console.error(e); toast('Não consegui salvar o projeto: ' + (e.message || e)); return false; }
+    render(); if (msg) toast(msg, desfazer && 'Desfazer', desfazer); return true;
+  }
+  const junAlheio = l => { const x = junLimpo({ ...l, etiquetas: l.etiquetas || [] }, 'x'); return { ...x, descricao: l.descricao, categoria: l.categoria, quem: l.quem, icone: l.icone, alheio: true, conta_id: null, categoria_id: null, etiquetas: [...x.etiquetas, ...(l.cartao ? ['cartao-outro'] : [])] }; };
+  function gastoAlheio(p, l) {
+    const e = p && l.tipo === 'despesa' && p.partes.find(x => x.id === pjParteDe(p, l)), i = p && pjItens(p).find(x => x.id === pjTag(l, 'item'));
+    return `<button class="et-ln" data-action="pj-alheio" data-id="${l.id}"><b>${esc(l.descricao || l.categoria)}</b><b class="num ${l.tipo === 'receita' ? 'pos' : ''}">${l.tipo === 'receita' ? '+ ' : ''}${fmtP(l.valor)}</b><small>${plDia(l.data)}${e || i ? ` · ${[e && e.n, i && i.t].filter(Boolean).map(esc).join(' › ')}` : ''}</small><em>${esc(rtPrim(l.quem))}</em></button>`;
+  }
+  function alheioSheet(l) {
+    openSheet(`${shTit(esc(l.descricao || l.categoria))}<div class="bx-big num">${fmt(l.valor)}</div><div class="card bx-c"><div class="re-l"><span>Quem lançou</span><b>${esc(l.quem)}</b></div><div class="re-l"><span>${l.pago ? 'Dia' : 'Vence'}</span><b>${plDia(l.data)}</b></div><div class="re-l"><span>Categoria</span><b>${esc(l.categoria)}</b></div><div class="re-l"><span>Situação</span><b>${l.pago ? (l.tipo === 'receita' ? 'Recebido' : 'Pago') : l.cartao ? 'Na fatura do cartão' : l.tipo === 'receita' ? 'A receber' : 'A pagar'}</b></div></div><p class="faint bx-nota">Só ${esc(rtPrim(l.quem))} pode mudar ou tirar este lançamento.</p>`, body => { body.onclick = ev => { if (ev.target.closest('[data-act="fechar"]')) closeSheet(); }; });
+  }
+  // a linha do resumo: convidar, ou quem está junto e quanto cada um pagou
+  function linhaGente(p) {
+    if (!p.junto) return S.junOff || p.fim_em ? '' : '<button class="ln-link" data-action="pj-gente"><span>👥 Convidar alguém</span><em>ver ou fazer junto ›</em></button>';
+    const os = junOutros(p), por = {}; pjLancs(p).forEach(l => { const v = pjValor(p, l); if (v) por[l.alheio ? rtPrim(l.quem) : 'Você'] = r2((por[l.alheio ? rtPrim(l.quem) : 'Você'] || 0) + v); }); const ks = Object.keys(por);
+    return `<button class="ln-link jn" data-action="pj-gente"><span>👥 ${os.length ? `Com ${esc(rtLista(os.map(m => rtPrim(m.nome))))}` : 'Falta a pessoa entrar'}${ks.length > 1 || (ks[0] && ks[0] !== 'Você') ? `<small>${ks.map(k => `${esc(k)} <b class="num">${fmtP(por[k])}</b>`).join(' · ')}</small>` : ''}</span><em>${soVe(p) ? 'você só vê ›' : os.length || !pjDono(p) ? 'ver ›' : 'mandar convite ›'}</em></button>`;
+  }
+  const PAPEL = { dono: 'criou', junto: 'faz junto', ver: 'só vê' };
+  const papelSeg = (v, at) => `<div class="seg jn-seg">${[['junto', 'Faz junto'], ['ver', 'Só vê']].map(([k, n]) => `<button class="${v === k ? 'on' : ''}" aria-pressed="${v === k}" ${at} data-p="${k}">${n}</button>`).join('')}</div>`;
+  const NOTA_CONTA = '<p class="faint bx-nota">Por enquanto, só entra quem já tem conta no Bichim.</p>';
+  function junConvidarSheet(p) { // o primeiro convite: já é aqui que o projeto passa a ser dos dois
+    let papel = 'junto';
+    openSheet('', body => {
+      const des = () => { const n = $('#jc-n', body), nome = n ? n.value : meuNome(), op = (k, t, d) => `<button class="bx-esc ${papel === k ? 'on' : ''}" aria-pressed="${papel === k}" data-p="${k}"><b>${t}</b><small>${d}</small></button>`;
+        body.innerHTML = `${shTit('Convidar alguém')}<div class="bx-lista">${op('junto', 'Fazer junto', 'Inclui, muda e tira coisas do projeto, e lança o que pagar.')}${op('ver', 'Só ver', 'Acompanha tudo, mas não mexe em nada.')}${viaMod(p) && !p.junto && !S.rotOff ? op('rot', 'Só o roteiro', 'Montam os passeios juntos. Os valores ficam só com você.') : ''}</div>
+          ${papel === 'rot' ? '' : `<div class="card bx-c"><b>O que a pessoa vê</b><p class="muted">Este projeto inteiro, com os valores e quem pagou${papel === 'ver' && viaMod(p) ? ', menos os códigos de reserva' : papel === 'ver' && evMod(p) ? ', menos o telefone dos convidados' : ''}.</p><b style="display:block;margin-top:10px">O que ela nunca vê</b><p class="muted">Seu saldo, contas, cartões, comprovantes e os outros gastos.</p></div>
+          ${p.junto ? '' : `<label class="field-label" for="jc-n">Seu nome, como ela vai ver</label><input class="input" id="jc-n" maxlength="40" autocomplete="off" value="${esc(nome)}">`}`}
+          <button class="btn bx-cheio" data-act="ok">${papel === 'rot' ? 'Continuar' : 'Criar o convite'}</button>${NOTA_CONTA}`; };
+      des();
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'fechar') return closeSheet(); if (b.dataset.p) { papel = b.dataset.p; return des(); } if (b.dataset.act !== 'ok') return;
+        if (papel === 'rot') return rtDe(p) ? rtGenteSheet(p, rtDe(p)) : rtAbrirSheet(p);
+        if (rtDe(p)) return toast('Este roteiro já é montado a dois. Primeiro pare de montar junto, em Roteiro.');
+        const n = $('#jc-n', body), meu = n ? n.value.trim() : 'x'; if (!meu) return toast('Escreva o seu nome'); b.disabled = true; b.textContent = 'Um momento…';
+        try { if (!p.junto) await junDividir(p, meu); const q = pjPor(p.id); await api.junto.convidar(q.junto.id, papel); await junReler(); junGenteSheet(pjPor(p.id)); }
+        catch (e) { console.error(e); b.disabled = false; b.textContent = 'Criar o convite'; toast('Não consegui convidar: ' + (e.message || e)); } };
+    });
+  }
+  async function junReler() { S.juntos = await api.junto.meus(); pjLista(); render(); }
+  async function junDividir(p, meu) { // primeiro nasce no servidor; só depois sai da lista particular. Se parar no meio, vale o do servidor.
+    const doc = ((await api.meta.get('projetos')) || []).find(x => x.id === p.id); if (!doc) throw new Error('este projeto não existe mais');
+    if (doc.conta && doc.conta.priv) { S.pjPriv = { ...((await api.meta.get('proj_priv')) || {}), [p.id]: doc.conta.priv }; await api.meta.set('proj_priv', S.pjPriv); }
+    await api.junto.criar(doc, meu); S.juntos = await api.junto.meus(); if (!S.juntos.some(j => j.doc.id === p.id)) throw new Error('o servidor não respondeu como esperado');
+    pjLista(); await pjMudar(l => l.filter(x => x.id !== p.id));
+  }
+  async function junParar(p) { // volta para a lista particular antes de sair do servidor
+    const js = await api.junto.meus(), j = js.find(x => x.id === p.junto.id); if (j) { const doc = junLimpo(j.doc), pv = (S.pjPriv || {})[p.id]; if (doc.conta && pv) doc.conta.priv = pv; if (!(await pjMudar(l => [doc, ...l.filter(x => x.id !== p.id)]))) throw new Error('o projeto não foi salvo'); }
+    await api.junto.parar(p.junto.id); S.juntos = js.filter(x => x.id !== p.junto.id); pjLista(); await carregarProjLanc([p.id]); render();
+  }
+  const junLink = cod => `${location.origin}${location.pathname}?convite=${cod}`;
+  const junTxt = (p, c) => `${c.papel === 'ver' ? `Quero te mostrar um projeto no Bichim: ${p.nome}.` : `Vamos cuidar de "${p.nome}" juntos no Bichim?`}\n\nAbra: ${junLink(c.codigo)}\n\nSe pedir um código, é ${c.codigo}. Ele vale para uma pessoa, por 30 dias.`;
+  // a mesma janela serve para o projeto e para a casa: quem está, o que cada um pode, convites e sair
+  function junGenteSheet(p) {
+    genteSheet({ nome: p.nome, dono: pjDono(p), eu: junEu(p), membros: () => (pjPor(p.id) || p).junto.membros, convites: () => (pjPor(p.id) || p).junto.convites || [], txt: c => junTxt(p, c),
+      papel: async (u, k) => { await api.junto.papel(p.junto.id, u, k); await junReler(); }, tirar: async u => { await api.junto.tirar(p.junto.id, u); await junReler(); await carregarProjLanc([p.id]); render(); },
+      cancelar: async c => { await api.junto.cancelar(p.junto.id, c); await junReler(); }, mais: () => junConvidarSheet(pjPor(p.id)), entrou: api.junto.demoEntra && (async () => { await api.junto.demoEntra(p.junto.id); await junReler(); await carregarProjLanc([p.id]); render(); }),
+      fim: pjDono(p) ? 'Parar de dividir' : 'Sair do projeto', fimNota: pjDono(p) ? 'O projeto fica só com você. Os gastos que as outras pessoas pagaram saem da conta, porque são delas.' : 'O projeto continua com quem criou. Os gastos que você lançou continuam nos seus lançamentos, mas saem da conta do projeto.', tiraNota: 'Os gastos que ela pagou saem da conta do projeto.',
+      sair: async () => { if (pjDono(p)) { await junParar(p); toast('Agora o projeto é só seu'); } else { await api.junto.tirar(p.junto.id, junEu(p)); await junReler(); go('projetos'); toast('Você saiu do projeto'); } } });
+  }
+  function genteSheet(G) {
+    let conf = ''; openSheet('', body => {
+      const des = () => { const ms = G.membros(), cs = G.dono ? G.convites() : [];
+        body.innerHTML = `${shTit(G.dono ? 'Quem está junto' : esc(G.nome))}<div class="list">${ms.map(m => { const eu = m.user_id === G.eu; return `<div class="jn-p"><div><b>${esc(m.nome)}${eu ? ' (você)' : ''}</b>${G.dono && !eu ? `<button class="chip" data-act="tirar" data-u="${m.user_id}">${conf === m.user_id ? 'Confirmar?' : 'Tirar'}</button>` : `<small class="muted">${PAPEL[m.papel] || ''}</small>`}</div>${G.dono && !eu ? papelSeg(m.papel, `data-act="papel" data-u="${m.user_id}"`) : ''}${conf === m.user_id && G.tiraNota ? `<small class="muted">${G.tiraNota}</small>` : ''}</div>`; }).join('')}</div>
+          ${cs.map(c => `<div class="card bx-c"><b>Convite esperando: ${c.papel === 'ver' ? 'só ver' : 'fazer junto'}</b><div class="rt-cod jn-cod">${esc(c.codigo)}</div><div class="btn-row"><button class="btn ghost" data-act="copiar" data-c="${esc(c.codigo)}">Copiar</button><button class="btn verde" data-act="zap" data-c="${esc(c.codigo)}">WhatsApp</button></div>${G.cancelar ? `<button class="pb-mais" data-act="cancelar" data-c="${esc(c.codigo)}">Cancelar este convite</button>` : ''}</div>`).join('')}${cs.length ? '<p class="faint bx-nota">O código vale para uma pessoa, por 30 dias. Só entra quem já tem conta no Bichim.</p>' : ''}
+          ${G.dono ? `<button class="btn ${cs.length ? 'ghost' : ''} bx-cheio" data-act="mais">${ms.length > 1 || cs.length ? 'Convidar mais alguém' : 'Convidar alguém'}</button>` : ''}
+          <button class="btn ghost bx-cheio" data-act="fim">${conf === 'fim' ? 'Toque para confirmar' : G.fim}</button><p class="faint bx-nota">${G.fimNota}</p>`; };
+      des(); const faz = async (b, fn) => { b.disabled = true; try { await fn(); conf = ''; if (document.body.contains(body)) des(); } catch (e) { toast('Não consegui: ' + (e.message || e)); conf = ''; if (document.body.contains(body)) des(); } };
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const k = b.dataset.act, c = b.dataset.c && G.convites().find(x => x.codigo === b.dataset.c);
+        if (k === 'fechar') return closeSheet(); if (k === 'mais') return G.mais();
+        if (k === 'papel') return b.classList.contains('on') ? null : faz(b, async () => { await G.papel(b.dataset.u, b.dataset.p); toast(b.dataset.p === 'ver' ? 'Agora só vê' : 'Agora faz junto'); });
+        if (k === 'tirar') { if (conf !== b.dataset.u) { conf = b.dataset.u; return des(); } return faz(b, async () => { await G.tirar(b.dataset.u); toast('Pronto, saiu'); }); }
+        if (k === 'cancelar') return faz(b, async () => { await G.cancelar(c.codigo); toast('Convite cancelado'); });
+        if (k === 'copiar') { try { await navigator.clipboard.writeText(G.txt(c)); toast('Convite copiado. Agora é só colar.'); } catch (e) { toast('Não consegui copiar. Segure o dedo no código.'); } if (G.entrou) faz(b, G.entrou); return; }
+        if (k === 'zap') { window.open('https://wa.me/?text=' + encodeURIComponent(G.txt(c)), '_blank', 'noopener'); if (G.entrou) faz(b, G.entrou); return; }
+        if (k === 'fim') { if (conf !== 'fim') { conf = 'fim'; return des(); } b.disabled = true; try { await G.sair(); closeSheet(); } catch (e) { toast('Não consegui: ' + (e.message || e)); conf = ''; des(); } } };
+    });
+  }
+  // um lugar só para quem recebeu convite: projeto, casa ou roteiro. O app descobre qual é.
+  function conviteSheet(cod = '') {
+    openSheet(`${shTit('Recebi um convite')}<label class="field-label" for="jv-c">Código do convite</label><input class="input num" id="jv-c" maxlength="14" autocomplete="off" autocapitalize="characters" style="font-size:20px;letter-spacing:3px" value="${esc(cod)}"><label class="field-label" for="jv-n">Seu nome, como a outra pessoa vai ver</label><input class="input" id="jv-n" maxlength="40" autocomplete="off" value="${esc(meuNome())}"><button class="btn bx-cheio" data-act="ok">Entrar</button><p class="faint bx-nota">Seu saldo, contas, cartões e os outros gastos continuam só seus.</p>`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act !== 'ok') return closeSheet();
+        const c = $('#jv-c', body).value.replace(/\s/g, '').toUpperCase(), n = $('#jv-n', body).value.trim(); if (!c) return toast('Digite o código'); if (!n) return toast('Escreva o seu nome'); b.disabled = true; b.textContent = 'Um momento…';
+        const nao = e => /não encontrado/i.test(e.message || '');
+        try {
+          if (!S.junOff) try { const id = await api.junto.entrar(c, n); S.juntos = await api.junto.meus(); pjLista(); await carregarProjLanc([id]); closeSheet(); S.pjId = id; S.pjAba = 'resumo'; go('projeto'); return toast('Você entrou no projeto'); } catch (e) { if (!nao(e)) throw e; }
+          if (!S.casaOff && !S.casa) try { await api.casa.entrar(c, n); S.casa = await api.casa.minha(); S.casaCache = {}; closeSheet(); go('casa'); return toast(`Você entrou em "${S.casa.nome}"`); } catch (e) { if (!nao(e)) throw e; }
+          if (!S.rotOff) try { const r = await api.roteiro.entrar(c, n); S.rots = await api.roteiro.meus(); closeSheet(); if (r.dono === (S.rots.find(x => x.id === r.id) || {}).eu) { toast('Este roteiro já é seu'); return go('projetos'); } S.rjId = r.id; go('rot-junto'); return toast('Você entrou no roteiro'); } catch (e) { if (!nao(e)) throw e; }
+          throw new Error(S.casa ? 'código não encontrado. Se for de uma casa, saia antes da que você já tem' : 'código não encontrado. Ele vale para uma pessoa: peça outro');
+        } catch (e) { b.disabled = false; b.textContent = 'Entrar'; toast('Não consegui entrar: ' + (e.message || e)); } };
+    });
+  }
+  // enquanto o projeto dividido está aberto, busca o que a outra pessoa mudou
+  const junAberto = () => ['projeto', 'proj-etapa', 'proj-item'].includes(S.view) && (p => p && p.junto ? p : null)(pjPor(S.pjId));
+  let junTs = 0, junEm = false;
+  async function junAtualizar(p) {
+    if (junEm) return; junEm = true; junTs = Date.now();
+    try { const antes = JSON.stringify([S.juntos, S.pjLanc[p.id]]), js = await api.junto.meus(); S.juntos = js; pjLista();
+      if (!pjPor(p.id)) { toast('Este projeto não está mais com você.'); S.pjId = null; return go('projetos'); }
+      await carregarProjLanc([p.id]); if (JSON.stringify([S.juntos, S.pjLanc[p.id]]) !== antes && junAberto() && !$('.sheet.show') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) render(); } catch (e) { console.warn('projeto junto', e); } finally { junEm = false; }
+  }
+  setInterval(() => { const p = S.ready && document.visibilityState === 'visible' && !$('.sheet.show') && junAberto(); if (p && Date.now() - junTs > 19000) junAtualizar(p); }, 5000);
+  // quem só vê: a mesma tela, sem os botões de mexer. O servidor também recusa, isto é só para não oferecer o que não dá.
+  const VER_OK = new Set(['pj-abrir', 'pj-aba', 'pj-et', 'pj-item-ver', 'pj-todos', 'pj-gente', 'pj-pes-tp', 'pj-alheio', 'pj-rot-fase', 'bx-mais', 'rec-olho', 'olho']);
+  function soVer(app) {
+    $$('input[data-pji], input[data-pjf]', app).forEach(i => { const c = i.closest('.card'); (c || i).remove(); });
+    $$('[data-go="proj-extras"], [data-go="proj-novo"], input[type="file"]', app).forEach(e => (e.closest('label') || e).remove());
+    $$('[data-action]', app).forEach(e => { const k = e.dataset.action; if (!/^(pj|pl)-/.test(k) || VER_OK.has(k)) return;
+      if (k === 'pj-via' && !e.querySelector('.num, em') && /^Quando e como/.test(e.textContent)) return e.remove();
+      if (e.matches('.et-ln, .bx-ln, .bx-itm, .nt-ln, .pl-ln, .pl-res, .cv-n, .ro-l, .vi-c, .or-c > button, .bx-ok')) { e.removeAttribute('data-action'); e.setAttribute('disabled', ''); } else { const c = e.matches('.btn') && e.closest('.card'); e.remove(); if (c && !c.querySelector('.num, .et-ln, button, a')) c.remove(); } }); // o convite para preencher também sai
+    $$('.empty', app).forEach(e => { e.textContent = 'Nada aqui ainda.'; });
+    $$('.btn-row, .bx-dois, .an-q', app).forEach(e => { if (!e.querySelector('button, a')) e.remove(); });
+    $$('.card', app).forEach(c => { if (!c.textContent.trim()) c.remove(); });
+  }
 
   // ---------- o Bichim: cena, fala com dica e versão pequena ----------
   // fala = { m: humor, q: frase, d: dica, go, a: acessório, t: objeto }. Regras: toda piada vem com dica útil; no aperto, sem piada.
@@ -1201,7 +1388,7 @@
   }
   function pjCard(p) {
     const k = pjConta(p), mx = Math.max(k.total, k.junto, k.sp, 1);
-    return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.cx ? `ainda tenho ${fmtP(k.tem)}` : pjPlanos(p).length ? `faltam ${fmtP(k.tem)} para o total` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.cx ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
+    return `<button class="bx-pj" data-action="pj-abrir" data-id="${p.id}"><span class="bx-pj-c">${ART.scn[ART.scn[p.mod] ? p.mod : 'zero']().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(p.nome)}</b><small>${p.junto && junOutros(p).length ? `com ${esc(rtLista(junOutros(p).map(m => rtPrim(m.nome))))} · ` : ''}${k.tem < 0 ? `passou ${fmtP(-k.tem)}` : k.cx ? `ainda tenho ${fmtP(k.tem)}` : pjPlanos(p).length ? `faltam ${fmtP(k.tem)} para o total` : `ainda posso gastar ${fmtP(k.tem)}`}</small><span class="bx-pote"><i style="width:${Math.max(0, Math.min(100, k.sp / mx * 100))}%"></i>${k.cx ? `<i class="g" style="width:${Math.max(0, Math.min(100, k.tem / mx * 100))}%"></i>` : ''}</span></span></button>`;
   }
   // ---------- colchão: é a meta de reserva que já existe em Metas, com lugar próprio em Projetos ----------
   const metaReserva = () => (S.metas || []).find(x => /reserva|emerg|colch/i.test(x.nome));
@@ -1214,10 +1401,10 @@
   function viewProjetos() {
     const at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
     return `${topbar('Projetos', 'Junte antes, gaste sem susto', `<button class="icon-btn" data-go="proj-novo" aria-label="Novo projeto">${ICON.plus}</button>`, jeitoNovo() ? '' : 'mais')}
-      ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? E eu aqui de mala pronta.', 'Escolha um modelo, diga quanto quer gastar e pronto.')}
+      ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? Bora encher um cesto!', 'Cada projeto é um cesto de goiabas: viagem, reforma, festa. Escolha um modelo e diga quanto quer gastar.')}
       <div class="bx-lista">${at.map(pjCard).join('')}${rotCartoes()}
         ${jeitoNovo() ? cartaoColchao() : ''}
-        ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Casa do casal'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
+        ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Contas de casa'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
         ${jeitoNovo() && recurso('obra') ? cartaoObraProj() : ''}
         <button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>Novo projeto</span></button></div>
       ${rotEntrada()}
@@ -1251,8 +1438,9 @@
       <div class="card bx-c"><b>Quando vai ser</b><p class="muted">Se quiser. Com a data eu calculo quanto guardar por mês e quanto dá para gastar por dia.</p>
         <div class="bx-datas"><label>Começa<input class="input" type="date" data-pjf="ini" value="${D.ini || ''}"></label><label>Termina<input class="input" type="date" data-pjf="fim" value="${D.fim || ''}"></label></div></div>
       <button class="btn bx-cheio" data-action="pj-criar">${D.id ? 'Salvar' : 'Criar projeto'}</button>
-      ${D.id ? `<div class="btn-row"><button class="btn ghost" data-action="pj-encerrar">${pjPor(D.id) && pjPor(D.id).fim_em ? 'Reabrir projeto' : 'Encerrar projeto'}</button><button class="btn danger" data-action="pj-apagar">${S.pjApagar ? 'Toque para confirmar' : 'Apagar'}</button></div><p class="faint bx-nota">Encerrar guarda o projeto como histórico. Apagar tira só o projeto: os gastos continuam nos seus lançamentos.</p>` : ''}`;
+      ${D.id ? `<div class="btn-row"><button class="btn ghost" data-action="pj-encerrar">${pjPor(D.id) && pjPor(D.id).fim_em ? 'Reabrir projeto' : 'Encerrar projeto'}</button>${pjDono(pjPor(D.id) || {}) ? `<button class="btn danger" data-action="pj-apagar">${S.pjApagar ? 'Toque para confirmar' : 'Apagar'}</button>` : ''}</div><p class="faint bx-nota">${(pjPor(D.id) || {}).junto ? 'Vale para todos que estão no projeto. ' : ''}Encerrar guarda o projeto como histórico. Apagar tira só o projeto: os gastos continuam nos seus lançamentos.</p>` : ''}`;
   }
+  const depois = fn => setTimeout(() => Promise.resolve(fn()).catch(() => {}), 7000); // o arquivo só some depois que passa o tempo do Desfazer
   async function pjCriar(btn) {
     const D = S.pjD, nome = D.nome.trim(), total = r2(parseMoney(D.total));
     if (!nome) return toast('Dê um nome para o projeto');
@@ -1261,7 +1449,8 @@
     const dados = { nome, total, partes: D.partes.filter(x => !x.off).map(({ off, ...x }) => x), ini: D.ini || null, fim: D.fim || null };
     btn.disabled = true;
     const novo = !D.id, id = D.id || uuid().slice(0, 8);
-    const ok = await pjMudar(l => novo ? [{ id, mod: D.mod, criado: hoje(), guardado: [], ex: { on: [], it: {} }, ...dados }, ...l] : l.map(p => p.id === id ? { ...p, ...dados } : p), novo ? '' : 'Projeto salvo');
+    const antes = novo ? null : semJunto(pjPor(id) || {}), por = d => q => { const eram = new Set((antes.partes || []).map(x => x.id)); Object.assign(q, d, { partes: [...d.partes, ...q.partes.filter(x => !eram.has(x.id) && !d.partes.some(y => y.id === x.id))] }); }; // parte que a outra pessoa incluiu agora fica
+    const ok = novo ? await pjMudar(l => [{ id, mod: D.mod, criado: hoje(), guardado: [], ex: { on: [], it: {} }, ...dados }, ...l]) : await pjEditar(id, por(dados), 'Projeto salvo', () => pjEditar(id, por({ nome: antes.nome, total: antes.total, partes: antes.partes, ini: antes.ini || null, fim: antes.fim || null })));
     if (!ok) { btn.disabled = false; return; }
     S.pjD = null; S.pjId = id; S.bxLn = 0; if (novo) S.pjAba = 'resumo'; go('projeto'); if (novo) festa();
   }
@@ -1286,7 +1475,7 @@
     const perto = p.ini > hoje() && difDias(hoje(), p.ini) < 31, guardar = perto && k.falta ? (k.junto ? '' : ` Falta juntar ${fmtP(k.falta)} até ${fmtCurto(p.ini)}.`) : k.meses && k.falta ? ` Guardando ${fmtP(Math.ceil(k.falta / k.meses))} por mês, fecha até ${fmtCurto(p.ini)}.` : '';
     const f = !k.falta ? { ...base, m: 'come', q: 'Fechou! Vou fingir que eu ajudei.', d: 'Você guardou tudo que estava previsto. O que entrar a mais vira folga.' }
       : k.junto ? { ...base, m: 'maroto', q: `Estou de olho nesses ${fmtP(k.cx ? k.tem : k.junto)}. De olho, não de boca.`, d: `Faltam ${fmtP(k.falta)}.${guardar}` }
-      : { ...base, m: 'maroto', q: k.sp ? 'Já tem coisa paga. Assim eu fico sem assunto.' : 'Projeto novinho e nem uma moeda para eu morder.', d: `${guardar.trim() || 'Separe qualquer valor para começar. R$ 20 já servem.'}` };
+      : { ...base, m: 'maroto', q: k.sp ? 'Já tem coisa paga. Assim eu fico sem assunto.' : 'Cesto novinho e nem uma goiaba para eu morder.', d: `${guardar.trim() || 'Separe qualquer valor para começar. R$ 20 já servem.'}` };
     return [f, ...M.l.map(([m, q, d]) => ({ ...base, m, q, d }))];
   }
   function viewProjeto() {
@@ -1305,12 +1494,12 @@
         <div class="bx-pote" role="img" aria-label="Gastei ${fmtP(k.sp)} de ${fmtP(k.total)}"><i style="width:${pc(k.sp)}%"></i>${k.cx ? `<i class="g" style="width:${pc(k.tem)}%"></i>` : ''}</div>
         <div class="bx-tri"><div><span>Previsto</span><b class="num">${fmtP(k.total)}</b></div><div><span class="g">${k.ent ? 'Entrou' : 'Guardado'}</span><b class="num">${fmtP(k.junto)}</b></div><div><span class="s">Gasto</span><b class="num">${fmtP(k.sp)}</b></div></div>
         ${k.junto && !k.cx ? `<small class="muted">${k.junto >= k.sp ? `Do que entrou, sobram ${fmtP(r2(k.junto - k.sp))}.` : `Saíram ${fmtP(r2(k.sp - k.junto))} a mais do que entrou.`}</small>` : ''}${k.ent && k.sv ? `<small class="muted">Entrou soma ${fmtP(k.ent)} que você recebeu e ${fmtP(k.sv)} que separou.</small>` : ''}${k.areceber > 0.004 ? `<small class="muted">Ainda vai entrar ${fmtP(k.areceber)}.</small>` : ''}${k.apagar > 0.004 ? `<small class="muted">Do que gastei, ${fmtP(k.apagar)} ainda vou pagar (fatura ou conta marcada).</small>` : ''}</div>`}
-      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}
+      ${p.fim_em ? '' : `<div class="btn-row bx-dois"><button class="btn verde" data-action="pj-entrar">Entrou</button><button class="btn" data-action="pj-gastar">Gastei</button></div>`}${linhaGente(p)}
       ${bxPequeno(ART.scn[ART.scn[p.mod] ? p.mod : 'zero'](), falasProjeto(p, k))}
       ${viaMod(p) ? cardViagem(p, k) : evMod(p) ? cardEvento(p, k) : ''}${viaConvite(p)}${linhaAndamento(p)}
       ${cresce ? pjResolver(p) : ''}${plResumo(p)}
-      ${L.et ? '' : `<div class="section-title">Para onde vai</div>
-      <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} previstos` : `de ${fmtP(c.v)} previstos`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Sem partes. Toque em ✏️ para criar.</div>' : ''}</div>`}
+      ${L.et ? '' : `<div class="section-title">Para onde vai${p.fim_em ? '' : '<button data-action="pj-parte-add">+ Incluir parte</button>'}</div>
+      <div class="list">${partes.map(({ c, i, v }) => `<button class="bx-ln" data-action="pj-parte" data-id="${c.id}">${ART.icone(c.n, i, esc)}<b>${esc(c.n)}</b><span class="num">${fmtP(v)}</span><small>${c.v ? (v > c.v ? `passou ${fmtP(v - c.v)} dos ${fmtP(c.v)} previstos` : `de ${fmtP(c.v)} previstos`) : v ? `${Math.round(v / (k.total || 1) * 100)}% do total` : 'nenhum gasto ainda'}</small></button>`).join('')}${temSolto ? `<button class="bx-ln" data-action="pj-parte" data-id="">${ART.icone('?', 4, esc)}<b>Sem parte</b><span class="num">${fmtP(solto)}</span><small>toque para ver</small></button>` : ''}${!partes.length && !temSolto ? '<div class="empty" style="padding:16px">Divida o projeto em partes, se quiser. Ex.: material, transporte.</div>' : ''}</div>`}
       ${ls.length ? `<div class="section-title">${k.ent || k.areceber ? 'Entradas e gastos do projeto' : 'Gastos do projeto'}</div><div class="list">${ls.slice(0, n).map(l => L.it ? gastoLinha(p, l) : itemLanc(l, { m, cm, showDate: true })).join('')}</div>${ls.length > 5 ? `<button class="pb-mais" data-action="pj-todos">${S.pjTodos ? 'Mostrar menos' : `Mostrar todos (${ls.length})`}</button>` : ''}` : ''}
       ${p.ex.on.filter(e => !exCoberto(p, e)).map(e => pjExtra(p, e)).join('')}
       <button class="btn ghost bx-cheio" data-go="proj-extras">${cresce || (p.ex.on.length && !leve(p)) ? 'Ligar ou desligar partes' : pal(p).quero}</button>`}`;
@@ -1525,7 +1714,8 @@
         if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; $('#ma-av', body).textContent = `${x.ag.length ? `${x.ag.length === 1 ? 'A conta dele sai' : `As ${x.ag.length} contas dele saem`} de A pagar. ` : ''}${x.pagos.length ? `O que já foi pago continua no projeto, em Gastos sem ${pal(p).um}.` : ''}`; return; }
           b.disabled = true;
           try { await itLimparAg(x.ag); } catch (er) { toast('Não consegui tirar de A pagar: ' + (er.message || er)); b.disabled = false; return; }
-          if (await pjEditar(p.id, q => { q.itens = pjItens(q).filter(y => y.id !== i.id); }, 'Tirado da lista')) { closeSheet(); if (i.res && i.res.f) Promise.resolve(api.comprovante.remove(i.res.f)).catch(() => {}); if (S.view === 'proj-item') { S.pjEt = i.parte || ''; go('proj-etapa'); } if (x.ag.length) await refresh(); } else b.disabled = false; return; }
+          let voltou = false; const volta = x.ag.some(l => !l.alheio) ? null : () => { voltou = true; return pjEditar(p.id, q => { if (!pjItens(q).some(y => y.id === i.id)) q.itens = [...pjItens(q), i]; }); }; // se saiu conta de A pagar, não há como voltar igual
+          if (await pjEditar(p.id, q => { q.itens = pjItens(q).filter(y => y.id !== i.id); }, 'Tirado da lista', volta)) { closeSheet(); if (i.res && i.res.f) depois(() => voltou || api.comprovante.remove(i.res.f)); if (S.view === 'proj-item') { S.pjEt = i.parte || ''; go('proj-etapa'); } if (x.ag.length) await refresh(); } else b.disabled = false; return; }
         if (b.dataset.act !== 'ok') return;
         const t = $('#ma-t', body).value.trim(), v = parseMoney($('#ma-v', body).value); if (!t) return toast('Escreva o que é');
         const ct = lkLer(body); if (!ct) return;
@@ -1534,13 +1724,13 @@
         if (await pjEditar(p.id, q => { if (novo) q.itens = [...pjItens(q), { id: uuid().slice(0, 8), ...dados }]; else Object.assign(pjItens(q).find(y => y.id === i.id) || {}, dados); }, novo ? 'Incluído' : 'Salvo')) closeSheet(); else b.disabled = false; };
     });
   }
-  const itLimparAg = async ag => { for (const l of ag) await api.lanc.remove(l.id); };
+  const itLimparAg = async ag => { for (const l of ag) if (!l.alheio) await api.lanc.remove(l.id); };
   // depois de um pagamento, o que estava marcado em A pagar não pode passar do que ainda falta: tira ou diminui a partir da conta mais próxima
   async function itAbater(pid, iid) {
     const p = pjPor(pid), i = p && lig(p).it && pjItens(p).find(x => x.id === iid); if (!i) return;
     await carregarProjLanc([pid]);
     const x = itInfo(p, i); if (!x.comb) return; let sobra = r2(x.marcado - x.resta); if (sobra < 0.005) return;
-    for (const l of x.ag) { if (sobra < 0.005) break; const v = +l.valor; if (v <= sobra + 0.004) { await api.lanc.remove(l.id); sobra = r2(sobra - v); } else { await api.lanc.save({ id: l.id, valor: r2(v - sobra) }); sobra = 0; } }
+    for (const l of x.ag) { if (l.alheio) continue; if (sobra < 0.005) break; const v = +l.valor; if (v <= sobra + 0.004) { await api.lanc.remove(l.id); sobra = r2(sobra - v); } else { await api.lanc.save({ id: l.id, valor: r2(v - sobra) }); sobra = 0; } }
     await refresh(); toast('Pagamento anotado. Acertei o que falta em A pagar.');
   }
   function viewProjItem() {
@@ -1552,7 +1742,7 @@
       ${!x.fe && !x.orc && vivo ? `<button class="ln-link" data-action="pj-mat-mudar"><span>${i.v ? `Valor previsto: <b class="num">${fmtP(i.v)}</b>` : 'Pôr o valor previsto'}</span><em>${i.v ? 'mudar ›' : '›'}</em></button>` : ''}
       ${ctBarra(i, i.t, { txt: x.aberto ? pedirPreco(i, p) : '', mandar: mandarItem(p, i), mais: vivo ? '<button class="chip" data-action="pj-mat-link">+ Link ou telefone</button>' : '' })}
       ${i.n ? `<p class="faint bx-nota" style="white-space:pre-wrap">${lkTexto(i.n)}</p>` : ''}
-      ${x.ag.length ? `<div class="section-title">Em A pagar</div><div class="list">${x.ag.map(l => `<div class="or-c"><span><b>${fmt(l.valor)}</b><small class="${l.data < h ? 'at' : ''}">${l.data < h ? 'venceu' : 'vence'} ${plDia(l.data)}</small></span><button class="chip on" data-action="pj-ag-pagar" data-id="${l.id}">Paguei</button></div>`).join('')}</div>${vivo ? '<button class="pb-mais" data-action="pj-pagar">Paguei de outro jeito</button>' : ''}` : ''}
+      ${x.ag.length ? `<div class="section-title">Em A pagar</div><div class="list">${x.ag.map(l => `<div class="or-c"><span><b>${fmt(l.valor)}</b><small class="${l.data < h ? 'at' : ''}">${l.data < h ? 'venceu' : 'vence'} ${plDia(l.data)}</small></span>${l.alheio ? `<em>${esc(rtPrim(l.quem))}</em>` : `<button class="chip on" data-action="pj-ag-pagar" data-id="${l.id}">Paguei</button>`}</div>`).join('')}</div>${vivo ? '<button class="pb-mais" data-action="pj-pagar">Paguei de outro jeito</button>' : ''}` : ''}
       ${pal(p).res ? cardReserva(p, i) : ''}${pagar}
       ${L.pe ? `<div class="section-title">Orçamentos</div>${x.orcs.length ? `<div class="list">${x.orcs.map(o => { const q = pesPor(p, o.p), on = o.id === i.f; return `<div class="or-c ${on ? 'on' : ''}"><button data-action="pj-orc" data-id="${o.id}"><b>${esc(q ? q.n : 'Sem nome')}</b><small>${fmtP(o.v)}${men && +o.v === men && !on ? ' · <span class="ok">menor preço</span>' : ''}</small></button>${on ? '<em class="ok">✓ fechado</em>' : !i.f && vivo ? `<button class="chip" data-action="pj-fechar" data-id="${o.id}">Fechar com este</button>` : ''}${q ? `<span class="ps-ct">${lkA(o, q.n) || lkA(q, q.n)}${contato(q, on ? '' : pedirPreco(i, p))}</span>` : ''}</div>`; }).join('')}</div>` : `<div class="card empty" style="padding:16px">Peça preço ${leve(p) ? 'em dois ou três lugares' : 'para duas ou três pessoas'} e anote aqui.</div>`}
         ${vivo ? `${i.f ? '<button class="pb-mais" data-action="pj-reabrir">Reabrir e escolher outro</button>' : '<button class="btn ghost bx-cheio" data-action="pj-orc" data-id="">' + 'Incluir orçamento' + '</button>'}` : ''}` : ''}
@@ -1670,7 +1860,7 @@
     });
   }
   // gastos do projeto que ainda não dizem de qual material ou serviço são. Parcela de conta fixa e de plano já têm o seu lugar.
-  const pjSolto = (p, l) => !!lig(p).it && l.tipo === 'despesa' && !pjTag(l, 'plano') && !(l.fixa_id && pjPlanos(p).some(q => q.fx === l.fixa_id)) && !pjItens(p).some(i => i.id === pjTag(l, 'item'));
+  const pjSolto = (p, l) => !l.alheio && !!lig(p).it && l.tipo === 'despesa' && !pjTag(l, 'plano') && !(l.fixa_id && pjPlanos(p).some(q => q.fx === l.fixa_id)) && !pjItens(p).some(i => i.id === pjTag(l, 'item'));
   const pjSoltos = p => pjLancs(p).filter(l => pjSolto(p, l));
   // compra parcelada no cartão é uma compra só: uma linha com o total e uma nota
   function pjJunta(ls) {
@@ -1680,6 +1870,7 @@
     return out.map(z => z.l ? { ...z.l, valor: r2(z.v), descricao: z.l.descricao.replace(/\(?parcela \d+\/(\d+)\)?/i, '($1x)') } : z);
   }
   function gastoLinha(p, l) { // gasto do projeto dizendo de onde é: etapa › item
+    if (l.alheio) return gastoAlheio(p, l);
     const solto = pjSolto(p, l), i = pjItens(p).find(x => x.id === pjTag(l, 'item')), e = p.partes.find(x => x.id === pjParteDe(p, l)), c = tagCartao(l), d = c && compraDe(l) || l.data;
     if (l.tipo !== 'despesa') return itemLanc(l, { m: catMap(), cm: contaMap(), showDate: true });
     return `<button class="et-ln" data-action="${solto && !p.fim_em ? 'pj-soltar' : 'editar'}" data-id="${l.id}"><b>${esc(l.descricao || catLabel(l.categoria_id, catMap()))}</b><b class="num">${fmtP(l.valor)}</b><small>${plDia(d)}${c ? ' · cartão' : ''}${e || i ? ` · ${[e && e.n, i && i.t].filter(Boolean).map(esc).join(' › ')}` : ''}</small>${solto ? '<em class="at">solto, ligar</em>' : l.comprovante_path ? '<em class="ok">com nota</em>' : ''}</button>`;
@@ -1881,7 +2072,7 @@
   function cardReserva(p, i) {
     const r = i.res, R = pal(p).res, [a1, b1] = resTipo(p, i); if (!r) return itTipo(i) === 's' && !p.fim_em ? '<button class="btn ghost bx-cheio" data-action="pj-res">' + R.ic + ' ' + R.guardar + '</button>' : '';
     const ln = (n, v) => v ? `<div class="re-l"><span>${n}</span><b>${v}</b></div>` : '';
-    return `<div class="card bx-c re-c"><div class="et-topo"><b>${R.ic} ${R.tit}</b>${p.fim_em ? '' : '<button data-action="pj-res">Mudar</button>'}</div>${ln(evMod(p) ? 'Número' : 'Código', r.cod && esc(r.cod))}${ln(a1, r.d && quandoH(r.d, r.h))}${ln(b1, r.df && quandoH(r.df, r.hf))}${r.end ? `<div class="re-l"><span>Onde</span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.end)}" target="_blank" rel="noopener">${esc(r.end)}</a></div>` : ''}${ctBarra(r, i.t)}${r.f ? `<button class="btn ghost bx-cheio" data-action="pj-res-abrir" data-id="${i.id}">Abrir o ${R.arq}</button>` : ''}</div>`;
+    return `<div class="card bx-c re-c"><div class="et-topo"><b>${R.ic} ${R.tit}</b>${p.fim_em ? '' : '<button data-action="pj-res">Mudar</button>'}</div>${ln(evMod(p) ? 'Número' : 'Código', r.cod && esc(r.cod))}${ln(a1, r.d && quandoH(r.d, r.h))}${ln(b1, r.df && quandoH(r.df, r.hf))}${r.end ? `<div class="re-l"><span>Onde</span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.end)}" target="_blank" rel="noopener">${esc(r.end)}</a></div>` : ''}${ctBarra(r, i.t)}${r.f && p.junto && !api.demo && !r.f.startsWith(S.user.id + '/') ? `<p class="faint bx-nota">O ${R.arq} está com quem guardou.</p>` : r.f ? `<button class="btn ghost bx-cheio" data-action="pj-res-abrir" data-id="${i.id}">Abrir o ${R.arq}</button>` : ''}</div>`;
   }
   async function subirArquivo(file) { // foto diminui antes de subir; PDF vai como está
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name); if (!pdf && !/^image\//.test(file.type)) throw new Error('escolha uma foto ou um PDF');
@@ -2007,7 +2198,7 @@
   // Sozinho: p.rot = [{ id, t, d, h, pe, n, i, ln, tel, fz, re }] e p.rm = { 'r:<item>:a': { fz, re } } para as reservas.
   // A dois: os mesmos campos moram nas tabelas roteiro_* (S.rots, S.rtIt), e as reservas do dono entram como linhas com ref 'r:<item>:a|b'.
   const SEM_D = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'], PE_D = ['Manhã', 'Tarde', 'Noite'], RT_COR = ['#ffb3c4', '#7ad3a8', '#9bc6ff', '#ffd23f', '#d9b8ff', '#ffc48a'];
-  const rtDe = p => p && !p.de && !S.rotOff ? (S.rots || []).find(r => r.dono === r.eu && r.proj === p.id) : p && p.de ? (S.rots || []).find(r => r.id === p.de) : null;
+  const rtDe = p => p && p.junto ? null : p && !p.de && !S.rotOff ? (S.rots || []).find(r => r.dono === r.eu && r.proj === p.id) : p && p.de ? (S.rots || []).find(r => r.id === p.de) : null;
   const rotHerdado = r => r.dono === r.eu && /^herdado-/.test(r.proj); // quem criou apagou a conta: a viagem ficou com quem continuou
   const rotDeOutro = () => (S.rots || []).filter(r => r.dono !== r.eu || rotHerdado(r));
   const rtPrim = n => String(n || '').trim().split(/\s+/)[0] || 'Alguém';
@@ -2089,7 +2280,7 @@
     const linha = x => { const b = `<button class="ro-l" ${acao(x)}>${hora(x)}<span><b>${esc(x.t)}</b>${nota(x) ? `<small>${nota(x)}</small>` : ''}${volta ? `<span class="tg-l">${tg(tgFez(x))}</span>` : ''}</span></button>`, c = ctIcones(x, x.t); return `<div class="ro-i">${c ? `<div class="ro-c">${b}${c}</div>` : b}${querem(x)}</div>`; };
     if (R && !C.ok) return C.erro ? `<div class="card empty" style="padding:18px">Não consegui abrir o roteiro. Confira a internet.<button class="btn ghost bx-cheio" data-action="pj-rt-de-novo">Tentar de novo</button></div>` : '<div class="card empty" style="padding:18px">Abrindo o roteiro…</div>';
     const espera = junto && !volta ? pts.filter(x => !ehRes(x) && !x.q.includes(R.eu)).length : 0;
-    const gente = S.rotOff || fecho && !R ? '' : !R ? (volta ? '' : `<div class="card bx-c"><b>Vai com alguém?</b><p class="muted">Vocês dois montam o mesmo roteiro, cada um no seu celular.</p><button class="btn ghost bx-cheio" data-action="pj-rt-abrir">Montar com alguém</button></div>`)
+    const gente = S.rotOff || p.junto || fecho && !R ? '' : !R ? (volta ? '' : `<div class="card bx-c"><b>Vai com alguém?</b><p class="muted">Vocês dois montam o mesmo roteiro, cada um no seu celular.</p><button class="btn ghost bx-cheio" data-action="pj-rt-abrir">Montar com alguém</button></div>`)
       : `<div class="card bx-c rt-c">${rtAv(R)}<div><b>${junto ? `Você e ${esc(rtLista(rtOutros(R).map(m => rtPrim(m.nome))))}` : 'Falta a outra pessoa entrar'}</b><small>${junto ? (espera ? `${espera === 1 ? 'Uma ideia espera' : `${espera} ideias esperam`} a sua resposta.` : 'Os dois mexem no mesmo roteiro.'.replace('Os dois', R.membros.length > 2 ? 'Todos' : 'Os dois')) : 'Mande o convite pelo WhatsApp.'}</small></div><button class="chip" data-action="pj-rt-gente">${junto ? 'Ver' : 'Convidar'}</button></div>`;
     const semMarca = volta ? ev.filter(x => !x.fz && !x.re).length : 0;
     return `${n || ev.length ? `<div class="seg ro-f"><button data-action="pj-rot-fase" data-v="0" class="${volta ? '' : 'on'}" aria-pressed="${!volta}">Antes de ir</button><button data-action="pj-rot-fase" data-v="1" class="${volta ? 'on' : ''}" aria-pressed="${volta}">Depois que voltar</button></div>` : ''}${gente}
@@ -2098,7 +2289,7 @@
       ${dias.map(d => { const xs = ev.filter(x => x.d === d).sort(rtOrdem), k = p.ini ? difDias(p.ini, d) + 1 : 0; return `<section class="ro-d ${d === h ? 'hoje' : ''}"><div class="ro-t"><b>${SEM_D[new Date(d + 'T12:00:00').getDay()]}, ${fmtCurto(d)}</b><small>${d === h ? 'hoje' : k > 0 && k <= n ? `dia ${k}` : ''}</small>${fecho ? '' : `<button data-action="pj-rot" data-id="" data-d="${d}" aria-label="Incluir em ${fmtCurto(d)}">+ Incluir</button>`}</div>${xs.map(linha).join('')}</section>`; }).join('')}
       ${volta && !ideias.length ? '' : `<div class="section-title">${volta ? 'Ficou para a próxima' : 'Ideias sem dia'}${fecho || volta ? '' : '<button data-action="pj-rot" data-id="">+ Incluir</button>'}</div>
       ${ideias.length ? `<div class="list">${ideias.map(x => { const c = ctIcones(x, x.t), q = querem(x), b = `<button class="et-ln" data-action="pj-rot" data-id="${x.id}"><b>${esc(x.t)}</b><em>escolher o dia ›</em>${nota(x) ? `<small>${nota(x)}</small>` : ''}</button>`; return c || q ? `<div class="ps-ln ro-id">${b}${c}${q}</div>` : b; }).join('')}</div>` : '<div class="card empty" style="padding:16px">Viu um passeio ou restaurante bom? Anote aqui e escolha o dia depois.</div>'}`}
-      ${volta && !p.de ? ctResumo(p) : ''}${p.de || S.lkOff || !ev.some(x => !ehRes(x)) ? '' : volta ? `<button class="btn ghost bx-cheio" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'}</button>` : `<button class="pl-link" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'} ›</button>`}`;
+      ${volta && !p.de ? ctResumo(p) : ''}${p.de || S.lkOff || !pjDono(p) || !ev.some(x => !ehRes(x)) ? '' : volta ? `<button class="btn ghost bx-cheio" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'}</button>` : `<button class="pl-link" data-action="pj-comp">${lkDo(p) ? 'Ver o link do roteiro' : 'Compartilhar o roteiro'} ›</button>`}`;
   }
   function rotSheet(p, r, d0) {
     const R = rtDe(p), junto = R && R.membros.length > 1, volta = rotVolta(p), novo = !r, i = r && r.i && pjItens(p).find(x => x.id === r.i), it = lig(p).it; let pagar = false, tirar = false, pe = r && r.pe != null ? r.pe : null;
@@ -2185,12 +2376,13 @@
     });
   }
   function rtConvite() { // abriu pelo link do convite
+    { const u = new URLSearchParams(location.search), c = (u.get('convite') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12); if (c) { u.delete('convite'); history.replaceState(null, '', location.pathname + (u.toString() ? '?' + u : '') + location.hash); return S.junOff ? toast('Não consegui abrir o convite. Tente de novo mais tarde.') : conviteSheet(c.toUpperCase()); } }
     const u = new URLSearchParams(location.search), c = (u.get('viagem') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12); if (!c) return;
     u.delete('viagem'); history.replaceState(null, '', location.pathname + (u.toString() ? '?' + u : '') + location.hash);
     if (S.rotOff) return toast('Não consegui abrir o convite. Tente de novo mais tarde.'); rtEntrarSheet(c.toUpperCase());
   }
   const rotCartoes = () => rotDeOutro().map(r => `<button class="bx-pj" data-action="pj-rt-ver" data-id="${r.id}"><span class="bx-pj-c">${ART.scn.viagem().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(r.nome)}</b><small>Roteiro com ${esc(rtLista(rtOutros(r).map(m => rtPrim(m.nome))))}${r.ini ? `, ${plDia(r.ini)}` : ''}</small></span></button>`).join('');
-  const rotEntrada = () => S.rotOff ? '' : '<button class="pl-link" data-action="pj-rt-entrar">Recebi um convite de viagem ›</button>';
+  const rotEntrada = () => S.rotOff && S.junOff ? '' : `<button class="pl-link" data-action="${S.junOff ? 'pj-rt-entrar">Recebi um convite de viagem' : 'pj-convite">Recebi um convite'} ›</button>`;
   function viewRotJunto() {
     const volta = jeitoNovo() ? 'projetos' : 'mais', R = rotDeOutro().find(r => r.id === S.rjId);
     if (!R) return `${topbar('Viagem a dois', '', '', volta)}${rotDeOutro().length ? `<div class="bx-lista">${rotCartoes()}</div>` : '<div class="card bx-c"><b>Montar um roteiro com alguém</b><p class="muted">Cada um mexe no mesmo roteiro, do seu celular. Só o roteiro é dividido: gastos, contas e saldo continuam separados.</p></div>'}<button class="btn bx-cheio" data-action="pj-rt-entrar">Tenho um código</button>`;
@@ -2222,7 +2414,7 @@
     if (S.ctD && S.ctD.p === p.id) return S.ctD; const c = p.conta || {}, i = p.ini || hoje();
     return S.ctD = { p: p.id, mes: +i.slice(5, 7), ano: +i.slice(0, 4), clima: null, mov: null, volta: null, opi: '', nota: '', priv: '', forn: {}, ...JSON.parse(JSON.stringify(c)), fotos: [...(c.fotos || [])] };
   }
-  const ctSalvar = (p, msg) => { const { p: _, ...c } = ctRasc(p); return pjEditar(p.id, q => { q.conta = JSON.parse(JSON.stringify(c)); }, msg); };
+  const ctSalvar = async (p, msg) => { const { p: _, ...c } = ctRasc(p); if (p.junto) { try { S.pjPriv = { ...((await api.meta.get('proj_priv')) || {}), [p.id]: c.priv || '' }; await api.meta.set('proj_priv', S.pjPriv); } catch (e) { toast('Não consegui salvar: ' + (e.message || e)); return false; } delete c.priv; } return pjEditar(p.id, q => { q.conta = JSON.parse(JSON.stringify(c)); }, msg); };
   function ctResumo(p) {
     const c = p.conta; if (!c) return `<div class="card bx-c" style="margin-top:16px"><b>Conte como foi</b><p class="muted">Época, tempo, fotos, opinião e quem você contrataria de novo.</p><button class="btn bx-cheio" data-action="pj-ct">Contar como foi</button></div>`;
     const nf = (c.fotos || []).length; return `<button class="card bx-c vi-c" data-action="pj-ct" style="margin-top:16px"><b>Como foi</b><span>${MESES[c.mes - 1]} de ${c.ano}${c.clima != null ? ` · ${CT_CLIMA[c.clima]}` : ''}</span>${c.volta != null ? `<span>${tg(CT_VOLTA[c.volta])}</span>` : ''}${c.opi ? `<span class="muted">${esc(c.opi.slice(0, 120))}${c.opi.length > 120 ? '…' : ''}</span>` : ''}${nf ? `<small class="muted">${nf} ${nf === 1 ? 'foto' : 'fotos'}</small>` : ''}<em>Mudar ›</em></button>`;
@@ -2362,9 +2554,10 @@
   }
   document.addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.cof, p = f && pjPor(S.pjId); if (!p) return; const v = e.target.value.trim(), c = compDe(p); if (!v) { e.target.value = c[f]; return toast('Este campo não pode ficar vazio'); } c[f] = v; pjEditar(p.id, q => { q.comp = c; }); });
   // ---------- notas: o comprovante do próprio lançamento ----------
-  const pjPagos = p => pjJunta(pjLancs(p).filter(l => l.tipo === 'despesa' && (l.pago || tagCartao(l))));
+  const pjPagos = p => pjJunta(pjLancs(p).filter(l => !l.alheio && l.tipo === 'despesa' && (l.pago || tagCartao(l))));
   const papelNota = ok => `<svg viewBox="0 0 44 50" aria-hidden="true"><path d="M6 3h32v44l-5-4-6 4-5-4-6 4-5-4-5 4Z" fill="${ok ? '#fff' : 'none'}" stroke="${ok ? '#141414' : 'currentColor'}" stroke-width="2.5" stroke-linejoin="round" ${ok ? '' : 'stroke-dasharray="4 4"'}/>${ok ? '<path d="M12 12h20M12 19h20M12 26h12" stroke="#9aa7b5" stroke-width="2.5"/><path d="m24 34 4 4 8-9" fill="none" stroke="#1c7a3b" stroke-width="3.5"/>' : '<path d="M22 17v14M15 24h14" stroke="currentColor" stroke-width="3"/>'}</svg>`;
   function notaLinhaPj(p, l) {
+    if (l.alheio) return gastoAlheio(p, l);
     const d = tagCartao(l) && compraDe(l) || l.data, dentro = `${papelNota(!!l.comprovante_path)}<span><b>${esc(l.descricao || catLabel(l.categoria_id, catMap()))}</b><small>${plDia(d)}${l.comprovante_path ? '' : S.pjNotaEnv === l.id ? ' · guardando…' : ' · guardar a nota'}</small></span><b class="num">${fmtP(l.valor)}</b>`;
     return l.comprovante_path ? `<button class="nt-ln" data-action="pj-nota" data-id="${l.id}">${dentro}</button>` : `<label class="nt-ln falta">${dentro}<input type="file" data-pjnota="${l.id}" accept="image/*,application/pdf" class="nt-f"></label>`;
   }
@@ -2405,9 +2598,9 @@
     return `<button class="ln-link an-r" data-action="pj-aba" data-a="etapas"><span>📐 <b>${A.pronto}% pronto</b>${A.gasto === null ? '' : ` · ${A.gasto}% gasto`}</span><em>etapas ›</em></button>`;
   }
   function pjCompleto(p, k, placa) { // previsto, fechado e gasto, com tudo que ainda falta sair
-    const falta = r2(pjItens(p).reduce((t, i) => t + itInfo(p, i).falta, 0) + pjPlanos(p).reduce((t, q) => t + plInfo(p, q).falta, 0)), fe = r2(k.sp + falta), passa = r2(fe - k.total);
-    return `<div class="card bx-c"><div class="pj-cab"><span>Falta pagar do que fechei</span><em>${placa}</em></div><div class="bx-big num">${fmtP(falta)}</div>${barra3(k.sp, fe, k.total)}${tri3(k.total, fe, k.sp)}
-      ${passa > 0.004 ? `<small class="at">O que você fechou passa ${fmtP(passa)} do previsto.</small>` : `<small class="muted">Livre do previsto: ${fmtP(-passa)}.</small>`}${k.junto ? `<small class="muted">${k.ent ? 'Entrou' : 'Guardei'} ${fmtP(k.junto)}${k.junto >= k.sp ? `, sobram ${fmtP(r2(k.junto - k.sp))}` : `, faltaram ${fmtP(r2(k.sp - k.junto))} para o que já paguei`}.</small>` : ''}</div>`;
+    const falta = r2(pjItens(p).reduce((t, i) => t + itInfo(p, i).falta, 0) + pjPlanos(p).reduce((t, q) => t + plInfo(p, q).falta, 0)), fe = r2(k.sp + falta), passa = r2(fe - k.total), dev = falta > 0.004 || passa > 0.004;
+    return `<div class="card bx-c"><div class="pj-cab"><span>${dev ? 'Falta pagar do que fechei' : 'Ainda posso gastar'}</span><em>${placa}</em></div><div class="bx-big num ${dev ? '' : 'pos'}">${fmtP(dev ? falta : -passa)}</div>${barra3(k.sp, fe, k.total)}${tri3(k.total, fe, k.sp)}
+      ${passa > 0.004 ? `<small class="at">O que você fechou passa ${fmtP(passa)} do previsto.</small>` : `${dev ? `<small class="muted">Livre do previsto: ${fmtP(-passa)}.</small>` : ''}`}${k.junto ? `<small class="muted">${k.ent ? 'Entrou' : 'Guardei'} ${fmtP(k.junto)}${k.junto >= k.sp ? `, sobram ${fmtP(r2(k.junto - k.sp))}` : `, faltaram ${fmtP(r2(k.sp - k.junto))} para o que já paguei`}.</small>` : ''}</div>`;
   }
   async function pjLigar(p, k) { // orçamento precisa da lista, e a lista precisa das etapas
     const o = ['et', 'it', 'pe'], n = o.indexOf(k), L = { ...lig(p) }; L[k] = !L[k]; if (n >= 0) o.forEach((x, j) => { if (L[k] ? j < n : j > n) L[x] = L[k]; });
@@ -2474,7 +2667,7 @@
       datas.sort((x, y) => x.d.localeCompare(y.d)); if (!f.fim) datas = datas.slice(0, max);
       n = Math.max(n, datas.length); pagas = n - datas.length;
     } else {
-      const feitas = pjLancs(p).filter(l => pjTag(l, 'plano') === q.id).length; pagas = Math.min(n, (+q.pagas || 0) + feitas);
+      const feitas = pjLancs(p).filter(l => pjTag(l, 'plano') === q.id && (!q.fx || l.data.slice(0, 7) >= (q.desde || ''))).length; pagas = Math.min(n, (+q.pagas || 0) + feitas);
       for (let i = 0; i < n - pagas; i++) datas.push({ d: somaMeses(q.ini || hoje(), feitas + i), v: +q.v });
     }
     return { f, n, pagas, datas, prox: datas[0] || null, falta: r2(datas.reduce((t, x) => t + x.v, 0)), v: f ? +f.valor : +q.v };
@@ -2494,10 +2687,10 @@
     const html = () => { let ano = ''; const xs = todas ? i.datas : i.datas.slice(0, 6);
       return `${shTit(esc(q.t))}<div class="bx-tri pl-tri"><div><span class="s">Pagas</span><b class="num">${i.pagas} de ${i.n}</b></div><div><span>Falta pagar</span><b class="num">${fmt(i.falta)}</b></div></div>
       ${pt ? `<p class="faint bx-nota">Parte: ${esc(pt.n)}</p>` : ''}
-      <p class="muted pl-exp">${i.f ? `Vem da conta fixa <b>${esc(i.f.descricao)}</b>. Ela já aparece em A pagar, então não conta duas vezes. Quando você marcar a parcela como paga lá, ela conta aqui.` : 'Fica só no projeto: não aparece em A pagar nem na previsão. Ao pagar, toque em Paguei e o gasto é lançado.'}</p>
-      ${!i.f && i.prox && !p.fim_em ? `<button class="btn bx-cheio" data-act="pagar">Paguei a parcela ${i.pagas + 1}</button>` : ''}
+      <p class="muted pl-exp">${i.f ? `Vem da conta fixa <b>${esc(i.f.descricao)}</b>. Ela já aparece em A pagar, então não conta duas vezes. Quando você marcar a parcela como paga lá, ela conta aqui.` : q.fx ? 'Vem de uma conta fixa da outra pessoa. Quando ela marcar a parcela como paga, conta aqui.' : 'Fica só no projeto: não aparece em A pagar nem na previsão. Ao pagar, toque em Paguei e o gasto é lançado.'}</p>
+      ${!i.f && !q.fx && i.prox && !p.fim_em ? `<button class="btn bx-cheio" data-act="pagar">Paguei a parcela ${i.pagas + 1}</button>` : ''}
       ${xs.length ? `<div class="field-label">Próximas parcelas</div><div class="list">${xs.map((x, k) => { const a = x.d.slice(0, 4), cab = a !== ano ? `<div class="pl-ano">${a}</div>` : ''; ano = a; return `${cab}<div class="pl-pc"><span>${i.pagas + k + 1}ª</span><span>${fmtCurto(x.d)}</span><b class="num">${fmt(x.v)}</b></div>`; }).join('')}</div>${i.datas.length > 6 ? `<button class="pb-mais" data-act="todas">${todas ? 'Mostrar menos' : `Mostrar as ${i.datas.length} parcelas`}</button>` : ''}` : '<div class="card empty" style="padding:16px">Tudo pago.</div>'}
-      <div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 42%">${tirar ? 'Confirmar?' : 'Tirar'}</button><button class="btn ghost" data-act="mudar">Mudar</button></div>
+      <div class="btn-row"><button class="btn danger" data-act="tirar" style="flex:0 0 42%">${tirar ? 'Confirmar?' : 'Tirar'}</button>${q.fx && !i.f ? '' : '<button class="btn ghost" data-act="mudar">Mudar</button>'}</div>
       ${i.f ? '<p class="faint bx-nota">Tirar daqui não mexe na conta fixa.</p>' : ''}`; };
     openSheet(html(), body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
@@ -2717,7 +2910,7 @@
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
         if (b.dataset.act === 'tirar') { if (!tirar) { tirar = true; b.textContent = 'Confirmar?'; return; }
-          b.disabled = true; if (await pjEditar(p.id, q => { q.ex.it[e] = (q.ex.it[e] || []).filter(y => y.id !== i.id); }, 'Tirado do projeto')) { closeSheet(); if (i.f) api.figurinha.remove(i.f).catch?.(() => {}); } else b.disabled = false; return; }
+          b.disabled = true; let voltou = false; if (await pjEditar(p.id, q => { q.ex.it[e] = (q.ex.it[e] || []).filter(y => y.id !== i.id); }, 'Tirado do projeto', () => { voltou = true; return pjEditar(p.id, q => { (q.ex.it[e] = q.ex.it[e] || []).splice(+idx, 0, i); }); })) { closeSheet(); if (i.f) depois(() => voltou || api.figurinha.remove(i.f)); } else b.disabled = false; return; }
         const val = s => { const el = $(s, body); return el ? el.value.trim() : ''; }, din = s => { const v = parseMoney(val(s)); return v > 0 ? r2(v) : 0; };
         const n = { ...i, id: i.id || uuid().slice(0, 8), t: val('#pi-t'), n: val('#pi-n'), v: din('#pi-v'), p: din('#pi-p') };
         if (!n.t) return toast('Escreva o que é');
@@ -2783,19 +2976,21 @@
         try { await pjMarcar(l.id, on ? null : p.id, parte); const it = pjTag(l, 'proj') === p.id && pjTag(l, 'item'); l.etiquetas = [...semTagProj(l.etiquetas), ...(on ? [] : ['proj:' + p.id, ...(it ? ['item:' + it] : []), ...(parte ? ['parte:' + parte] : [])])]; mudou = true; des(); } catch (e) { toast('Não consegui marcar: ' + (e.message || e)); b.disabled = false; } };
     }, () => { if (mudou) carregarProjLanc([p.id]).then(() => { S.bxLn = 0; render(); }); });
   }
-  function pjParteSheet(p, pid) {
-    const c = p.partes.find(x => x.id === pid), ls = pjLancs(p).filter(l => { const t = pjTag(l, 'parte'); return l.tipo !== 'despesa' ? false : c ? t === pid : !p.partes.some(x => x.id === t); }), m = catMap(), cm = contaMap();
-    openSheet(`${shTit(c ? esc(c.n) : 'Sem parte')}${c ? `<label class="field-label" for="pp-v">Quanto quero gastar com isso (se quiser)</label><div class="bx-add"><input class="input num" id="pp-v" inputmode="decimal" placeholder="0,00" value="${c.v ? moneyInput(c.v) : ''}"><button class="btn" data-act="ok">Salvar</button></div>` : '<p class="faint bx-nota">Toque num gasto para escolher a parte dele.</p>'}
-      <div class="field-label">Gastos</div><div class="list">${ls.map(l => itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>`, body => {
-      body.onclick = async ev => { const it = ev.target.closest('.item'); if (it) return editarPorId(it.dataset.id); const b = ev.target.closest('button'); if (!b) return;
+  function pjParteSheet(p, pid, nova) {
+    const c = p.partes.find(x => x.id === pid), ls = nova ? [] : pjLancs(p).filter(l => { const t = pjTag(l, 'parte'); return l.tipo !== 'despesa' ? false : c ? t === pid : !p.partes.some(x => x.id === t); }), m = catMap(), cm = contaMap(), muda = (c || nova) && !p.fim_em; let tirar = false;
+    openSheet(`${shTit(nova ? 'Nova parte' : c ? esc(c.n) : 'Sem parte')}${muda ? `<div class="grid2"><div><label class="field-label" for="pp-n">Nome</label><input class="input" id="pp-n" maxlength="24" autocomplete="off" placeholder="Ex.: transporte" value="${esc(c ? c.n : '')}"></div><div><label class="field-label" for="pp-v">Quanto pode gastar</label><input class="input num" id="pp-v" inputmode="decimal" placeholder="se quiser" value="${c && c.v ? moneyInput(c.v) : ''}"></div></div><div class="btn-row">${c ? '<button class="btn danger" data-act="tirar" style="flex:0 0 36%">Tirar</button>' : ''}<button class="btn" data-act="ok">${nova ? 'Incluir' : 'Salvar'}</button></div><p class="faint bx-nota" id="pp-av"></p>` : c ? '' : '<p class="faint bx-nota">Toque num gasto para escolher a parte dele.</p>'}
+      ${nova ? '' : `<div class="field-label">Gastos</div><div class="list">${ls.map(l => itemLanc(l, { m, cm, showDate: true })).join('') || '<div class="empty" style="padding:16px">Nenhum gasto ainda.</div>'}</div>`}`, body => {
+      body.onclick = async ev => { const al = ev.target.closest('[data-action="pj-alheio"]'); if (al) return alheioSheet(ls.find(l => l.id === al.dataset.id)); const it = ev.target.closest('.item'); if (it) return editarPorId(it.dataset.id); const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
-        const v = parseMoney($('#pp-v', body).value); b.disabled = true;
-        if (await pjEditar(p.id, q => { const y = q.partes.find(x => x.id === pid); if (y) y.v = v > 0 ? r2(v) : 0; }, 'Valor salvo')) closeSheet(); else b.disabled = false; };
+        if (b.dataset.act === 'tirar') { if (!tirar && ls.length) { tirar = true; b.textContent = 'Confirmar?'; $('#pp-av', body).textContent = 'Os gastos não se apagam: ficam no projeto, em "Sem parte".'; return; } b.disabled = true; const pos = p.partes.findIndex(x => x.id === pid);
+          if (await pjEditar(p.id, q => { q.partes = q.partes.filter(x => x.id !== pid); }, 'Parte tirada', () => pjEditar(p.id, q => { if (!q.partes.some(x => x.id === pid)) q.partes.splice(pos, 0, c); }))) closeSheet(); else b.disabled = false; return; }
+        const n = $('#pp-n', body).value.trim(), v = parseMoney($('#pp-v', body).value); if (!n) return toast('Dê um nome para a parte'); if (p.partes.some(x => x.id !== pid && semAcento(x.n) === semAcento(n))) return toast('Essa parte já existe'); b.disabled = true;
+        if (await pjEditar(p.id, q => { const d = { n, v: v > 0 ? r2(v) : 0 }; if (nova) q.partes.push({ id: uuid().slice(0, 8), ...d }); else Object.assign(q.partes.find(x => x.id === pid) || {}, d); }, nova ? 'Parte incluída' : 'Parte salva')) closeSheet(); else b.disabled = false; };
     });
   }
   // linha "É de um projeto?" no lançamento
   function projLancHtml() {
-    if (F.tipo === 'transferencia') return ''; const ps = (S.projetos || []).filter(p => !p.fim_em || p.id === F.proj); if (!ps.length) return '';
+    if (F.tipo === 'transferencia') return ''; const ps = (S.projetos || []).filter(p => !p.fim_em && !soVe(p) || p.id === F.proj); if (!ps.length) return '';
     const p = ps.find(x => x.id === F.proj);
     return `<div class="field-label"><span>É de um projeto?</span></div><div class="chips" style="padding-top:0">${ps.map(x => `<button class="chip ${x === p ? 'on' : ''}" data-proj="${x.id}">${esc(x.nome)}</button>`).join('')}</div>${p && p.partes.length && F.tipo === 'despesa' ? `<div class="chips" style="padding-top:6px">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}`;
   }
@@ -2818,7 +3013,12 @@
   }
   async function pjAcao(a) {
     const k = a.dataset.action, p = pjPor(S.pjId), D = S.pjD;
+    if (/^proj(eto$|-(etapa|item))/.test(S.view) && soVe(p) && /^(pj|pl)-/.test(k) && !VER_OK.has(k)) return toast('Você só pode ver este projeto');
     switch (k) {
+      case 'pj-gente': return p.junto ? junGenteSheet(p) : junConvidarSheet(p);
+      case 'pj-convite': return conviteSheet();
+      case 'pj-alheio': { const l = pjLancs(p).find(x => x.id === a.dataset.id); return l && alheioSheet(l); }
+      case 'pj-parte-add': return pjParteSheet(p, null, true);
       case 'jeito': return trocarJeito();
       case 'bx-mais': S.bxLn = (S.bxLn || 0) + 1; return render();
       case 'pj-abrir': S.pjId = a.dataset.id; S.pjAba = 'resumo'; S.bxLn = 0; S.bxMsg = null; S.pjTodos = false; go('projeto'); if (!(S.pjLanc || {})[S.pjId]) { await carregarProjLanc([S.pjId]); render(); } return;
@@ -2837,9 +3037,11 @@
       case 'bx-oi-fim': return oiFim();
       case 'bx-nota': S.jgAba = 'trof'; return go('jogo');
       case 'bx-oi-rever': S.oiP = 0; S.oiVolta = a.dataset.v; return go('oi');
-      case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto')) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
+      case 'pj-encerrar': { const enc = !p.fim_em; if (await pjEditar(p.id, q => { q.fim_em = enc ? hoje() : null; }, enc ? 'Projeto encerrado' : 'Projeto reaberto', () => { const era = p.fim_em || null; return pjEditar(p.id, q => { q.fim_em = era; }); })) { S.pjD = null; go(enc ? 'projetos' : 'projeto'); } return; }
       case 'pj-apagar': { if (!S.pjApagar) { S.pjApagar = true; return render(); } S.pjApagar = false;
-        if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', () => pjMudar(l => [p, ...l.filter(x => x.id !== p.id)], 'Projeto de volta'))) { S.pjD = null; go('projetos'); } return; }
+        const doc = semJunto(p), volta = () => pjMudar(l => [doc, ...l.filter(x => x.id !== p.id)], p.junto ? 'Projeto de volta, só com você' : 'Projeto de volta');
+        if (p.junto) { if (!pjDono(p)) return junGenteSheet(p); try { await api.junto.parar(p.junto.id); S.juntos = S.juntos.filter(j => j.id !== p.junto.id); pjLista(); S.pjD = null; go('projetos'); toast('Projeto apagado', 'Desfazer', volta); } catch (e) { toast('Não consegui apagar: ' + (e.message || e)); } return; }
+        if (await pjMudar(l => l.filter(x => x.id !== p.id), 'Projeto apagado', volta)) { S.pjD = null; go('projetos'); } return; }
       case 'pj-entrar': return pjEntrarSheet(p);
       case 'pl-novo': { const D = S.pjIt && S.pjIt.id === p.id && !lig(p).it ? S.pjIt : {}; return plForm(p, null, { t: D.t || '', v: D.v || '', parte: D.parte || '' }); }
       case 'pl-abrir': { const q = pjPlanos(p).find(x => x.id === a.dataset.id); return q && plSheet(p, q); }
@@ -2933,9 +3135,10 @@
   // Só quem pagou o quê, sem "fulano deve". Saldo, contas, cartões e o resto dos gastos continuam de cada um.
   // =====================================================================
   const CASA_CORES = ['#ef5b7d', '#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#06b6d4'];
-  const casaAuto = catId => { if (!S.casa || !catId) return false; const c = catMap()[catId], cs = (S.casa.eu && S.casa.eu.cats) || []; return !!c && (cs.includes(c.id) || (!!c.pai_id && cs.includes(c.pai_id))); };
+  const casaSoVe = () => !!(S.casa && S.casa.eu && S.casa.eu.papel === 'ver');
+  const casaAuto = catId => { if (!S.casa || casaSoVe() || !catId) return false; const c = catMap()[catId], cs = (S.casa.eu && S.casa.eu.cats) || []; return !!c && (cs.includes(c.id) || (!!c.pai_id && cs.includes(c.pai_id))); };
   // explícito: 'casa' = da casa; 'nao-casa' = tirar da casa (mesmo sendo de uma categoria que é sempre da casa)
-  const ehDaCasa = l => { if (!S.casa || l.tipo !== 'despesa') return false; const t = l.etiquetas || []; if (t.includes('nao-casa')) return false; return t.includes('casa') || casaAuto(l.categoria_id); };
+  const ehDaCasa = l => { if (!S.casa || casaSoVe() || l.tipo !== 'despesa') return false; const t = l.etiquetas || []; if (t.includes('nao-casa')) return false; return t.includes('casa') || casaAuto(l.categoria_id); };
   const casaCor = uid => { const i = S.casa ? S.casa.membros.findIndex(m => m.user_id === uid) : 0; return CASA_CORES[Math.max(0, i) % CASA_CORES.length]; };
   async function carregarCasa(mes, forcar) {
     if (!S.casa) return;
@@ -2948,15 +3151,29 @@
   }
   function casaLinkConvite() {
     const app = location.origin + location.pathname;
-    const msg = `Criei a nossa casa no Bichim 🏠\nAssim a gente vê quanto a casa custou no mês e quem pagou o quê. O resto continua separado: você só vê o que for da casa.\n\n1. Entre no app: ${app}\n2. Projetos (ou Mais) → Casa do casal → Tenho um código\n3. Código: ${S.casa.codigo}`;
+    const msg = `Criei a nossa casa no Bichim 🏠\nAssim a gente vê quanto a casa custou no mês e quem pagou o quê. O resto continua separado: você só vê o que for da casa.\n\n1. Entre no app: ${app}\n2. Projetos (ou Mais) → Contas de casa → Tenho um código\n3. Código: ${S.casa.codigo}`;
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   }
+  const casaDono = c => c.criado_por ? c.criado_por === c.eu.user_id : true;
+  function casaGente() {
+    const c = S.casa, D = casaDono(c), reler = async () => { S.casa = await api.casa.minha(); S.casaCache = {}; render(); };
+    genteSheet({ nome: c.nome, dono: D, eu: c.eu.user_id, membros: () => (S.casa || c).membros.map(m => ({ ...m, papel: m.user_id === (c.criado_por || c.eu.user_id) ? 'dono' : m.papel || 'junto' })), convites: () => S.casaConv || [],
+      txt: k => `${k.papel === 'ver' ? 'Quero te mostrar as contas da casa no Bichim.' : 'Vamos cuidar das contas da casa juntos no Bichim?'}\n\nAbra: ${junLink(k.codigo)}\n\nSe pedir um código, é ${k.codigo}. Ele vale para uma pessoa, por 30 dias.`,
+      papel: async (u, k) => { await api.casa.papel(c.id, u, k); await reler(); }, tirar: async u => { await api.casa.tirar(c.id, u); await reler(); }, tiraNota: 'Os gastos que ela pagou saem da conta da casa.', mais: casaConvidar, entrou: api.casa.demoEntra && (async () => { S.casaConv = []; await api.casa.demoEntra(); await reler(); }),
+      fim: 'Sair da casa', fimNota: 'Seus lançamentos continuam iguais. Eles só deixam de aparecer na casa.', sair: async () => { await api.casa.sair(c.id); S.casa = null; S.casaCache = {}; S.casaConv = []; toast('Você saiu da casa'); render(); } });
+  }
+  function casaConvidar() {
+    openSheet(`${shTit('Convidar para a casa')}<div class="bx-lista"><button class="bx-esc" data-p="junto"><b>Fazer junto</b><small>Os gastos da casa que ela pagar também entram na conta.</small></button><button class="bx-esc" data-p="ver"><b>Só ver</b><small>Acompanha quanto a casa custou, sem incluir nada.</small></button></div><p class="faint bx-nota">Ela vê só os gastos marcados como da casa. Saldo, contas, cartões e o resto continuam seus.</p>${NOTA_CONTA}`, body => {
+      body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const k = b.dataset.p; if (!k) return closeSheet(); b.disabled = true;
+        try { const codigo = await api.casa.convidar(S.casa.id, k); S.casaConv = [...(S.casaConv || []).filter(x => x.papel !== k), { codigo, papel: k }]; casaGente(); } catch (e) { b.disabled = false; toast('Não consegui convidar: ' + (e.message || e)); } };
+    });
+  }
   function viewCasa() {
-    if (S.casaOff) return `${topbar('Casa do casal', '', '', jeitoNovo() ? 'projetos' : 'mais')}<div class="card or-intro"><div class="e">🏠</div><b>Ainda não está ligada</b><br><span class="muted">A Casa do casal precisa de uma atualização no banco de dados que ainda não foi feita. Quando ela entrar, este espaço aparece aqui.</span></div>`;
-    if (!S.casa) return `${topbar('Casa do casal', 'Os custos da casa, juntos', '', jeitoNovo() ? 'projetos' : 'mais')}
+    if (S.casaOff) return `${topbar('Contas de casa', '', '', jeitoNovo() ? 'projetos' : 'mais')}<div class="card or-intro"><div class="e">🏠</div><b>Ainda não está ligada</b><br><span class="muted">A parte Contas de casa precisa de uma atualização no banco de dados que ainda não foi feita. Quando ela entrar, este espaço aparece aqui.</span></div>`;
+    if (!S.casa) return `${topbar('Contas de casa', 'Os custos da casa, juntos', '', jeitoNovo() ? 'projetos' : 'mais')}
       <div class="card or-intro"><div class="e">🏠</div><b>Uma casa para vocês dois</b><br><span class="muted">Cada um continua lançando no próprio app, do jeito de sempre. O que for da casa (condomínio, luz, mercado…) aparece aqui para os dois: quanto a casa custou no mês e quem pagou o quê.<br><br>🔒 Saldo, contas, cartões e o resto dos seus gastos continuam só seus.</span>
         <button class="btn" data-action="casa-criar" style="margin-top:14px">Criar a nossa casa</button>
-        <button class="btn ghost" data-action="casa-entrar" style="margin-top:8px">Tenho um código</button></div>`;
+        <button class="btn ghost" data-action="${S.junOff ? 'casa-entrar' : 'pj-convite'}" style="margin-top:8px">Tenho um código</button></div>`;
     const c = S.casa, mes = S.casaMes || mesDe(hoje()), cache = S.casaCache && S.casaCache[mes];
     if (!cache) carregarCasa(mes);
     const itens = (cache && cache.itens) || [], tot = itens.reduce((t, x) => t + +x.valor, 0), pago = itens.filter(x => x.pago).reduce((t, x) => t + +x.valor, 0);
@@ -2973,8 +3190,8 @@
     const lista = itens.map(linha).join('');
     const aberta = S.casaCatAberta;
     const sozinho = c.membros.length < 2;
-    return `${topbar(esc(c.nome), 'Casa do casal', `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, jeitoNovo() ? 'projetos' : 'mais')}
-      ${sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Projetos (ou Mais) → Casa do casal → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
+    return `${topbar(esc(c.nome), 'Contas de casa', casaSoVe() ? '' : `<button class="icon-btn" data-action="casa-config" aria-label="Ajustes da casa">⚙️</button>`, jeitoNovo() ? 'projetos' : 'mais')}
+      ${!S.junOff ? `<button class="ln-link jn" data-action="casa-gente" style="margin-top:0"><span>👥 ${sozinho ? 'Convidar alguém para a casa' : `Com ${esc(rtLista(c.membros.filter(m => m.user_id !== c.eu.user_id).map(m => rtPrim(m.nome))))}`}</span><em>${casaSoVe() ? 'você só vê ›' : sozinho ? 'ver ou fazer junto ›' : 'ver ›'}</em></button>` : sozinho ? `<div class="card cs-conv"><b>💌 Convide a outra pessoa</b><br><span class="muted">Ela entra no app com a conta dela, em Projetos (ou Mais) → Contas de casa → Tenho um código.</span><div class="cs-cod num">${esc(c.codigo)}</div><a class="btn" href="${casaLinkConvite()}" target="_blank" rel="noopener">Mandar convite no WhatsApp</a></div>` : ''}
       ${nav}
       <div class="card cs-top"><div class="muted">A casa custou</div><div class="cs-v num">${cache && cache.load ? '…' : fmt(tot)}</div>
         ${tot ? `<div class="muted" style="font-size:13px">✓ ${fmt(pago)} já pago${tot - pago > 0.004 ? ` · ${fmt(tot - pago)} a pagar` : ''}</div>` : ''}
@@ -3016,14 +3233,15 @@
       <div class="muted" style="font-size:13px;line-height:1.45;margin-bottom:8px">Os seus gastos destas categorias entram na casa sozinhos. Num gasto específico, você ainda pode tirar no botão 🏠.</div>
       <div class="catlist">${tops.map(t => { const subs = S.cats.filter(x => x.pai_id === t.id && x.ativa); return `<div class="grp"><div class="grp-h">${esc(t.icone)} ${esc(t.nome)}</div><div class="subs">${subs.length ? `<button class="chip ${sel.has(t.id) ? 'on' : ''}" data-cat="${t.id}">Toda ${esc(t.nome)}</button>` : ''}${(subs.length ? subs : [t]).map(x => `<button class="chip ${sel.has(x.id) || sel.has(t.id) ? 'on' : ''}" data-cat="${x.id}"${sel.has(t.id) && x.id !== t.id ? ' disabled style="opacity:.55"' : ''}>${esc(x.nome)}</button>`).join('')}</div></div>`; }).join('')}</div>
       <button class="btn" data-act="salvar" style="margin-top:14px">Salvar</button>
-      <div class="field-label" style="margin-top:18px">Quem está na casa</div>
+      ${S.junOff ? `      <div class="field-label" style="margin-top:18px">Quem está na casa</div>
       <div class="muted" style="font-size:14px;line-height:1.7">${c.membros.map(m => `<span style="color:${casaCor(m.user_id)}">●</span> ${esc(m.nome)}${m.user_id === c.eu.user_id ? ' (você)' : ''}`).join('<br>')}<br>Código do convite: <b class="num">${esc(c.codigo)}</b></div>
       <a class="btn ghost" href="${casaLinkConvite()}" target="_blank" rel="noopener" style="margin-top:8px">Mandar o código no WhatsApp</a>
-      <button class="btn ghost" data-act="sair" style="margin-top:8px;color:var(--red)">${confSair ? 'Toque de novo para sair da casa' : 'Sair da casa'}</button>`;
+      <button class="btn ghost" data-act="sair" style="margin-top:8px;color:var(--red)">${confSair ? 'Toque de novo para sair da casa' : 'Sair da casa'}</button>` : '<button class="btn ghost" data-act="gente" style="margin-top:10px">Quem está na casa</button>'}`;
     openSheet(html(), body => {
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.cat) { const id = b.dataset.cat; sel.has(id) ? sel.delete(id) : sel.add(id); if (sel.has(id) && !catMap()[id].pai_id) S.cats.filter(x => x.pai_id === id).forEach(x => sel.delete(x.id)); body.innerHTML = html(); return; }
         if (b.dataset.act === 'fechar') return closeSheet();
+        if (b.dataset.act === 'gente') return casaGente();
         if (b.dataset.act === 'salvar') { try { await api.casa.salvarEu(c.id, { cats: [...sel] }); c.eu.cats = [...sel]; const me = c.membros.find(m => m.user_id === c.eu.user_id); if (me) me.cats = [...sel]; S.casaCache = {}; closeSheet(); toast('Pronto: categorias da casa salvas'); render(); } catch (e) { toast('Erro: ' + (e.message || e)); } return; }
         if (b.dataset.act === 'sair') { if (!confSair) { confSair = true; body.innerHTML = html(); return; } try { await api.casa.sair(c.id); S.casa = null; S.casaCache = {}; closeSheet(); toast('Você saiu da casa. Seus lançamentos continuam iguais.'); render(); } catch (e) { toast('Erro: ' + (e.message || e)); } }
       };
@@ -3152,6 +3370,7 @@
   async function juntarTudo() {
     const lanc = await api.lanc.todos(), meta = {};
     for (const k of META_KEYS) { try { const v = await api.meta.get(k); if (v != null) meta[k] = v; } catch (e) {} }
+    if ((S.juntos || []).length) meta.projetos_divididos = S.projetos.filter(p => p.junto).map(semJunto);
     let cartoes = []; try { cartoes = await api.cartoes.list(); } catch (e) {}
     return { app: 'Finanças', versao: VERSION, gerado_em: new Date().toISOString(), contas: S.contas, categorias: S.cats, fixas: S.fixas, cartoes, lancamentos: lanc, saldos: S.saldos, meta };
   }
@@ -4599,6 +4818,7 @@
 
   // ---------- item de lançamento ----------
   function itemLanc(l, opts = {}) {
+    if (l.alheio) return gastoAlheio(pjPor(pjTag(l, 'proj')), l);
     const m = opts.m || catMap(), cm = opts.cm || contaMap();
     const h = hoje();
     let icone, cor, titulo, meta;
@@ -6876,8 +7096,8 @@
   }
   // ---------- apagar a conta (v2.71) ----------
   function apagarContaSheet() {
-    const casa = S.casa && S.casa.membros.length > 1, rots = (S.rots || []).filter(r => r.membros.length > 1).length;
-    const junto = [casa ? 'A <b>casa do casal</b> continua com a outra pessoa, sem os seus gastos.' : '', rots ? 'O <b>roteiro a dois</b> continua com quem monta com você.' : '', 'Os <b>links</b> que você compartilhou param de abrir. Quem já copiou um roteiro fica com a cópia.'].filter(Boolean);
+    const casa = S.casa && S.casa.membros.length > 1, pjs = (S.projetos || []).some(p => p.junto && junOutros(p).length), rots = (S.rots || []).filter(r => r.membros.length > 1).length;
+    const junto = [casa ? 'A <b>casa dividida</b> continua com a outra pessoa, sem os seus gastos.' : '', pjs ? 'Os <b>projetos divididos</b> continuam com quem faz junto, sem os seus gastos. Os que os outros só veem se apagam.' : '', rots ? 'O <b>roteiro a dois</b> continua com quem monta com você.' : '', 'Os <b>links</b> que você compartilhou param de abrir. Quem já copiou um roteiro fica com a cópia.'].filter(Boolean);
     openSheet(`${shTit('Apagar minha conta')}<div class="card bx-c ap-av"><b>Não dá para desfazer</b><p class="muted">Apaga o seu login e tudo que é seu: contas, lançamentos, cartões, projetos, fotos, metas e respostas do bichinho.</p></div>
       <ul class="ap-l">${junto.map(x => `<li>${x}</li>`).join('')}</ul>
       <button class="btn ghost bx-cheio" data-act="copia">Guardar uma cópia antes</button>
@@ -6960,7 +7180,7 @@
       <div class="list">${row('🐛', 'Usar o jeito novo', 'Início simples, Projetos e o Bichim falando. Volta quando quiser', 'data-action="jeito"')}${(S.projetos || []).length ? row('📁', 'Projetos', `${pjAtivos().length} em andamento`, 'data-go="projetos"') : ''}</div>
       ${grupo('💰 Meu dinheiro', 'O que você tem e o que entra e sai', [
         S.rotOff ? '' : row('🧳', 'Viagem a dois', rotDeOutro().length ? rotDeOutro().map(r => esc(r.nome)).join(', ') : 'Montar um roteiro com alguém', rotDeOutro().length === 1 ? `data-action="pj-rt-ver" data-id="${rotDeOutro()[0].id}"` : 'data-go="rot-junto"'),
-        S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Casa do casal', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
+        S.casaOff ? '' : row('🏠', S.casa ? esc(S.casa.nome) : 'Contas de casa', S.casa ? (S.casa.membros.length > 1 ? `Com ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome).join(', '))} · quanto a casa custou e quem pagou` : 'Falta convidar a outra pessoa') : 'Os custos da casa juntos, cada conta separada', 'data-go="casa"'),
         `${row('🏦', 'Contas', `${S.contas.length} cadastrada${S.contas.length !== 1 ? 's' : ''}`, 'data-go="contas"')}`, `${row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"')}`, `${row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""')}`, `${row('🏷️', 'Categorias', `${S.cats.filter(c => !c.pai_id).length} categorias · ${S.cats.filter(c => c.pai_id).length} subcategorias`, 'data-go="categorias"')}`, `${row('📥', 'Importar extrato', S.bco && S.bco.pode ? 'Direto do banco ou por arquivo, sem duplicar' : 'Arquivo OFX ou CSV do banco, sem duplicar' + ((S.regras || []).length ? ` · ${S.regras.length} regra${S.regras.length > 1 ? 's' : ''}` : ''), 'data-go="importar"')}`, `${row('🧾', 'Fechar mês', 'Conferir o saldo real de cada conta no fim do mês', 'data-go="fechar"')}`, `${row('💎', 'Patrimônio', 'Tudo o que você tem menos o que deve', 'data-go="patrimonio"')}`,
         recurso('fgts') ? `${row('🏦', 'FGTS', S.fgts && (S.fgts.contas || []).length ? `${fmt(fgtsTotal())} · atualizado ${fmtCurto(S.fgts.atualizado)}` : 'Toque para cadastrar o saldo do FGTS', 'data-go="fgts"')}` : '', `${consInfo() ? row('🤝', 'Consórcio', `${consInfo().pagas} de ${consInfo().total} parcelas pagas · carta ${fmt(consInfo().carta)}`, 'data-go="consorcio"') : ''}`,
         recurso('obra') ? `${row('✂️', 'Separar custos', `Pessoal x ${esc(CXc())}: marque de que lado é cada gasto`, 'data-go="separar"')}` : '', recurso('rateio') ? `${row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"')}` : '', recurso('album') ? `${row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"')}` : ''])}
@@ -7305,7 +7525,7 @@
     return (xs.find(c => c.id === last) || xs.find(c => !contaBenef(c)) || xs[0]).id;
   }
   // "Para onde vai" do lançamento novo: o seu dinheiro (padrão), o controle separado ou um projeto
-  const temLado = () => jeitoNovo() && (temObraConta() || pjAtivos().length > 0);
+  const temLado = () => jeitoNovo() && (temObraConta() || pjLancaveis().length > 0);
   const temObraConta = () => recurso('obra') && S.contas.some(c => c.ativa && contaObra(c.id));
   function escolherLado(k) {
     const eraObra = F.lado === 'obra', obra = k === 'obra';
@@ -7319,7 +7539,7 @@
   }
   function ladoHtml() {
     const op = (k, ic, n, on) => `<button class="lc-op ${on ? 'on' : ''}" data-lado="${k}" aria-pressed="${on}"><span>${ic}</span><span>${esc(n)}</span></button>`, p = F.proj && pjPor(F.proj);
-    return `<div class="lc-pane"><div class="field-label"><span>${F.tipo === 'receita' ? 'Para onde entrou' : 'Para onde vai esse gasto'}</span></div><div class="lc-ops">${op('meu', '🙂', 'Meu', F.lado === 'meu' && !p)}${temObraConta() ? op('obra', CXi(), CX(), F.lado === 'obra') : ''}${pjAtivos().map(x => op(x.id, '📁', x.nome, F.proj === x.id)).join('')}</div>
+    return `<div class="lc-pane"><div class="field-label"><span>${F.tipo === 'receita' ? 'Para onde entrou' : 'Para onde vai esse gasto'}</span></div><div class="lc-ops">${op('meu', '🙂', 'Meu', F.lado === 'meu' && !p)}${temObraConta() ? op('obra', CXi(), CX(), F.lado === 'obra') : ''}${pjLancaveis().map(x => op(x.id, '📁', x.nome, F.proj === x.id)).join('')}</div>
       ${p && F.tipo === 'despesa' && p.partes.length ? `<div class="field-label"><span>Em qual parte?</span></div><div class="chips wrap" style="padding-top:0">${p.partes.map(x => `<button class="chip ${x.id === F.parte ? 'on' : ''}" data-parte="${x.id}">${esc(x.n)}</button>`).join('')}</div>` : ''}</div>`;
   }
   function abrirLancamento(l, opts) {
@@ -7484,7 +7704,7 @@
       <div class="chips wrap" style="padding-top:0;align-items:center">${dataChips.map(([d, n]) => `<button class="chip ${F.data === d ? 'on' : ''}" data-data="${d}">${n}</button>`).join('')}
         <input type="date" id="f-data" class="input" value="${F.data}" style="height:34px;width:auto;border-radius:99px;font-size:13.5px;padding:0 12px;${dataChips.some(([d]) => d === F.data) ? '' : 'border-color:var(--accent)'}">
         <button class="chip ${F.pago ? 'on' : ''}" data-act="pago" style="margin-left:auto;${F.cartao ? 'display:none' : ''}">${F.pago ? (F.tipo === 'receita' ? '✓ Recebido' : '✓ Pago') : (F.tipo === 'receita' ? 'A receber' : 'A pagar')}</button></div>
-      ${S.casa && F.tipo === 'despesa' ? (() => { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; return `<div class="cs-chip-row"><button class="chip ${on ? 'on' : ''}" data-act="casa">🏠 ${on ? 'Da casa' : 'É da casa?'}</button><span class="muted">${on ? `Aparece na casa para ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>`; })() : ''}
+      ${S.casa && !casaSoVe() && F.tipo === 'despesa' ? (() => { const on = F.casa === null ? casaAuto(F.categoria_id) : F.casa; return `<div class="cs-chip-row"><button class="chip ${on ? 'on' : ''}" data-act="casa">🏠 ${on ? 'Da casa' : 'É da casa?'}</button><span class="muted">${on ? `Aparece na casa para ${esc(S.casa.membros.filter(m => m.user_id !== S.casa.eu.user_id).map(m => m.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>`; })() : ''}
       ${projLancHtml()}
       <input class="input" id="f-desc" placeholder="Descrição (ex.: ifood, posto, farmácia)" value="${esc(F.descricao)}" style="margin-top:10px" autocomplete="off">
       <div id="f-sug" class="sug">${F.sugInfo || ''}</div>
@@ -7571,7 +7791,7 @@
       : p === 'mais' ? `<div class="lc-pane"><label class="field-label" for="f-desc">Descrição</label><input class="input" id="f-desc" placeholder="Ex.: ifood, posto, farmácia" value="${esc(F.descricao)}" autocomplete="off"><div id="f-sug" class="sug">${F.sugInfo || ''}</div>
           <label class="field-label" for="f-frase">Ou escreva tudo de uma vez</label><input class="input frase" id="f-frase" placeholder="50 ifood ontem" value="${esc(F.frase || '')}" autocomplete="off" enterkeyhint="done">
           ${temLado() ? '' : projLancHtml()}
-          ${S.casa && F.tipo === 'despesa' ? `<div class="cs-chip-row"><button class="chip ${casaOn ? 'on' : ''}" data-act="casa">🏠 ${casaOn ? 'Da casa' : 'É da casa?'}</button><span class="muted">${casaOn ? `Aparece na casa para ${esc(S.casa.membros.filter(x => x.user_id !== S.casa.eu.user_id).map(x => x.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>` : ''}
+          ${S.casa && !casaSoVe() && F.tipo === 'despesa' ? `<div class="cs-chip-row"><button class="chip ${casaOn ? 'on' : ''}" data-act="casa">🏠 ${casaOn ? 'Da casa' : 'É da casa?'}</button><span class="muted">${casaOn ? `Aparece na casa para ${esc(S.casa.membros.filter(x => x.user_id !== S.casa.eu.user_id).map(x => x.nome.split(' ')[0]).join(', ') || 'os dois')}` : 'Só você vê'}</span></div>` : ''}
           <label class="field-label" for="f-tags">Etiquetas e observação</label><input class="input" id="f-tags" placeholder="Separadas por vírgula (ex.: viagem Natal)" value="${esc(F.etiquetas)}" autocomplete="off">
           <textarea class="input" id="f-obs" placeholder="Observação" aria-label="Observação" style="margin-top:8px">${esc(F.observacao)}</textarea>
           <div class="lc-foto"><label class="chip" style="cursor:pointer">${ICON.cam} ${F.file ? 'Trocar comprovante' : 'Foto do comprovante'}<input type="file" id="f-foto" accept="image/*,application/pdf" capture="environment" hidden></label><span id="f-foto-prev"></span></div></div>`
@@ -7744,7 +7964,7 @@
         etiquetas: (F.etiquetas || '').split(',').map(s => s.trim().replace(/^#/, '')).filter(x => x && x !== 'casa' && x !== 'nao-casa'), comprovante_path
       };
       // casa: sem casa ligada, mantém o que já estava; com casa, grava só se a escolha for diferente da categoria
-      if (!S.casa || F.tipo !== 'despesa') payload.etiquetas.push(...(F.casaTags || []));
+      if (!S.casa || casaSoVe() || F.tipo !== 'despesa') payload.etiquetas.push(...(F.casaTags || []));
       else if (F.casa !== null) { const auto = casaAuto(categoria_id); if (F.casa && !auto) payload.etiquetas.push('casa'); else if (!F.casa && auto) payload.etiquetas.push('nao-casa'); }
       if (F.proj && (F.id || F.tipo !== 'transferencia')) payload.etiquetas.push('proj:' + F.proj, ...(F.parte ? ['parte:' + F.parte] : []), ...(F.plano && F.planoProj === F.proj && F.tipo === 'despesa' ? ['plano:' + F.plano] : []), ...(F.item && F.itemProj === F.proj && F.tipo === 'despesa' ? ['item:' + F.item] : []));
       if (F.tipo === 'despesa' && F.cartao) {
@@ -8973,6 +9193,7 @@
       case 'casa-criar': casaCriarSheet(false); break;
       case 'casa-entrar': casaCriarSheet(true); break;
       case 'casa-config': casaConfig(); break;
+      case 'casa-gente': if (S.casa) S.casa.membros.length < 2 && !(S.casaConv || []).length ? casaConvidar() : casaGente(); break;
       case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); S.casaCatAberta = null; render(); break;
       case 'casa-cat': S.casaCatAberta = S.casaCatAberta === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'meta-abrir': metaAbrir(id); break;

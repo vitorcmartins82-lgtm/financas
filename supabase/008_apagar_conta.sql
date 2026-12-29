@@ -39,6 +39,18 @@ begin
     if v_novo is not null then update public.casas set criado_por = v_novo where id = r.id; end if;
   end loop;
 
+  -- projeto dividido (010): fica com quem fazia junto. Se só havia gente vendo, sai com a conta.
+  if to_regclass('public.proj_juntos') is not null then
+    for r in select id, proj from public.proj_juntos where dono = v_uid loop
+      select user_id into v_novo from public.proj_membros where junto_id = r.id and papel = 'junto' order by entrou_em, user_id limit 1;
+      if v_novo is not null then
+        delete from public.proj_membros where junto_id = r.id and user_id = v_uid;
+        update public.proj_juntos set dono = v_novo where id = r.id;
+        update public.proj_membros set papel = 'dono' where junto_id = r.id and user_id = v_novo;
+      end if;
+    end loop;
+  end if;
+
   -- lançamentos e fixas seguram as contas, por isso esta ordem
   delete from public.banco_mov    where user_id = v_uid;
   delete from public.banco_contas where user_id = v_uid;
