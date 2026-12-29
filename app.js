@@ -1151,6 +1151,7 @@
       if (dentro) { if (S.caixa !== 'obra' || S.view !== 'cartoes') { S.lnLado = null; S.mes = mesDe(hoje()); S.lancMes = S.atual; } S.caixa = 'obra'; S.filtro = 'todos'; S.filtroCat = S.filtroConta = null; }
       else if (sai) { S.caixa = 'pessoal'; S.lnLado = null; }
     }
+    if (view === 'metas' && jeitoNovo()) { view = 'projetos'; S.maisG = ''; } // as metas moram em Projetos
     if (view === 'caixaobra') view = recurso('obra') ? 'lancamentos' : 'projetos';
     if (view === 'porcat' && !['porcat', 'catdet'].includes(S.view)) { S.pcVolta = S.view === 'fixas' || S.view === 'categorias' || S.view === 'painel' || S.view === 'mais' || S.view === 'mes' ? S.view : 'lancamentos'; S.fatia = { ...S.fatia, pc: null }; }
     if (view === 'gordura' && S.view !== 'lancamentos') S.goVolta = 'mais';
@@ -1397,19 +1398,48 @@
     return `<button class="bx-pj bx-colchao" data-action="colchao"><span class="bx-pj-c">${ART.colchao(alvo ? g / alvo : 0)}</span><span class="bx-pj-m"><b>Meu colchão</b><small>${r ? `${fmtP(g)}${alvo ? ` de ${fmtP(alvo)}` : ''} para imprevisto` : 'A reserva para imprevisto. Separe quando o dinheiro entrar, e não quando sobrar.'}</small>${alvo ? `<span class="bx-pote"><i class="g" style="width:${Math.max(0, Math.min(100, g / alvo * 100))}%"></i></span>` : ''}</span></button>`;
   }
 
+  // ---------- as metas moram aqui (v2.77): cada uma é um cesto e pode virar projeto na hora de gastar ----------
+  const META_MOD = { '✈️': 'viagem', '🏍️': 'compra', '🚗': 'compra', '🏠': 'reforma', '💍': 'casamento', '🎁': 'festa' };
+  function metaCard(x) {
+    const g = +x.guardado || 0, a = +x.alvo || 0, falta = Math.max(0, r2(a - g)), n = mesesAte(x.prazo), mod = META_MOD[x.icone];
+    return `<button class="bx-pj" data-action="meta-abrir" data-id="${x.id}"><span class="bx-pj-c">${x.icone === '🏠' ? ART.scn.casa().replace('xMidYMax', 'xMaxYMax') : mod ? ART.scn[mod]().replace('xMidYMax', 'xMaxYMax') : ART.scn.zero().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${esc(x.nome)}</b><small>${falta ? `${fmtP(g)} de ${fmtP(a)}${x.prazo ? ` · guarde ${fmtP(Math.ceil(falta / n))} por mês` : ''}` : `Cesto cheio! ${fmtP(g)} guardados`}</small><span class="bx-pote"><i class="g" style="width:${Math.max(0, Math.min(100, a ? g / a * 100 : 0))}%"></i></span></span></button>`;
+  }
+  function metaProjetoSheet(x) {
+    const ps = pjLancaveis().filter(p => !p.junto), g = +x.guardado || 0;
+    openSheet(`${shTit('Levar para um projeto')}<p class="muted">Os ${fmtP(g)} guardados vão junto. No projeto você anota os gastos, e eles saem desse valor.</p>
+      <div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Criar o projeto “${esc(x.nome)}”</b><small>Com total de ${fmtP(x.alvo)}${x.prazo > mesDe(hoje()) ? ` e começo em ${nomeMes(x.prazo)}` : ''}. Dá para mudar depois.</small></button>
+      ${ps.map(p => { const sv = pjConta(p).sv; return `<button class="bx-esc" data-act="junta" data-id="${p.id}"><b>Juntar em “${esc(p.nome)}”</b><small>${sv ? `Ele já tem ${fmtP(sv)} guardados e fica com ${fmtP(r2(sv + g))}. Se for o mesmo dinheiro, tire um dos dois antes.` : 'Ele ainda não tem nada guardado.'}</small></button>`; }).join('')}</div>`, body => {
+      body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'fechar') return closeSheet(); if (b.disabled) return; $$('button', body).forEach(y => { y.disabled = true; }); metaLevar(x, b.dataset.act === 'junta' ? b.dataset.id : null).then(ok => { if (ok) closeSheet(); else $$('button', body).forEach(y => { y.disabled = false; }); }); };
+    });
+  }
+  // o projeto é gravado primeiro. Se tirar a meta falhar, o projeto volta como era: o dinheiro nunca fica contado nos dois.
+  async function metaLevar(x, pid) {
+    const nid = () => uuid().slice(0, 8), cm = contaMap(), solto = r2((+x.guardado || 0) - somaSep(x)), mod = META_MOD[x.icone] || 'zero', id = pid || nid();
+    const gs = [...Object.entries(x.sep || {}).filter(([, v]) => v > 0.004).map(([c, v]) => ({ id: nid(), v: r2(v), data: hoje(), ...(cm[c] ? { c } : {}) })), ...(solto > 0.004 ? [{ id: nid(), v: solto, data: hoje() }] : [])], ids = new Set(gs.map(g => g.id));
+    const volta = l => pid ? l.map(p => p.id === pid ? { ...p, guardado: (p.guardado || []).filter(g => !ids.has(g.id)), vemMeta: (p.vemMeta || []).filter(m => m.id !== x.id) } : p) : l.filter(p => p.id !== id);
+    const era = { id: x.id, nome: x.nome, hist: x.hist || [] };
+    if (!await pjMudar(l => pid ? l.map(p => p.id === pid ? { ...p, guardado: [...(p.guardado || []), ...gs], vemMeta: [...(p.vemMeta || []), era] } : p)
+      : [{ id, mod, criado: hoje(), guardado: gs, ex: { on: [], it: {} }, nome: x.nome.slice(0, 40), total: +x.alvo, partes: ART.MD[mod].c.map(n => ({ id: nid(), n, v: 0 })), ini: x.prazo > mesDe(hoje()) ? x.prazo + '-01' : null, fim: null, vemMeta: [era] }, ...l])) return false;
+    const grava = async fn => { const l = fn((await api.meta.get('metas')) || []); await api.meta.set('metas', l); S.metas = l; };
+    try { await grava(l => l.filter(m => m.id !== x.id)); } catch (e) { await pjMudar(volta); toast('Não consegui levar a meta: ' + (e.message || e)); return false; }
+    S.pjId = id; S.pjAba = 'resumo'; S.bxLn = 0; await carregarProjLanc([id]); go('projeto');
+    toast(`${x.nome} agora está em Projetos`, 'Desfazer', async () => { try { await grava(l => l.some(m => m.id === x.id) ? l : [...l, x]); if (await pjMudar(volta)) go('projetos'); } catch (e) { toast('Não consegui desfazer: ' + (e.message || e)); } });
+    return true;
+  }
+
   // ---------- lista e criação ----------
   function viewProjetos() {
-    const at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
+    const cestos = jeitoNovo() ? (S.metas || []).filter(x => x !== metaReserva()) : [], at = pjAtivos(), enc = (S.projetos || []).filter(p => p.fim_em);
     return `${topbar('Projetos', 'Junte antes, gaste sem susto', `<button class="icon-btn" data-go="proj-novo" aria-label="Novo projeto">${ICON.plus}</button>`, jeitoNovo() ? '' : 'mais')}
-      ${at.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? Bora encher um cesto!', 'Cada projeto é um cesto de goiabas: viagem, reforma, festa. Escolha um modelo e diga quanto quer gastar.')}
-      <div class="bx-lista">${at.map(pjCard).join('')}${rotCartoes()}
+      ${at.length || cestos.length ? '' : bxMini('maroto', '', 'mala', 'Nenhum projeto? Bora encher um cesto!', 'Cada projeto é um cesto de goiabas: viagem, reforma, festa. Escolha um modelo e diga quanto quer gastar.')}
+      <div class="bx-lista">${at.map(pjCard).join('')}${cestos.map(metaCard).join('')}${rotCartoes()}
         ${jeitoNovo() ? cartaoColchao() : ''}
         ${S.casaOff ? '' : `<button class="bx-pj" data-go="casa"><span class="bx-pj-c">${ART.scn.casa().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${S.casa ? esc(S.casa.nome) : 'Contas de casa'}</b><small>${S.casa ? 'Quanto a casa custou e quem pagou' : 'Os gastos da casa, divididos com alguém'}</small></span></button>`}
         ${jeitoNovo() && recurso('obra') ? cartaoObraProj() : ''}
         <button class="bx-novo" data-go="proj-novo">${ICON.plus}<span>Novo projeto</span></button></div>
       ${rotEntrada()}
       ${enc.length ? `<div class="section-title">Encerrados</div><div class="bx-lista bx-enc">${enc.map(pjCard).join('')}</div>` : ''}
-      ${(S.metas || []).length ? `<button class="pl-link" data-go="metas">🏆 Suas metas continuam em Metas ›</button>` : ''}`;
+      ${!jeitoNovo() && (S.metas || []).length ? `<button class="pl-link" data-go="metas">🏆 Suas metas continuam em Metas ›</button>` : ''}`;
   }
   // o controle separado (caixa da obra ou outro nome) só aparece para quem ligou, e só aqui
   function cartaoObraProj() {
@@ -1418,7 +1448,7 @@
   }
   function viewProjNovo() {
     return `${topbar('Novo projeto', '', '', 'projetos')}${bxMini('maroto', '', '', 'O que vamos aprontar desta vez?', 'Escolha um modelo. Ele já vem com o básico, e dá para mudar tudo.')}
-      <div class="bx-lista">${Object.entries(ART.MD).map(([k, m]) => `<button class="bx-pj" ${k === 'casa' ? 'data-go="casa"' : `data-action="pj-modelo" data-k="${k}"`}><span class="bx-pj-c">${ART.scn[k]().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${m.n}</b><small>${m.d}</small></span></button>`).join('')}</div>
+      <div class="bx-lista">${Object.entries(ART.MD).map(([k, m]) => `<button class="bx-pj" ${k === 'casa' ? 'data-go="casa"' : `data-action="pj-modelo" data-k="${k}"`}><span class="bx-pj-c">${ART.scn[k]().replace('xMidYMax', 'xMaxYMax')}</span><span class="bx-pj-m"><b>${m.n}</b><small>${m.d}</small></span></button>`).join('')}${jeitoNovo() ? `<button class="bx-pj" data-action="meta-nova"><span class="bx-pj-c">${ART.scn.goiabal(true)}</span><span class="bx-pj-m"><b>Só juntar dinheiro</b><small>Diga o valor e vá guardando. Vira projeto quando for gastar</small></span></button>` : ''}</div>
       <p class="faint bx-nota">Vale qualquer projeto que seja dentro da lei.</p>`;
   }
   const pjPasso = v => v >= 50000 ? 5000 : v >= 10000 ? 1000 : 250;
@@ -2928,7 +2958,8 @@
     const gs = (p.guardado || []).slice().reverse();
     openSheet(`${shTit('Guardei para o projeto')}<label class="field-label" for="pg-v">Quanto você guardou?</label><input class="input num bx-in" id="pg-v" inputmode="decimal" autocomplete="off" placeholder="0">
       ${contaSel()}<button class="btn bx-cheio" data-act="ok">Guardar</button>
-      ${gs.length ? `<div class="field-label">Já anotado</div><div class="list">${gs.map(g => `<div class="bx-it"><span class="bx-itm"><b>${fmtCurto(g.data)}${g.c && contaMap()[g.c] ? ` · ${esc(contaMap()[g.c].nome)}` : ''}</b><span class="num pos">+ ${fmtP(g.v)}</span></span><button class="chip" data-act="tirar" data-id="${g.id}">Tirar</button></div>`).join('')}</div>` : ''}`, body => {
+      ${gs.length ? `<div class="field-label">Já anotado</div><div class="list">${gs.map(g => `<div class="bx-it"><span class="bx-itm"><b>${fmtCurto(g.data)}${g.c && contaMap()[g.c] ? ` · ${esc(contaMap()[g.c].nome)}` : ''}</b><span class="num pos">+ ${fmtP(g.v)}</span></span><button class="chip" data-act="tirar" data-id="${g.id}">Tirar</button></div>`).join('')}</div>` : ''}
+      ${(p.vemMeta || []).map(m => m.hist.length ? `<div class="field-label">Antes, na meta ${esc(m.nome)}</div><div class="faint" style="font-size:13px;line-height:1.7">${m.hist.slice().reverse().map(h => `${fmtCurto(h.data)}: ${h.v >= 0 ? '+' : '−'} ${fmt(Math.abs(h.v))}`).join('<br>')}</div>` : '').join('')}`, body => {
       $('#pg-v', body).focus(); contaSelLiga(body);
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
@@ -3112,6 +3143,7 @@
   }
   async function salvarMetas(lista, msg) { const antes = (S.metas || []).map(x => ({ ...x })); try { await api.meta.set('metas', lista); S.metas = lista; render(); toast(msg, 'Desfazer', async () => { await api.meta.set('metas', antes); S.metas = antes; render(); }); } catch (e) { toast('Erro: ' + e.message); } }
   function viewMetas() {
+    if (jeitoNovo()) { S.view = 'projetos'; return viewProjetos(); }
     const ms = S.metas || [];
     if (!S.orcMedia && !S.orcMediaLoad) { S.orcMediaLoad = true; mediaCategorias().then(() => { if (S.view === 'metas') render(); }); }
     const gasto = Object.values(S.orcMedia || {}).reduce((t, v) => t + v, 0);
@@ -3151,7 +3183,7 @@
           const novo = { ...x, id: x.id || uuid(), nome, icone: ic, alvo: Math.round(alvo * 100) / 100, guardado: Math.round(g * 100) / 100, prazo: $('#mt-p', body).value || '', hist: x.hist || (g ? [{ data: hoje(), v: g }] : []) };
           if (x.sep && somaSep(x) > novo.guardado) novo.sep = sepTira({ sep: x.sep, guardado: somaSep(x) }, r2(somaSep(x) - novo.guardado));
           const l = (S.metas || []).filter(m => m.id !== novo.id).concat([novo]); if (x.id) l.sort((p, q) => (S.metas.findIndex(m => m.id === p.id) + 1 || 99) - (S.metas.findIndex(m => m.id === q.id) + 1 || 99));
-          closeSheet(); return salvarMetas(l, x.id ? 'Meta atualizada' : `Meta "${nome}" criada`); }
+          closeSheet(); if (!x.id && S.view === 'proj-novo') go('projetos'); return salvarMetas(l, x.id ? 'Meta atualizada' : `Meta "${nome}" criada`); }
       };
     });
   }
@@ -3164,11 +3196,13 @@
       <div class="btn-row" style="margin-top:12px"><button class="btn ghost" data-act="tirar">Tirei</button><button class="btn" data-act="guardar">Guardei</button></div>
       ${onde.length || solto > 0.004 ? `<div class="section-title">Onde está</div><div class="list">${onde.map(([c, v]) => `<div class="bx-it"><span class="bx-itm"><b>${esc(cm[c].nome)}</b><span class="num">${fmt(v)}</span></span></div>`).join('')}${solto > 0.004 ? `<div class="bx-it"><span class="bx-itm"><b>Só anotado</b><span class="num">${fmt(solto)}</span></span>${contasGuardar().length ? '<button class="chip" data-act="achar">Separar</button>' : ''}</div>` : ''}</div>` : ''}
       ${hist.length ? `<div class="faint" style="font-size:12.5px;margin-top:14px;line-height:1.7">${hist.map(hh => `${fmtCurto(hh.data)}: ${hh.v >= 0 ? '+' : '−'} ${fmt(Math.abs(hh.v))}`).join('<br>')}</div>` : ''}
+      ${jeitoNovo() && x !== metaReserva() ? '<button class="btn ghost bx-cheio" data-act="proj">Vou começar a gastar: virar projeto</button>' : ''}
       <button class="chip" data-act="editar" style="margin:14px auto 0;display:block">✏️ Mudar a meta</button>`, body => {
       contaSelLiga(body);
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
         if (a === 'fechar') return closeSheet();
         if (a === 'editar') { closeSheet(); return metaEditar(x); }
+        if (a === 'proj') { closeSheet(); return metaProjetoSheet(x); }
         if (a === 'achar') { const c = $('#sep-c', body).value; if (c === '-') { toast('Escolha a conta em “Onde está esse dinheiro?”'); return; } if (!sepCabe(body, b, solto)) return; closeSheet(); return salvarMetas((S.metas || []).map(m => m.id === x.id ? { ...x, sep: { ...(x.sep || {}), [c]: r2((+(x.sep || {})[c] || 0) + solto) } } : m), `${fmt(solto)} separado em ${cm[c].nome}`); }
         if (a === 'guardar' || a === 'tirar') { const v = parseMoney($('#mt-v', body).value || ''); if (!(v > 0)) { toast('Digite o valor'); return; }
           const c = $('#sep-c', body).value, som = a === 'guardar'; if (som && !sepCabe(body, b, v)) return; if (som) sepLembra(c);
@@ -5618,7 +5652,7 @@
       { ic: '🧾', n: 'Contas em dia', ok: !atras, dica: 'Não deixe nenhuma conta atrasar', pr: atras ? cl(1 / (1 + atras)) : 1, st: atras ? `${atras} atrasada${atras > 1 ? 's' : ''}` : 'Nada atrasado', go: 'act:ver-pendentes' },
       { ic: '😴', n: 'Bichim dormindo', ok: delivery.length > 0 && !!ultDel && semDel >= 7, dica: 'Uma semana sem pedir delivery', pr: cl(semDel / 7), st: ultDel ? `${semDel} de 7 dias sem delivery` : 'Ainda sem pedidos de delivery', go: 'orcamento' },
       { ic: '🔥', n: '7 dias lançando', ok: streak >= 7, dica: 'Lance algo 7 dias seguidos', pr: cl(streak / 7), st: `${streak} de 7 dias seguidos`, go: 'act:novo' },
-      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: `Complete uma meta em ${emMais('Metas', 'Planejar')}`, pr: cl(metaPr), st: (S.metas || []).length ? `A mais perto está em ${Math.round(cl(metaPr) * 100)}%` : 'Crie uma meta para começar', go: 'metas' },
+      { ic: '🐷', n: 'Meta batida', ok: metaBatida, dica: jeitoNovo() ? 'Complete um cesto em Projetos' : 'Complete uma meta em Mais → Metas', pr: cl(metaPr), st: (S.metas || []).length ? `A mais perto está em ${Math.round(cl(metaPr) * 100)}%` : 'Crie uma meta para começar', go: 'metas' },
       { ic: '💾', n: 'Backup feito', ok: backup, dica: emMais('Exportar tudo', 'Organizar'), pr: backup ? 1 : 0, st: backup ? 'Cópia guardada' : 'Um toque em Exportar tudo', go: 'exportar' },
       { ic: '🎯', n: 'Tudo no limite', ok: o.length > 0 && !passou.length, dica: 'Fique dentro de todos os limites do Orçamento', pr: o.length ? cl((o.length - passou.length) / o.length) : 0, st: o.length ? `${o.length - passou.length} de ${o.length} dentro do limite` : 'Ponha limites no Orçamento', go: 'orcamento' }
     ];
@@ -5829,7 +5863,7 @@
     R.previsao = () => P.modo === 'obra' ? '' : `<button class="pl-link" data-go="previsao">📅 Previsão para ${fmtCurto(mesRange(mesDe(h)).fim)} <b class="num ${P.previsao < 0 ? 'neg' : ''}">${fmt(P.previsao)}</b> ›</button>`;
 
     R.previsto = () => P.modo === 'obra' ? '' : `<div class="pl-card pb-full">${comidaBlocos(comidaStatus(), true)}<button class="pl-link" data-go="orcamento">🎯 Ver previsto x gasto de todas as categorias ›</button></div>`;
-    R.metas = () => { const ms = S.metas || []; return `<div class="pl-card pb-full">${ms.map(metaLinha).join('') || '<span class="faint">Nenhuma meta ainda.</span>'}<button class="pl-link" data-go="metas">🏆 Ver e guardar nas metas ›</button><button class="pl-link" data-go="patrimonio">💎 Ver o patrimônio ›</button></div>`; };
+    R.metas = () => { const ms = S.metas || []; return `<div class="pl-card pb-full">${ms.map(metaLinha).join('') || '<span class="faint">Nenhuma meta ainda.</span>'}<button class="pl-link" data-go="metas">🏆 ${jeitoNovo() ? 'Ver em Projetos' : 'Ver e guardar nas metas'} ›</button><button class="pl-link" data-go="patrimonio">💎 Ver o patrimônio ›</button></div>`; };
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
     R.ultimos = () => {
@@ -7275,9 +7309,8 @@
         row('📅', 'Bichinho do dia', 'Resumo da semana e do mês: como você esteve e quanto gastou', 'data-go="humor"'),
         S.hu ? row('💬', 'Pergunta do dia', S.hu.off ? 'Desligada' : huJa() ? 'Ligada · uma vez por dia' : 'Ligada · começa amanhã', `data-action="hu-lig" role="switch" aria-checked="${!S.hu.off}"`, sw(!S.hu.off)) : '',
         row('🎭', 'Quem é o Bichim?', 'Ele se apresenta de novo', 'data-action="bx-oi-rever" data-v="mais"')]],
-      planejar: ['🎯', 'Planejar', 'Orçamento, metas, previsão, agenda e avisos', () => [
+      planejar: ['🎯', 'Planejar', 'Orçamento, previsão, agenda e avisos', () => [
         row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"'),
-        row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"'),
         row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"'),
         row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"'),
         S.podeAviso ? row('📲', 'Aviso no celular', avResumo(), 'data-action="aviso-cel"') : '',
@@ -7519,7 +7552,7 @@
     if (sheetClose) { const f = sheetClose; sheetClose = null; f(); }
     if (instant) { root.innerHTML = ''; return; }
     $('.backdrop', root)?.classList.remove('show'); $('.sheet', root)?.classList.remove('show');
-    setTimeout(() => { root.innerHTML = ''; }, 230);
+    const sai = $('.sheet', root); setTimeout(() => { if ($('.sheet', root) === sai) root.innerHTML = ''; }, 230); // se outra janela abriu nesse meio tempo, ela fica
   }
 
   // ---------- v2.72 sem internet: aviso, lista do que espera e envio quando o sinal volta ----------
@@ -9268,7 +9301,7 @@
       case 'casa-mes': S.casaMes = addMeses(S.casaMes || mesDe(hoje()), +a.dataset.d); S.casaCatAberta = null; render(); break;
       case 'casa-cat': S.casaCatAberta = S.casaCatAberta === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'meta-abrir': metaAbrir(id); break;
-      case 'colchao': { const r = metaReserva(); if (r) metaAbrir(r.id); else metaNova('reserva'); break; }
+      case 'colchao': { const r = metaReserva(); if (r) metaAbrir(r.id); else { try { await mediaCategorias(); } catch (e) {} metaNova('reserva'); } break; }
       case 'imp-conta': S.impConta = id; S.imp = null; go('importar'); break;
       case 'bc-sync': carregarBanco(true); break;
       case 'bc-conferir': conferirBanco(a.dataset.acc); break;
