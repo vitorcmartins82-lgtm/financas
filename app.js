@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.76.0';
+  const VERSION = '2.77.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2927,20 +2927,21 @@
   function pjGuardarSheet(p) {
     const gs = (p.guardado || []).slice().reverse();
     openSheet(`${shTit('Guardei para o projeto')}<label class="field-label" for="pg-v">Quanto você guardou?</label><input class="input num bx-in" id="pg-v" inputmode="decimal" autocomplete="off" placeholder="0">
-      <p class="faint bx-nota">Aqui é só a anotação. O dinheiro continua na sua conta e nenhum saldo muda.</p><button class="btn bx-cheio" data-act="ok">Anotar</button>
-      ${gs.length ? `<div class="field-label">Já anotado</div><div class="list">${gs.map(g => `<div class="bx-it"><span class="bx-itm"><b>${fmtCurto(g.data)}</b><span class="num pos">+ ${fmtP(g.v)}</span></span><button class="chip" data-act="tirar" data-id="${g.id}">Tirar</button></div>`).join('')}</div>` : ''}`, body => {
-      $('#pg-v', body).focus();
+      ${contaSel()}<button class="btn bx-cheio" data-act="ok">Guardar</button>
+      ${gs.length ? `<div class="field-label">Já anotado</div><div class="list">${gs.map(g => `<div class="bx-it"><span class="bx-itm"><b>${fmtCurto(g.data)}${g.c && contaMap()[g.c] ? ` · ${esc(contaMap()[g.c].nome)}` : ''}</b><span class="num pos">+ ${fmtP(g.v)}</span></span><button class="chip" data-act="tirar" data-id="${g.id}">Tirar</button></div>`).join('')}</div>` : ''}`, body => {
+      $('#pg-v', body).focus(); contaSelLiga(body);
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return;
         if (b.dataset.act === 'fechar') return closeSheet();
         if (b.dataset.act === 'tirar') { const g = p.guardado.find(y => y.id === b.dataset.id); b.disabled = true; if (await pjEditar(p.id, q => { q.guardado = q.guardado.filter(y => y.id !== g.id); }, `Tirei ${fmtP(g.v)} do guardado`, () => pjEditar(p.id, q => { q.guardado.push(g); }))) closeSheet(); return; }
         const v = r2(parseMoney($('#pg-v', body).value)); if (!(v > 0)) return toast('Digite um valor maior que zero');
+        if (!sepCabe(body, b, v)) return; const c = $('#sep-c', body).value; sepLembra(c);
         b.disabled = true; const antes = pjConta(p).falta;
         S.bxLn = 0; S.bxMsg = { id: p.id, m: 'come', a: pjModelo(p).a, t: pjModelo(p).t, q: `Mais ${fmtP(v)}! Eu vi passar e nem mordi.`, d: 'Deixe esse dinheiro separado da conta do dia a dia. Fica mais difícil gastar sem querer.' };
-        if (await pjEditar(p.id, q => { q.guardado = [...(q.guardado || []), { id: uuid().slice(0, 8), v, data: hoje() }]; })) { closeSheet(); if (antes > 0 && !pjConta(pjPor(p.id)).falta) festa(); } else b.disabled = false; };
+        if (await pjEditar(p.id, q => { q.guardado = [...(q.guardado || []), { id: uuid().slice(0, 8), v, data: hoje(), ...(c === '-' ? {} : { c }) }]; })) { closeSheet(); if (antes > 0 && !pjConta(pjPor(p.id)).falta) festa(); } else b.disabled = false; };
     });
   }
   function pjEntrarSheet(p) {
-    openSheet(`${shTit('Entrou dinheiro no projeto')}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Recebi dinheiro novo</b><small>Alguém mandou, vendi algo ou entrou capital. Lança a receita na sua conta.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Marcar uma entrada que veio do banco ou que você já lançou.</small></button><button class="bx-esc" data-act="guardar"><b>Separei do que eu já tinha</b><small>Só anota no projeto. Nenhum saldo muda.</small></button></div>`, body => {
+    openSheet(`${shTit('Entrou dinheiro no projeto')}<div class="bx-lista"><button class="bx-esc" data-act="novo"><b>Recebi dinheiro novo</b><small>Alguém mandou, vendi algo ou entrou capital. Lança a receita na sua conta.</small></button><button class="bx-esc" data-act="marcar"><b>Já está no app</b><small>Marcar uma entrada que veio do banco ou que você já lançou.</small></button><button class="bx-esc" data-act="guardar"><b>Separei do que eu já tinha</b><small>Fica separado na sua conta. O saldo não muda, só o livre.</small></button></div>`, body => {
       body.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; const k = b.dataset.act; if (k === 'novo') abrirLancamento(null, { proj: p.id, tipo: 'receita' }); else if (k === 'marcar') pjMarcarSheet(p, 'receita'); else if (k === 'guardar') pjGuardarSheet(p); else closeSheet(); };
     });
   }
@@ -3068,6 +3069,47 @@
       <span class="or-bar"><i class="ok" style="width:${pc * 100}%"></i></span>
       <small class="${pc >= 1 ? 'ok' : ''}">${pc >= 1 ? 'Meta batida! 🎉' : `${fmt(g)} de ${fmt(a)}${x.prazo ? ` · guarde ${fmt(falta / n)}/mês até ${nomeMes(x.prazo).replace(' de ', '/')}` : ` · faltam ${fmt(falta)}`}`}</small></span></button>`;
   }
+  // SEPARADO x LIVRE (v2.77): "Guardei" separa o dinheiro na própria conta. O saldo continua o do banco; só o livre diminui.
+  // Meta: x.sep = { conta: valor }. Projeto: guardado[].c = conta. O que foi anotado sem conta não mexe no livre até a pessoa dizer onde está.
+  const somaSep = x => r2(Object.values((x && x.sep) || {}).reduce((t, v) => t + +v, 0));
+  function pjSeparado(p) { // o que já foi gasto no projeto depois de separar saiu do guardado
+    const gs = (p.guardado || []).filter(g => g.c && contaMap()[g.c]), R = {}; if (!gs.length) return R;
+    const de = gs.reduce((d, g) => g.data < d ? g.data : d, gs[0].data); gs.forEach(g => { R[g.c] = r2((R[g.c] || 0) + +g.v); });
+    let gasto = 0; pjLancs(p).filter(l => l.pago && !l.alheio && l.data >= de).forEach(l => { const v = pjValor(p, l), d = Math.min(v, R[l.conta_id] || 0); if (d) R[l.conta_id] = r2(R[l.conta_id] - d); gasto = r2(gasto + v - d); });
+    Object.keys(R).forEach(c => { const d = Math.min(gasto, R[c]); R[c] = r2(R[c] - d); gasto = r2(gasto - d); });
+    return R;
+  }
+  function separados() { // { conta: { v, de: [[nome, valor]] } }
+    const R = {}, cm = contaMap(), poe = (c, v, n) => { if (!cm[c] || !(v > 0.004)) return; const x = R[c] = R[c] || { v: 0, de: [] }; x.v = r2(x.v + v); x.de.push([n, v]); };
+    (S.metas || []).forEach(x => Object.entries(x.sep || {}).forEach(([c, v]) => poe(c, +v, x.nome)));
+    pjAtivos().forEach(p => Object.entries(pjSeparado(p)).forEach(([c, v]) => poe(c, v, p.nome)));
+    return R;
+  }
+  // linha "separado e livre" de uma ou mais contas. O livre nunca aparece negativo: o que falta vira aviso.
+  function sepConta(ids) {
+    const X = separados(); let sep = 0, livre = 0, usou = 0;
+    ids.forEach(id => { const s = S.saldos[id] || 0, v = (X[id] || { v: 0 }).v; sep = r2(sep + v); livre = r2(livre + Math.max(0, s - v)); if (v) usou = r2(usou + Math.min(v, Math.max(0, v - s))); });
+    return { sep, livre, usou };
+  }
+  const sepLinha = ids => { const x = sepConta(ids); return x.sep > 0.004 ? `${fmt(x.sep)} separado · ${fmt(x.livre)} livre` : ''; };
+  const contasGuardar = () => S.contas.filter(c => noTotal(c) && !contaObra(c.id));
+  function contaSel(atual) { // onde está o dinheiro; "outro lugar" só anota
+    const cs = contasGuardar(), last = store.get('fin_guarda_conta', null), v = atual || (cs.some(c => c.id === last) || last === '-' ? last : (cs[0] || {}).id);
+    return `<label class="field-label" for="sep-c" style="margin-top:10px">Onde está esse dinheiro?</label><select class="input" id="sep-c">${cs.map(c => `<option value="${c.id}" ${c.id === v ? 'selected' : ''}>${esc(c.nome)} · ${fmt(sepConta([c.id]).livre)} livre</option>`).join('')}<option value="-" ${v === '-' || !cs.length ? 'selected' : ''}>Outro lugar, fora do app</option></select><p class="faint bx-nota" id="sep-n"></p>`;
+  }
+  function contaSelLiga(body) {
+    const s = $('#sep-c', body), n = $('#sep-n', body), diz = () => { n.textContent = s.value === '-' ? 'Só anota. O livre das suas contas não muda.' : 'O saldo da conta continua igual ao do banco. Só o livre diminui.'; }; s.onchange = diz; diz();
+  }
+  // passou do livre: avisa uma vez, e o segundo toque confirma
+  function sepCabe(body, b, v) {
+    const id = $('#sep-c', body).value; if (id === '-') return true; const l = sepConta([id]).livre, k = id + '|' + v; if (v <= l + 0.004 || b.dataset.k === k) return true;
+    b.dataset.k = k; b.textContent = 'Guardar assim mesmo'; $('#sep-n', body).textContent = `Essa conta só tem ${fmt(l)} livre. Confira o valor ou toque de novo para guardar assim mesmo.`; return false;
+  }
+  const sepLembra = c => store.set('fin_guarda_conta', c);
+  function sepTira(x, v, c) { // tira primeiro da conta escolhida; o resto vem do que não tinha conta e, por fim, das outras
+    const sep = { ...(x.sep || {}) }, solto = r2((+x.guardado || 0) - somaSep(x)), menos = (k, q) => { const d = Math.min(q, +sep[k] || 0); sep[k] = r2((+sep[k] || 0) - d); if (sep[k] < 0.005) delete sep[k]; return r2(q - d); };
+    let q = c && c !== '-' ? menos(c, v) : v; q = Math.max(0, r2(q - Math.max(0, solto))); Object.keys(sep).forEach(k => { q = menos(k, q); }); return sep;
+  }
   async function salvarMetas(lista, msg) { const antes = (S.metas || []).map(x => ({ ...x })); try { await api.meta.set('metas', lista); S.metas = lista; render(); toast(msg, 'Desfazer', async () => { await api.meta.set('metas', antes); S.metas = antes; render(); }); } catch (e) { toast('Erro: ' + e.message); } }
   function viewMetas() {
     const ms = S.metas || [];
@@ -3080,7 +3122,7 @@
       ${ms.length ? `<div class="card or-lista">${ms.map(metaLinha).join('')}</div>` : ''}
       <button class="chip" data-action="meta-nova" style="margin:14px auto 0;display:block">＋ Nova meta</button>
       <button class="pl-link" data-go="patrimonio" style="margin-top:14px">💎 Ver o patrimônio (tudo o que você tem) ›</button>
-      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Quando você guardar dinheiro (na poupança, num cofrinho do banco ou em investimento), toque na meta e em "Guardei". Isso só marca o progresso: não cria lançamento nem mexe no saldo das contas.</div>`;
+      <div class="faint" style="font-size:11.5px;margin:12px 4px 0;line-height:1.5">Quando você guardar dinheiro (na poupança, num cofrinho do banco ou em investimento), toque na meta e em "Guardei". O dinheiro fica separado na conta que você escolher: o saldo continua igual ao do banco e só o livre diminui.</div>`;
   }
   function metaNova(preset) {
     const gasto = Object.values(S.orcMedia || {}).reduce((t, v) => t + v, 0);
@@ -3107,6 +3149,7 @@
         if (a === 'salvar') { const nome = $('#mt-n', body).value.trim(), alvo = parseMoney($('#mt-a', body).value || ''), g = parseMoney($('#mt-g', body).value || '') || 0;
           if (!nome || !(alvo > 0)) { toast('Escreva o nome e quanto quer juntar'); return; }
           const novo = { ...x, id: x.id || uuid(), nome, icone: ic, alvo: Math.round(alvo * 100) / 100, guardado: Math.round(g * 100) / 100, prazo: $('#mt-p', body).value || '', hist: x.hist || (g ? [{ data: hoje(), v: g }] : []) };
+          if (x.sep && somaSep(x) > novo.guardado) novo.sep = sepTira({ sep: x.sep, guardado: somaSep(x) }, r2(somaSep(x) - novo.guardado));
           const l = (S.metas || []).filter(m => m.id !== novo.id).concat([novo]); if (x.id) l.sort((p, q) => (S.metas.findIndex(m => m.id === p.id) + 1 || 99) - (S.metas.findIndex(m => m.id === q.id) + 1 || 99));
           closeSheet(); return salvarMetas(l, x.id ? 'Meta atualizada' : `Meta "${nome}" criada`); }
       };
@@ -3114,18 +3157,24 @@
   }
   function metaAbrir(id) {
     const x = (S.metas || []).find(m => m.id === id); if (!x) return;
-    const hist = (x.hist || []).slice(-6).reverse();
+    const hist = (x.hist || []).slice(-6).reverse(), cm = contaMap(), onde = Object.entries(x.sep || {}).filter(([c, v]) => cm[c] && v > 0.004), solto = r2((+x.guardado || 0) - somaSep(x));
     openSheet(`<h2><span>${esc(x.icone || '🎯')} ${esc(x.nome)}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
       <div class="card or-lista" style="margin-bottom:12px">${metaLinha(x).replace('<button class="or-l"', '<div class="or-l"').replace(/<\/button>$/, '</div>')}</div>
-      <div class="field-label">Quanto você guardou agora?</div><input class="input num" id="mt-v" inputmode="decimal" placeholder="0,00" style="font-size:20px">
+      <div class="field-label">Quanto você guardou agora?</div><input class="input num" id="mt-v" inputmode="decimal" placeholder="0,00" style="font-size:20px">${contaSel()}
       <div class="btn-row" style="margin-top:12px"><button class="btn ghost" data-act="tirar">Tirei</button><button class="btn" data-act="guardar">Guardei</button></div>
+      ${onde.length || solto > 0.004 ? `<div class="section-title">Onde está</div><div class="list">${onde.map(([c, v]) => `<div class="bx-it"><span class="bx-itm"><b>${esc(cm[c].nome)}</b><span class="num">${fmt(v)}</span></span></div>`).join('')}${solto > 0.004 ? `<div class="bx-it"><span class="bx-itm"><b>Só anotado</b><span class="num">${fmt(solto)}</span></span>${contasGuardar().length ? '<button class="chip" data-act="achar">Separar</button>' : ''}</div>` : ''}</div>` : ''}
       ${hist.length ? `<div class="faint" style="font-size:12.5px;margin-top:14px;line-height:1.7">${hist.map(hh => `${fmtCurto(hh.data)}: ${hh.v >= 0 ? '+' : '−'} ${fmt(Math.abs(hh.v))}`).join('<br>')}</div>` : ''}
       <button class="chip" data-act="editar" style="margin:14px auto 0;display:block">✏️ Mudar a meta</button>`, body => {
+      contaSelLiga(body);
       body.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const a = b.dataset.act;
         if (a === 'fechar') return closeSheet();
         if (a === 'editar') { closeSheet(); return metaEditar(x); }
+        if (a === 'achar') { const c = $('#sep-c', body).value; if (c === '-') { toast('Escolha a conta em “Onde está esse dinheiro?”'); return; } if (!sepCabe(body, b, solto)) return; closeSheet(); return salvarMetas((S.metas || []).map(m => m.id === x.id ? { ...x, sep: { ...(x.sep || {}), [c]: r2((+(x.sep || {})[c] || 0) + solto) } } : m), `${fmt(solto)} separado em ${cm[c].nome}`); }
         if (a === 'guardar' || a === 'tirar') { const v = parseMoney($('#mt-v', body).value || ''); if (!(v > 0)) { toast('Digite o valor'); return; }
-          const d = a === 'guardar' ? v : -v, novo = { ...x, guardado: Math.max(0, Math.round(((+x.guardado || 0) + d) * 100) / 100), hist: (x.hist || []).concat([{ data: hoje(), v: d }]).slice(-60) };
+          const c = $('#sep-c', body).value, som = a === 'guardar'; if (som && !sepCabe(body, b, v)) return; if (som) sepLembra(c);
+          if (!som && v > (+x.guardado || 0) + 0.004) { toast(`Só tem ${fmt(+x.guardado || 0)} guardado`); return; }
+          const sep = !som ? sepTira(x, v, c) : c === '-' ? { ...(x.sep || {}) } : { ...(x.sep || {}), [c]: r2((+(x.sep || {})[c] || 0) + v) };
+          const d = som ? v : -v, novo = { ...x, sep, guardado: Math.max(0, Math.round(((+x.guardado || 0) + d) * 100) / 100), hist: (x.hist || []).concat([{ data: hoje(), v: d }]).slice(-60) };
           closeSheet(); return salvarMetas((S.metas || []).map(m => m.id === x.id ? novo : m), `${x.nome}: ${a === 'guardar' ? '+' : '−'} ${fmt(v)}${novo.guardado >= +x.alvo && a === 'guardar' ? ' · meta batida! 🎉' : ''}`); }
       };
     });
@@ -5670,7 +5719,7 @@
       const totC = contas.reduce((t, c) => t + Math.max(S.saldos[c.id] || 0, 0), 0) || 1;
       const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
       const barra = `<div class="pl-barra">${contas.filter(c => (S.saldos[c.id] || 0) > 0.004).map(c => { const L = LOGOS.find(x => x[0].test(c.nome)); return `<i style="flex:${((S.saldos[c.id] || 0) / totC).toFixed(4)};background:${L ? L[2] : c.cor || '#888'}"></i>`; }).join('')}</div>`;
-      const lista = contas.map(c => { const v = S.saldos[c.id] || 0; return `<button class="pl-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c)}<span class="pl-cn">${esc(c.nome)}<small>${totC > 1 ? Math.round(Math.max(v, 0) / totC * 100) : 0}%</small></span><b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b></button>`; }).join('');
+      const lista = contas.map(c => { const v = S.saldos[c.id] || 0; return `<button class="pl-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c)}<span class="pl-cn">${esc(c.nome)}<small>${sepLinha([c.id]) || `${totC > 1 ? Math.round(Math.max(v, 0) / totC * 100) : 0}%`}</small></span><b class="num ${v < 0 ? 'neg' : ''}">${fmt(v)}</b></button>`; }).join('');
       const dv = dividaObra();
       const aviso = P.modo === 'pessoal' && dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver ao caixa da obra <b class="num">${fmt(dv)}</b></button>` : '';
       return `<section class="pl-saldo vasco ${P.modo === 'obra' ? 'obra' : ''}"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>${barra}<div class="pl-contas">${lista}</div></section>${aviso}`;
@@ -5845,7 +5894,7 @@
       if (bOn.includes('saldo')) {
         const dv = P.modo === 'pessoal' && !NV ? dividaObra() : 0;
         hero = `<section class="pl-saldo vasco pr-hero ${P.modo === 'obra' ? 'obra' : ''}">
-          <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>
+          <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>${P.modo === 'pessoal' && sepLinha(contas.map(c => c.id)) ? `<span class="sp-l num">${sepLinha(contas.map(c => c.id))}</span>` : ''}
             <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''}${sep.length ? ` + ${esc(sep.map(c => c.nome).join(', '))}` : ''} ▾`}</em></span></button>
           ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') + (sep.length ? `<div class="pr-sep"><span>${CXi()} ${esc(CX())} · não soma no seu dinheiro</span>${sep.map(c => `<button data-action="ver-conta" data-id="${c.id}">${logoConta(c, 28)}<span class="cn">${esc(c.nome)}</span><b class="num">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('')}</div>` : '') : ''}
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
@@ -7269,7 +7318,7 @@
       ${S.contas.length ? `<div class="list" style="margin-top:6px">${S.contas.map(c => `
         <div class="item" role="button" data-action="ver-conta" data-id="${c.id}" style="${c.ativa ? '' : 'opacity:.5'}">
           ${avConta(c)}
-          <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo]}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}${c.ativa ? '' : ' · desativada'}${c.incluir_no_total ? '' : ' · fora do total'}</div></div>
+          <div class="main"><div class="title">${esc(c.nome)}</div><div class="meta">${TIPOS_CONTA[c.tipo]}${c.instituicao && c.instituicao !== c.nome ? ' · ' + esc(c.instituicao) : ''}${c.ativa ? '' : ' · desativada'}${c.incluir_no_total ? '' : ' · fora do total'}</div>${sepLinha([c.id]) ? `<div class="meta num">${sepLinha([c.id])}</div>` : ''}</div>
           <div class="right"><div class="amount num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</div></div>
         </div>`).join('')}</div>` : `<div class="card empty"><div class="e">🏦</div>Nenhuma conta. Toque no <b>+</b>.</div>`}
       <div class="muted" style="font-size:13px;margin:12px 4px">Toque numa conta para ver o extrato dela, com o saldo de cada dia. O saldo é o saldo inicial + tudo que foi pago/recebido a partir da data dele.</div>`;
@@ -7308,7 +7357,8 @@
     const pendTodos = [...new Map([...(S.pend || []), ...(S.posPend || []), ...(X.lista || [])].filter(l => !l.pago && !dupl(l) && (l.conta_id === c.id || l.conta_destino_id === c.id)).map(l => [l.id, l])).values()];
     const pendSoma = pendTodos.reduce((t, l) => t + deltaConta(l, c.id), 0);
     const notaPend = pendTodos.length ? `<div class="forecast" style="margin-top:6px;opacity:.85;display:block"><span>⏳ Pendente, ainda não está no banco: ${pendTodos.length} lançamento${pendTodos.length > 1 ? 's' : ''}, ${pendSoma >= 0 ? '+ ' : '− '}${fmt(Math.abs(pendSoma))}. Se tudo acontecer, a conta fica em ${fmt(saldo + pendSoma)}.</span></div>` : '';
-    const hero = `<section class="hero" style="margin-top:10px"><div class="label">Saldo real hoje · só o que já entrou e saiu (igual ao banco)</div><div class="big num">${fmt(saldo)}</div>${notaPend}
+    const sx = separados()[c.id], sc = sepConta([c.id]), notaSep = sx ? `<div class="sp-c"><div><span>Separado</span><b class="num">${fmt(sc.sep)}</b></div>${sx.de.map(([n, v]) => `<div class="d"><span>${esc(n)}</span><span class="num">${fmt(v)}</span></div>`).join('')}<div><span>Livre para gastar</span><b class="num">${fmt(sc.livre)}</b></div>${sc.usou > 0.004 ? `<p>Faltam ${fmt(sc.usou)} nesta conta para cobrir o que você separou.</p>` : ''}</div>` : '';
+    const hero = `<section class="hero" style="margin-top:10px"><div class="label">Saldo real hoje · só o que já entrou e saiu (igual ao banco)</div><div class="big num">${fmt(saldo)}</div>${notaSep}${notaPend}
       <div class="forecast click" role="button" data-action="cx-conferir"><span>Saldo inicial ${fmt(c.saldo_inicial)} em ${fmtCurto(c.data_saldo_inicial)} · <u>conferir com o banco</u></span><b>⚖️</b></div></section>`;
     const nav = `<div class="monthnav card" style="padding:8px;margin-top:12px">
         <button class="icon-btn" data-action="cx-mes" data-n="-1" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button>
