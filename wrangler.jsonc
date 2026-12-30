@@ -1,0 +1,6 @@
+// Hospedagem na Cloudflare (Workers static assets): só os arquivos do site, sem build.
+{
+  "name": "bichim",
+  "compatibility_date": "2026-12-30",
+  "assets": { "directory": "." }
+}
