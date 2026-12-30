@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.78.0';
+  const VERSION = '2.79.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1066,6 +1066,7 @@
   // Login
   // =====================================================================
   function renderLogin() {
+    fogeFecha();
     $('#nav').classList.add('hidden');
     closeSheet(true);
     if (S.recovery) {
@@ -1145,6 +1146,7 @@
 
   const OBRA_VIEWS = ['lancamentos', 'cartoes', 'conta']; // telas que podem estar abertas "por dentro" do controle separado
   function go(view) {
+    fogeFecha();
     if (/^mais-/.test(view)) { S.maisG = view.slice(5); view = 'mais'; } else if (['painel', 'lancamentos', 'projetos'].includes(view)) S.maisG = ''; // ao voltar de uma tela, o Mais reabre no grupo de onde ela saiu
     if (jeitoNovo()) {
       const dentro = view === 'caixaobra' && recurso('obra'), sai = S.caixa === 'obra' && !dentro && !(view === 'cartoes' && S.view === 'lancamentos');
@@ -7196,14 +7198,14 @@
       return !!r && !!(new Uint8Array(r.response.authenticatorData)[32] & 4); // bit que diz que o aparelho conferiu a pessoa
     } finally { if (travaCtl === ctl) travaCtl = null; }
   }
-  const travaFundo = on => ['#app', '#nav', '#sheet-root'].forEach(x => { const el = $(x); if (el) el.inert = on; });
+  const travaFundo = on => ['#app', '#nav', '#sheet-root', '#foge'].forEach(x => { const el = $(x); if (el) el.inert = on; });
   // tampa: esconde a tela enquanto o app está em segundo plano, sem pedir nada ainda
   function travaTampa() {
     if ($('#trava')) return; const el = document.createElement('div'); el.id = 'trava'; el.innerHTML = '<img src="icons/icon.svg" alt="">';
     document.body.appendChild(el); travaFundo(true);
   }
   function travaTira(ok = false) {
-    if (travaCtl) travaCtl.abort(); const el = $('#trava'); if (el) el.remove(); travaFundo(false);
+    if (travaCtl) travaCtl.abort(); const el = $('#trava'); if (el) el.remove(); travaFundo(false); if ($('#foge')) $('#app').inert = $('#nav').inert = true;
     const f = travaFim; travaFim = null; if (f) f(ok);
   }
   // devolve true quando a pessoa destranca, e false se ela sair da conta
@@ -7328,6 +7330,23 @@
     if (k === 'obra' && novo.obra) { S.ctrlEd = null; go('controle'); return; }
     toast(`${r.n} ${novo[k] ? 'ligado' : 'desligado'}`, 'Desfazer', () => trocarRecurso(k));
   }
+  // ---------- joguinho "Foge, Bichim!" (v2.79) ----------
+  // fica em jogo.html, numa janela por cima do app: só baixa quando a pessoa abre, e some da memória ao fechar
+  function fogeAbre() {
+    if ($('#foge')) return; const el = document.createElement('div'); el.id = 'foge';
+    el.innerHTML = '<div class="espera"><div class="spinner"></div><p>Abrindo o jogo…</p><button class="btn">Fechar</button></div><iframe title="Foge, Bichim!" hidden></iframe>';
+    $('button', el).onclick = fogeFecha; $('iframe', el).src = `jogo.html${location.hash === '#teste' ? '#teste' : ''}`;
+    document.body.appendChild(el); document.documentElement.style.overflow = 'hidden'; $('#app').inert = $('#nav').inert = true;
+  }
+  function fogeFecha() {
+    const el = $('#foge'); if (!el) return; el.remove(); document.documentElement.style.overflow = '';
+    if (!$('#trava')) $('#app').inert = $('#nav').inert = false;
+  }
+  addEventListener('message', ev => {
+    const el = $('#foge'), fr = el && $('iframe', el); if (!fr || ev.source !== fr.contentWindow || ev.origin !== location.origin || !ev.data) return;
+    if (ev.data.foge === 'pronto') { $('.espera', el).remove(); fr.hidden = false; fr.focus(); }
+    if (ev.data.foge === 'sair') fogeFecha();
+  });
   function viewMais() {
     const tema = document.documentElement.dataset.theme;
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" ${/role=/.test(attrs) ? '' : 'role="button"'} ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="${/switch/.test(right) ? 'flex:none' : 'width:20px'}">${right}</div></div>`;
@@ -7348,6 +7367,7 @@
         `${row('🎯', 'Orçamento: previsto x gasto', orcStatus().length ? (() => { const o = orcStatus(), est = o.filter(x => x.pct >= 1).length; return `${o.length} categoria${o.length > 1 ? 's' : ''} com limite${est ? ` · ${est} passou` : ''}`; })() : 'Quanto quer gastar por categoria no mês', 'data-go="orcamento"')}`, `${row('🏆', 'Metas', (S.metas || []).length ? `${S.metas.length} meta${S.metas.length > 1 ? 's' : ''} · ${S.metas.map(x => Math.round(Math.min(1, (+x.guardado || 0) / (+x.alvo || 1)) * 100) + '%').join(' · ')}` : 'Reserva de emergência e outros objetivos', 'data-go="metas"')}`, `${row('📅', 'Previsão mês a mês', 'Como cada mês começa e termina', 'data-go="previsao"')}`, `${row('🗓️', 'Agenda', 'Vencimentos dia a dia e lembretes na agenda do celular', 'data-go="agenda"')}`, `${row('🔔', 'Meus avisos', 'Me avise se um gasto passar de um valor', 'data-go="avisos"')}`])}
       ${grupo('⚙️ Configurações', 'Do seu jeito', [
         recurso('obra') ? `${row(CXi(), esc(CX()), 'Controle separado: nome, contas e partes', 'data-go="controle"')}` : '', `${row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"')}`, row('🧩', 'Montar o Painel', `${blocosOn().length} blocos no Painel${blocosOff().length ? ` · ${blocosOff().length} desligados` : ''}`, 'data-go="montar"'), row('🎨', 'Visual do Painel', store.get('fin_visual', 'limpo') === 'limpo' ? 'Limpo (novo) · toque para o completo' : 'Completo (antigo) · toque para o limpo', 'data-action="trocar-visual"'), recurso('vasco') || !BICHIM ? row('⚽', 'Tema do Vasco', BICHIM ? 'Desligado · toque para vestir a camisa' : 'Ligado · toque para voltar ao Bichim', 'data-action="trocar-marca"', `<span class="switch ${BICHIM ? '' : 'on'}"></span>`) : '', `${row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`)}`, row('👁️', 'Esconder valores ao abrir', escondido ? 'Ligado · toque no olho para mostrar' : 'Desligado · abre mostrando', `data-action="hu-olho" role="switch" aria-checked="${escondido}"`, sw(escondido)), `${row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')}`])}
+      <div class="list mais-gs">${row('🎮', 'Foge, Bichim!', 'Joguinho: fuja dos gastos', 'data-action="foge"')}</div>
       <div class="section-title">Celular</div>
       <div class="card" style="font-size:14px;line-height:1.5"><b>Instalar na tela inicial</b><br>
         <span class="muted">iPhone (Safari): botão Compartilhar → “Adicionar à Tela de Início”.<br>Android (Chrome): menu ⋮ → “Instalar app”.</span></div>
@@ -7398,7 +7418,8 @@
       row('🔁', 'Contas fixas', `${S.fixas.filter(f => f.ativa).length} ativas · mês a mês`, 'data-go="fixas"'),
       row('📊', 'Gastos por categoria', 'Gráficos do mês, diversão e o que mudou', 'data-action="ver-cat" data-id=""'),
       row('✂️', 'Onde dá para cortar', 'Os essenciais, as outras fixas e o resto do mês', 'data-go="gordura"')].join('')}</div>
-      <div class="list mais-gs">${Object.entries(G).map(([k, x]) => row(x[0], x[1], x[2], `data-go="mais-${k}"`)).join('')}</div>${rodape}`;
+      <div class="list mais-gs">${Object.entries(G).map(([k, x]) => row(x[0], x[1], x[2], `data-go="mais-${k}"`)).join('')}</div>
+      <div class="list mais-gs">${row('🎮', 'Foge, Bichim!', 'Joguinho: fuja dos gastos', 'data-action="foge"')}</div>${rodape}`;
   }
 
   function viewContas() {
@@ -9325,6 +9346,7 @@
       case 'editar-cat': abrirCategoria(S.cats.find(c => c.id === id)); break;
       case 'criar-contas-sugeridas': criarContasSugeridas(); break;
       case 'criar-fixas-sugeridas': criarFixasSugeridas(); break;
+      case 'foge': fogeAbre(); break;
       case 'tema': {
         const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
         document.documentElement.dataset.theme = t; store.set('fin_theme', t);

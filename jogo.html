@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foge, Bichim!</title>
+<meta name="robots" content="noindex, nofollow">
+<!-- Joguinho "Foge, Bichim!" (v2.79). Página à parte: o app só baixa quando a pessoa abre em Mais. Não lê nem grava dados do app; só o recorde e o som, neste aparelho. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--k:#14100f;--p:#ef5b7d;--am:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#d93a62 radial-gradient(#f2849d 3px,transparent 4px) 0 0/44px 44px;color:var(--k);font:500 16px/1.4 Fredoka,"Baloo 2",system-ui,sans-serif;overflow:hidden;display:grid;place-items:center}
+#palco{position:relative;height:100%;width:min(100vw,66vh);background:#9bd8f0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media(min-width:600px){#palco{height:calc(100% - 32px);border:4px solid var(--k);border-radius:28px;box-shadow:8px 8px 0 var(--k)}}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;inset:0 0 auto;padding:10px 12px;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;pointer-events:none}
+.ficha{background:#fff;border:3px solid var(--k);border-radius:14px;box-shadow:2px 3px 0 var(--k);height:44px;display:flex;align-items:center;padding:0 12px}
+#pts{font-weight:700;font-size:22px;min-width:64px;justify-content:center;font-variant-numeric:tabular-nums}
+#pancao{gap:8px;font-weight:600;font-size:14px}
+#pancao i{flex:1;height:14px;border:2.5px solid var(--k);border-radius:9px;background:#fff3d6;overflow:hidden}
+#pancao b{display:block;height:100%;width:0;background:#3c9a4c;transition:width .2s}
+button{font:600 18px Fredoka,"Baloo 2",system-ui,sans-serif;color:var(--k);cursor:pointer;pointer-events:auto}
+button:focus-visible{outline:4px solid #2f6fd0;outline-offset:3px}
+#hud button{width:44px;justify-content:center;padding:0}
+#hud svg{width:22px;height:22px;fill:none;stroke:var(--k);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.tela{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;touch-action:pan-y}
+.tela[hidden],#hud[hidden]{display:none}
+.carta{width:min(100%,360px);background:#fff;border:4px solid var(--k);border-radius:26px;box-shadow:6px 7px 0 var(--k);padding:20px;text-align:center}
+#fim{place-items:start center}
+#inicio{place-items:start center;padding-top:clamp(20px,9vh,90px)}
+h1{margin:0 0 10px;font-size:44px;line-height:1.02;font-weight:700}
+h2{margin:0;font-size:30px;line-height:1.05;font-weight:700}
+p{margin:0}
+.como{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px;text-align:left}
+.como li{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center;line-height:1.25}
+.como img{width:40px;height:40px}
+.vai{width:100%;min-height:58px;border:4px solid var(--k);border-radius:18px;background:var(--p);font-size:24px;font-weight:700;box-shadow:3px 4px 0 var(--k)}
+.vai:active{transform:translate(3px,4px);box-shadow:none}
+.sair{width:100%;min-height:44px;margin-top:10px;border:0;background:none;text-decoration:underline;text-underline-offset:4px;font-size:16px}
+.rec{margin-top:4px;font-weight:600}
+#fim img.eu{width:150px;height:120px;object-fit:contain;margin:0 auto 6px;display:block}
+#total{font-size:64px;line-height:1;font-weight:700;margin:8px 0 0}
+.conta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 10px}
+.conta div{border:3px solid var(--k);border-radius:16px;padding:8px 6px;line-height:1.2;font-size:15px}
+.conta b{display:block;font-size:21px}
+.conta div:first-child{background:#a8e0a0}.conta div:last-child{background:#ffb3c4}
+#vilao{margin:0 0 14px;line-height:1.3}
+.nota{font-size:13px;margin-top:2px}
+</style></head><body>
+<main id="palco">
+<canvas id="c" role="img" aria-label="O Bichim no chão e os gastos caindo do céu"></canvas>
+<div id="hud" hidden>
+  <div class="ficha" id="pts">0</div>
+  <div class="ficha" id="pancao">Pança<i><b id="barra"></b></i></div>
+  <button class="ficha" id="som" aria-label="Desligar o som"></button>
+  <button class="ficha" id="pausa" aria-label="Pausar"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+</div>
+<div class="tela" id="inicio"><div class="carta">
+  <h1>Foge, Bichim!</h1>
+  <ul class="como">
+    <li><img alt="" data-i="delivery"><span>Arraste o dedo e fuja dos gastos. Cada um que você evita vale ponto.</span></li>
+    <li><img alt="" data-i="carro"><span>Mordeu, gastou. O Bichim engorda e fica mais difícil de fugir.</span></li>
+    <li><img alt="" data-i="goiaba"><span>Goiaba pode! Ela emagrece o Bichim.</span></li>
+  </ul>
+  <button class="vai" id="jogar">Jogar</button>
+  <button class="sair">Voltar para o app</button>
+  <p class="rec" id="rec"></p>
+</div></div>
+<div class="tela" id="parado" hidden><div class="carta"><h2>Pausado</h2><p style="margin:8px 0 16px">Os gastos esperam. Eles sempre esperam.</p><button class="vai" id="volta">Continuar</button><button class="sair">Voltar para o app</button></div></div>
+<div class="tela" id="fim" hidden><div class="carta">
+  <h2>Não cabe mais na goiaba!</h2>
+  <p id="total">0</p><p id="ate"></p>
+  <div class="conta"><div>Você fugiu de<b id="fugiu"></b></div><div>O Bichim mordeu<b id="mordeu"></b></div></div>
+  <p id="vilao"></p>
+  <button class="vai" id="denovo">Jogar de novo</button>
+  <button class="sair">Voltar para o app</button>
+  <p class="nota">Preços de exemplo, só para brincar.</p>
+</div></div>
+</main>
+<script>
+{
+const $ = i => document.getElementById(i), K = '#14100f';
+const o = (w = 3) => `stroke="${K}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+const GOIABA = `<ellipse cx="32" cy="35" rx="27" ry="26" fill="#6cbb4a" ${o()}/><ellipse cx="32" cy="35" rx="21.500" ry="20.500" fill="#fbe7c9"/><ellipse cx="32" cy="35" rx="19" ry="18" fill="#ef5b7d"/><ellipse cx="32" cy="35" rx="9" ry="8.500" fill="#d93a62"/><g fill="#fff1d8">${[...Array(10)].map((_, i) => `<ellipse cx="32" cy="22" rx="1.500" ry="2.200" transform="rotate(${i * 36} 32 35)"/>`).join('')}</g><path d="M33 12Q36 1 52 3 49 15 33 12Z" fill="#4caf3f" ${o(2.5)}/>`;
+// desenhos dos gastos, caixa de 64 x 64
+const D = {
+goiaba: GOIABA,
+delivery: `<path d="M20 16v-6h24v6" fill="none" ${o()}/><rect x="8" y="16" width="48" height="42" rx="7" fill="#ff5a3c" ${o()}/><path d="M8 28h48" ${o()}/><circle cx="32" cy="43" r="9" fill="#fff" ${o(2.5)}/><path d="M29 39v8M35 39v8" ${o(2.5)}/>`,
+restaurante: `<ellipse cx="32" cy="50" rx="28" ry="7" fill="#fff" ${o()}/><path d="M9 47a23 25 0 0 1 46 0Z" fill="#b9c6d3" ${o()}/><circle cx="32" cy="18" r="5" fill="#ffd23f" ${o()}/><path d="M18 40q2-9 9-12" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+hamburguer: `<path d="M8 28Q9 9 32 9t24 19Z" fill="#f0a245" ${o()}/><path d="M6 32q6 8 13 0 6 8 13 0 7 8 13 0 7 8 13 0v8H6Z" fill="#6cbb4a" ${o(2.5)}/><rect x="7" y="37" width="50" height="9" rx="4" fill="#7a3b22" ${o()}/><path d="M9 46h46q0 10-9 10H18q-9 0-9-10Z" fill="#f0a245" ${o()}/><path d="M22 19h2M32 16h2M41 20h2" stroke="#fff3d6" stroke-width="3" stroke-linecap="round"/>`,
+pizza: `<path d="M6 16Q32 2 58 16L32 60Z" fill="#ffd23f" ${o()}/><path d="M6 16Q32 2 58 16l-4 7Q32 11 10 23Z" fill="#d98b45" ${o()}/><g fill="#e2433f" ${o(2)}><circle cx="25" cy="28" r="5"/><circle cx="40" cy="28" r="5"/><circle cx="32" cy="42" r="5"/></g>`,
+cafe: `<path d="M14 18h36l-5 41H19Z" fill="#fff" ${o()}/><path d="M16 30h32l-2 15H18Z" fill="#a9713c" ${o(2.5)}/><path d="M12 18l3-9h34l3 9Z" fill="#7a3b22" ${o()}/><path d="M36 9l4-7" ${o()}/>`,
+perfume: `<rect x="25" y="5" width="14" height="11" rx="2" fill="#ffd23f" ${o()}/><rect x="28" y="16" width="8" height="7" fill="#fff" ${o(2.5)}/><rect x="12" y="23" width="40" height="36" rx="9" fill="#d3b4ff" ${o()}/><path d="M13 42q10-6 19 0t19 0v9q0 7-8 7H21q-8 0-8-7Z" fill="#9a66e0"/><rect x="23" y="33" width="18" height="13" rx="2" fill="#fff" ${o(2.5)}/><path d="M46 8l4-3M47 13h6M46 18l4 3" ${o(2.5)}/>`,
+tenis: `<path d="M6 24q8 6 16-4l6-2 10 14q6 6 16 7 6 2 5 11H6Z" fill="#3aa0e8" ${o()}/><path d="M4 48h56v5q0 5-6 5H10q-6 0-6-5Z" fill="#fff" ${o()}/><path d="M25 28l7-4M29 34l7-4M34 39l6-4" stroke="#fff" stroke-width="3.500" stroke-linecap="round"/>`,
+blusa: `<path d="M22 8l-17 10 7 14 7-4v30h26V28l7 4 7-14L42 8q-3 7-10 7T22 8Z" fill="#ffd23f" ${o()}/><path d="M32 29l3 7 7 .5-5.500 4.500 2 7-6.500-4-6.500 4 2-7-5.500-4.500 7-.5Z" fill="#ef5b7d" ${o(2)}/>`,
+bolsa: `<path d="M20 26q0-20 12-20t12 20" fill="none" ${o(4)}/><path d="M9 24h46l4 34H5Z" fill="#c8508f" ${o()}/><path d="M8 34q24 14 48 0" fill="none" ${o()}/><rect x="27" y="36" width="10" height="9" rx="2" fill="#ffd23f" ${o(2.5)}/>`,
+batom: `<path d="M24 26V12q0-6 14-8v22Z" fill="#e2433f" ${o()}/><rect x="21" y="26" width="20" height="12" fill="#ffd23f" ${o()}/><rect x="17" y="38" width="28" height="22" rx="3" fill="#2b2624" ${o()}/><path d="M23 44v10" stroke="#8c817b" stroke-width="3" stroke-linecap="round"/>`,
+celular: `<rect x="15" y="3" width="34" height="58" rx="8" fill="#2b2624" ${o()}/><rect x="19" y="9" width="26" height="44" rx="3" fill="#7fd0ff"/><path d="M19 40l9-10 7 7 4-4 6 7v13H19Z" fill="#3c9a4c"/><circle cx="37" cy="19" r="5" fill="#ffd23f"/><path d="M28 57h8" stroke="#fff" stroke-width="2.500" stroke-linecap="round"/>`,
+assinatura: `<rect x="4" y="11" width="56" height="38" rx="7" fill="#8a4fe0" ${o()}/><path d="M26 21v18l15-9Z" fill="#fff" ${o(2.5)}/><path d="M20 58h24M32 49v9" ${o()}/>`,
+parcela: `<rect x="12" y="4" width="40" height="56" rx="7" fill="#46546b" ${o()}/><rect x="17" y="10" width="30" height="17" rx="3" fill="#c9f2a5" ${o(2.5)}/><text x="32" y="23.500" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="13" fill="${K}">12x</text><g fill="#fff">${[34, 42, 50].map(y => [18, 28, 38].map(x => `<rect x="${x}" y="${y}" width="8" height="5" rx="1.500"/>`).join('')).join('')}</g>`,
+ipva: `<path d="M10 4h44v54l-7-5-7.500 5-7.500-5-7.500 5-7.500-5-7 5Z" fill="#fff" ${o()}/><path d="M10 4h44v16H10Z" fill="#2f6fd0" ${o()}/><text x="32" y="16.500" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="13" fill="#fff">IPVA</text><path d="M32 46V29M24 36l8-8 8 8" stroke="#e2433f" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+carro: `<path d="M5 45V33q0-5 6-6l5-1 6-10q2-3 6-3h14q4 0 6 3l6 11q6 1 6 7v11Z" fill="#e2433f" ${o()}/><path d="M22 26l4-7q1-2 3-2h3v9ZM36 17h5q2 0 3 2l4 7H36Z" fill="#cfeeff" ${o(2.5)}/><path d="M55 33h4" stroke="#ffd23f" stroke-width="5" stroke-linecap="round"/><g fill="#2b2624" ${o()}><circle cx="18" cy="46" r="8"/><circle cx="47" cy="46" r="8"/></g><circle cx="18" cy="46" r="3" fill="#fff"/><circle cx="47" cy="46" r="3" fill="#fff"/>`,
+mochila: `<path d="M23 13q0-9 9-9t9 9" fill="none" ${o(4)}/><rect x="10" y="12" width="44" height="47" rx="15" fill="#3aa0e8" ${o()}/><rect x="16" y="35" width="32" height="19" rx="6" fill="#ffd23f" ${o()}/><path d="M18 26h28M32 35v8" ${o()}/>`,
+fantasia: `<path d="M34 24Q36 4 52 3q-1 14-12 22Z" fill="#6cbb4a" ${o(2.5)}/><path d="M28 24Q24 5 10 5q2 13 13 20Z" fill="#ffd23f" ${o(2.5)}/><path d="M4 26q14-7 28 2 14-9 28-2 1 26-16 26-8 0-12-9-4 9-12 9Q3 52 4 26Z" fill="#9a66e0" ${o()}/><g fill="#fff" ${o(2.5)}><ellipse cx="19" cy="37" rx="7" ry="5"/><ellipse cx="45" cy="37" rx="7" ry="5"/></g>`,
+bloquinho: `<path d="M44 26h7q7 0 7 7v6q0 8-14 9" fill="none" ${o(4)}/><path d="M12 20h34v35q0 5-5 5H17q-5 0-5-5Z" fill="#ffbe2e" ${o()}/><path d="M9 21q-3-10 7-11 3-8 13-6 9-3 12 5 11 1 8 12-6 6-10 0-4 6-10 0-5 7-10 1-5 5-10-1Z" fill="#fff" ${o()}/><path d="M21 32v18M29 32v18M37 32v18" stroke="#d98b1c" stroke-width="3" stroke-linecap="round"/>`,
+academia: `<path d="M16 32h32" ${o(9)}/><path d="M16 32h32" stroke="#b9c6d3" stroke-width="4"/><g fill="#46546b" ${o()}><rect x="9" y="14" width="11" height="36" rx="4"/><rect x="44" y="14" width="11" height="36" rx="4"/><rect x="2" y="22" width="8" height="20" rx="3"/><rect x="54" y="22" width="8" height="20" rx="3"/></g>`,
+ovo: `<path d="M32 3Q53 14 53 37 52 60 32 60T11 37Q11 14 32 3Z" fill="#8a4a2b" ${o()}/><path d="M12 31l7-6 7 6 6-6 6 6 7-6 7 6v11l-7 6-7-6-6 6-6-6-7 6-7-6Z" fill="#ffd23f" ${o(2.5)}/><path d="M23 15q3-4 6-5" stroke="#c98a65" stroke-width="4" stroke-linecap="round"/>`,
+presente: `<rect x="9" y="28" width="46" height="31" rx="4" fill="#3aa0e8" ${o()}/><rect x="5" y="18" width="54" height="12" rx="4" fill="#6fc1f5" ${o()}/><path d="M27 18h10v41H27Z" fill="#ffd23f" ${o(2.5)}/><path d="M32 18Q12 16 16 6q9-5 16 12Q39 1 48 6q4 10-16 12Z" fill="#ffd23f" ${o()}/>`,
+buque: `<path d="M18 30h28L36 61h-8Z" fill="#fff3d6" ${o()}/><path d="M22 45h20" stroke="#ef5b7d" stroke-width="5"/><g ${o(2.5)}><circle cx="19" cy="24" r="10" fill="#e2433f"/><circle cx="45" cy="24" r="10" fill="#e2433f"/><circle cx="32" cy="15" r="11" fill="#ef5b7d"/><circle cx="32" cy="30" r="9" fill="#ff8fa9"/></g><g fill="#ffd23f"><circle cx="19" cy="24" r="3"/><circle cx="45" cy="24" r="3"/><circle cx="32" cy="15" r="3"/><circle cx="32" cy="30" r="3"/></g>`,
+viagem: `<path d="M60 6q-6-4-13 3L36 20 10 13l-6 5 21 13-9 10-9-2-4 4 11 6 6 11 4-4-2-9 10-9 13 21 5-6-7-26 11-11q6-6 3-10Z" fill="#fff" ${o()}/><path d="M50 12l4 4" stroke="#3aa0e8" stroke-width="4" stroke-linecap="round"/>`,
+show: `<path d="M4 18h56v9a6 6 0 0 0 0 12v9H4v-9a6 6 0 0 0 0-12Z" fill="#ef5b7d" ${o()}/><path d="M44 20v26" stroke="${K}" stroke-width="2.500" stroke-dasharray="4 4"/><path d="M20 40V26l13-3v13" fill="none" ${o()}/><circle cx="17" cy="40" r="4" fill="${K}"/><circle cx="30" cy="36" r="4" fill="${K}"/>`,
+videogame: `<path d="M17 18h30q12 0 15 20 2 16-8 14-5-1-10-10H20q-5 9-10 10-10 2-8-14 3-20 15-20Z" fill="#46546b" ${o()}/><path d="M19 25v12M13 31h12" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/><circle cx="43" cy="34" r="3.500" fill="#ffd23f"/><circle cx="50" cy="28" r="3.500" fill="#ef5b7d"/>`,
+tv: `<rect x="3" y="10" width="58" height="38" rx="5" fill="#2b2624" ${o()}/><rect x="8" y="15" width="48" height="28" fill="#ffd23f"/><text x="32" y="36" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="18" fill="#e2433f">-5%</text><path d="M20 57h24M32 48v9" ${o()}/>`,
+airfryer: `<rect x="10" y="4" width="44" height="55" rx="14" fill="#2b2624" ${o()}/><rect x="15" y="29" width="34" height="24" rx="6" fill="#5b534f" ${o(2.5)}/><rect x="25" y="37" width="14" height="7" rx="3" fill="#b9c6d3"/><circle cx="32" cy="17" r="6.500" fill="#ef5b7d"/><path d="M32 17v-5" stroke="#fff" stroke-width="2.500" stroke-linecap="round"/>`,
+panetone: `<path d="M8 29Q5 7 32 6t24 23Z" fill="#c87b38" ${o()}/><path d="M9 29h46l-5 30H14Z" fill="#e2433f" ${o()}/><path d="M21 31l3 26M32 31v26M43 31l-3 26" stroke="#ffd23f" stroke-width="3"/><g fill="#3c9a4c" ${o(1.500)}><circle cx="22" cy="18" r="3.500"/><circle cx="42" cy="18" r="3.500"/></g><circle cx="32" cy="13" r="3.500" fill="#ffd23f" ${o(1.500)}/>`
+};
+// gasto: [nome, preço de exemplo, peso, tamanho, fala do Bichim, meses em que cai (vazio = sempre)]
+const G = {
+delivery: ['Delivery', 62, 1, 54, 'Cozinhar? Hoje não.'],
+restaurante: ['Restaurante', 140, 1, 58, 'Eu só ia dividir a sobremesa.'],
+hamburguer: ['Hambúrguer', 45, 1, 54, 'Era só um lanchinho!'],
+pizza: ['Pizza', 70, 1, 56, 'Borda recheada é investimento.'],
+cafe: ['Cafezinho', 16, 1, 48, 'Todo dia não conta, né?'],
+perfume: ['Perfume', 320, 2, 54, 'Agora sou um bicho cheiroso.'],
+tenis: ['Tênis novo', 450, 2, 60, 'E eu nem tenho pé.'],
+blusa: ['Roupa', 130, 1, 58, 'Meu armário tá vazio de novidade.'],
+bolsa: ['Bolsa', 280, 2, 58, 'Combina com a outra bolsa.'],
+batom: ['Maquiagem', 90, 1, 50, 'Era leve 3!'],
+celular: ['Celular novo', 3200, 3, 62, 'O velho só tinha um ano.'],
+assinatura: ['Assinatura', 40, 1, 56, 'Sete dias grátis. Aham.'],
+parcela: ['12x sem juros', 600, 2, 58, 'A parcela cabe. Eu que não.'],
+airfryer: ['Air fryer', 480, 2, 58, 'Saudável, ué.'],
+ipva: ['Aumento do IPVA', 380, 2, 66, 'Esse nem me perguntou.', [0]],
+mochila: ['Material escolar', 420, 2, 60, 'Caderno de capa dura e unicórnio.', [0]],
+fantasia: ['Fantasia', 160, 1, 62, 'Uso uma vez e guardo pra sempre.', [1]],
+bloquinho: ['Bloquinho', 120, 1, 56, 'Fui ver e acabou o Pix.', [1]],
+academia: ['Academia anual', 990, 3, 64, 'Segunda eu começo.', [2]],
+ovo: ['Ovo de Páscoa', 95, 1, 56, 'Paguei o ovo e a embalagem.', [3]],
+presente: ['Presente caro', 260, 2, 60, 'Mãe merece. O cartão, não.', [4, 11]],
+buque: ['Buquê gigante', 190, 1, 60, 'Amor tem preço, sim.', [5]],
+viagem: ['Passagem de férias', 1400, 3, 66, 'Eu mereço! Já paguei?', [6]],
+carro: ['Troca de carro', 9000, 4, 92, 'O cheirinho de novo me pegou.', [7, 9]],
+show: ['Ingresso de show', 480, 2, 62, 'Mais a taxa da taxa.', [8]],
+videogame: ['Videogame', 700, 2, 62, 'É pras crianças. Que crianças?', [9]],
+tv: ['TV em promoção', 2100, 3, 68, 'Metade do dobro!', [10]],
+panetone: ['Panetone chique', 110, 1, 56, 'Recheado de prestação.', [11]]
+};
+const MES = [['Janeiro', 'Lá vem o IPVA'], ['Fevereiro', 'É Carnaval'], ['Março', 'Promessa de academia'], ['Abril', 'Chuva de chocolate'], ['Maio', 'Dia das Mães'], ['Junho', 'Dia dos Namorados'], ['Julho', 'Férias de impulso'], ['Agosto', 'E se trocar de carro?'], ['Setembro', 'Temporada de show'], ['Outubro', 'Dia das Crianças'], ['Novembro', 'Black Friday!'], ['Dezembro', 'Natal e amigo oculto']];
+const CEU = ['#8fd6f4', '#ffd76a', '#a9e3d6', '#ffc6a1', '#ffc0d0', '#ffb07c', '#7fcdf5', '#b9d2f2', '#c9e8a6', '#cdbcf7', '#ffa3a3', '#9fd8c4'];
+const ROSTO = {
+bem: '<g fill="#fff"><circle cx="-5.500" cy="-2" r="4.700"/><circle cx="6" cy="-2" r="4.700"/></g><g fill="#2a1418"><circle cx="-3.600" cy="-1.400" r="2.800"/><circle cx="7.900" cy="-1.400" r="2.800"/></g><g fill="#fff"><circle cx="-2.700" cy="-2.600" r="1"/><circle cx="8.800" cy="-2.600" r="1"/></g><path d="M-10-8l7 1.600M2-7.600q4-3 8-1" stroke="#2a1418" stroke-width="1.800" fill="none" stroke-linecap="round"/><path d="M-5 6.500q6 4.500 11.500-1.500" stroke="#2a1418" stroke-width="2" fill="none" stroke-linecap="round"/>',
+come: '<path d="M-9-2q3.500-4 7 0M3-2q3.500-4 7 0" stroke="#2a1418" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M-6 4h13q-1 8-6.500 8T-6 4Z" fill="#2a1418"/><path d="M-2 10q3-3 6 0q-3 3-6 0Z" fill="#ef5b7d"/>',
+susto: '<g fill="#fff" stroke="#d8c28a" stroke-width=".6"><circle cx="-5.500" cy="-2" r="5.400"/><circle cx="6.500" cy="-2" r="5.400"/></g><circle cx="-5.500" cy="-3" r="1.900" fill="#2a1418"/><circle cx="6.500" cy="-3" r="1.900" fill="#2a1418"/><ellipse cx=".5" cy="8.500" rx="2.600" ry="3.200" fill="#2a1418"/><path d="M15-14q3 5 0 7q-3-2 0-7Z" fill="#4aa8e0"/>',
+cheio: '<path d="M-10-3l7 2-7 2M11-3l-7 2 7 2" stroke="#2a1418" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M-5 9q1.500-3 3-1t3-1 3 1 3-1" stroke="#2a1418" stroke-width="2" fill="none" stroke-linecap="round"/>'
+};
+const cabeca = f => `<g><path d="M-5-14q-3-8-9-9M6-14q4-8 9-8" stroke="#8a6a3a" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="-15" cy="-23" r="2.800" fill="#ffd86a" stroke="#d99a1c"/><circle cx="16" cy="-22" r="2.800" fill="#ffd86a" stroke="#d99a1c"/><circle r="16" fill="#fbf4dc" stroke="#cdb273" stroke-width="1.600"/><circle cx="-11" cy="5" r="2.700" fill="#ffb3c2"/><circle cx="12" cy="5" r="2.700" fill="#ffb3c2"/>${ROSTO[f]}</g>`;
+const uri = (vb, w, h, s) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${w}" height="${h}">${s}</svg>`);
+document.querySelectorAll('[data-i]').forEach(e => e.src = uri('0 0 64 64', 80, 80, D[e.dataset.i]));
+// passa os desenhos para bitmap uma vez só, para rodar liso no celular
+const IMG = {};
+const carrega = (k, vb, w, h, s) => new Promise(r => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); IMG[k] = c; r(); }; im.onerror = r; im.src = uri(vb, w, h, s); });
+
+const palco = $('palco'), cv = $('c'), x = cv.getContext('2d'), W = 400;
+let H = 700, esc = 1;
+const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const mede = () => { const l = palco.clientWidth, a = palco.clientHeight, d = Math.min(devicePixelRatio || 1, 2.5); cv.width = l * d; cv.height = a * d; esc = cv.width / W; H = cv.height / esc; };
+const tam = new ResizeObserver(mede); tam.observe(palco); mede();
+const rnd = (a, b) => a + Math.random() * (b - a), tira = l => l[Math.random() * l.length | 0], lim = (v, a, b) => Math.max(a, Math.min(b, v));
+const reais = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+const guarda = { le: k => { try { return localStorage.getItem(k); } catch { return null; } }, poe: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
+
+const DUR = 16, CHEIO = 10;
+let S, tela = 'inicio', recorde = +guarda.le('fin_foge_recorde') || 0, mudo = guarda.le('fin_foge_mudo') === '1';
+const novo = () => S = { t: 0, mes: 0, tm: 0, pts: 0, gordo: 0, vis: 0, px: W / 2, alvo: W / 2, vx: 0, rastro: [W / 2 - 34, W / 2 - 62, W / 2 - 84], itens: [], pop: [], conf: [], prox: .7, goi: 6, cara: 'bem', tc: 0, fala: '', tf: 0, limpo: true, faixa: 2.2, treme: 0, seq: 0, fugiu: 0, fugiuR: 0, mordeu: 0, mordeuR: 0, quem: {}, fimT: 0 };
+novo();
+const teclas = {};
+const chao = () => H - 74, raio = () => 26 + S.vis * 3.7;
+
+/* som */
+let ac;
+const bip = (f, d = .08, tipo = 'square', v = .05, f2) => { if (mudo || !ac) return; const t = ac.currentTime, os = ac.createOscillator(), g = ac.createGain(); os.type = tipo; os.frequency.setValueAtTime(f, t); if (f2) os.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); os.connect(g).connect(ac.destination); os.start(t); os.stop(t + d); };
+const ligaSom = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch { } };
+
+const solta = (k, px) => { const g = G[k], s = k === 'goiaba' ? 50 : g[3]; const v = (185 + 13 * Math.min(S.mes, 17)) * rnd(.88, 1.15) * (s > 80 ? .8 : 1);
+  S.itens.push({ k, s, x: lim(px, s / 2 + 8, W - s / 2 - 8), y: -s, v, r: rnd(-.25, .25), vr: rnd(-.6, .6), e: 0 }); };
+const sorteia = () => { const m = S.mes % 12, doMes = Object.keys(G).filter(k => G[k][5]?.includes(m)), sempre = Object.keys(G).filter(k => !G[k][5]);
+  let k; do k = Math.random() < .36 ? tira(doMes) : tira(sempre); while (k === S.ult && Math.random() < .8); S.ult = k; return k; };
+const pop = (px, py, t, cor, z = 20) => S.pop.push({ x: px, y: py, t, cor, z, v: 1 });
+const fala = t => { S.fala = t; S.tf = 1.9; };
+const cara = (c, t) => { S.cara = c; S.tc = t; };
+
+function passo(dt) {
+  const jogo = tela === 'jogo';
+  S.t += dt;
+  if (tela === 'inicio') S.alvo = W / 2 + Math.sin(S.t * .9) * 130;
+  if (teclas.ArrowLeft || teclas.a) S.alvo = S.px - 60; if (teclas.ArrowRight || teclas.d) S.alvo = S.px + 60;
+  const r = raio(), vmax = 900 - S.vis * 48, ant = S.px;
+  if (tela !== 'caiu') S.px = lim(S.px + lim((S.alvo - S.px) * 16 * dt, -vmax * dt, vmax * dt), r * .9 + 6, W - r * .9 - 6);
+  S.vx += ((S.px - ant) / dt - S.vx) * Math.min(1, dt * 10);
+  S.vis += (S.gordo - S.vis) * Math.min(1, dt * 7);
+  // rabinho vai atrás
+  let fr = S.px, rr = r; S.rastro = S.rastro.map((p, i) => { const q = r * [.86, .7, .54][i], dist = (rr + q) * .52, d = p - fr || -1; if (Math.abs(d) > dist) p = fr + Math.sign(d) * dist; else p += Math.sign(d) * Math.min(dist - Math.abs(d), 60 * dt); fr = p; rr = q; return p; });
+  if (S.tc > 0 && (S.tc -= dt) <= 0) S.cara = 'bem';
+  if (S.tf > 0) S.tf -= dt; if (S.faixa > 0) S.faixa -= dt; if (S.treme > 0) S.treme -= dt;
+  S.pop = S.pop.filter(p => (p.v -= dt * 1.1) > 0 && (p.y -= 46 * dt, 1));
+  S.conf = S.conf.filter(c => (c.v -= dt * .6) > 0 && (c.x += c.vx * dt, c.y += c.vy * dt, c.vy += 500 * dt, 1));
+  if (tela === 'caiu') { S.cara = 'cheio'; if ((S.fimT -= dt) <= 0) acabou(); }
+  if (jogo) {
+    S.tm += dt;
+    if (S.tm >= DUR) {
+      if (S.limpo) { S.pts += 100; pop(W / 2, H * .36, 'Mês sem mordida! +100', '#fff', 24); festa(); S.gordo = Math.max(0, S.gordo - 1); }
+      S.tm = 0; S.mes++; S.limpo = true; S.faixa = 2.2; bip(520, .1); setTimeout(() => bip(780, .14), 110);
+      if (S.mes % 12 === 0) { S.pts += 500; pop(W / 2, H * .42, 'Fechou o ano! +500', '#ffd23f', 26); festa(); }
+    }
+    if ((S.goi -= dt) <= 0) { S.goi = rnd(8, 12); solta('goiaba', rnd(30, W - 30)); }
+  }
+  if (tela !== 'caiu' && (S.prox -= dt) <= 0) {
+    const bf = jogo && S.mes % 12 === 10;
+    S.prox = Math.max(.4, 1.02 - .05 * S.mes) * rnd(.8, 1.2) * (bf ? .72 : 1);
+    solta(sorteia(), jogo && Math.random() < .5 ? S.px + rnd(-34, 34) : rnd(30, W - 30));
+  }
+  const cb = chao() - r * .92, hy = chao() - r * 1.62 - 22; let perto = false;
+  for (const i of S.itens) {
+    if (i.e === 0) {
+      i.y += i.v * dt; i.r += i.vr * dt; if (Math.abs(i.r) > .3) i.vr *= -1;
+      const bom = i.k === 'goiaba', q = i.s * (bom ? .55 : .36), dx = i.x - S.px;
+      if (jogo && (Math.hypot(dx, i.y - cb) < r * .88 + q || Math.hypot(dx, i.y - hy) < 28 + q)) { i.e = 2; i.ex = .18; bom ? comeu(i) : mordeu(i); continue; }
+      if (!bom && i.y > hy - 170 && Math.abs(dx) < r + i.s * .5) perto = true;
+      if (i.y > chao() - i.s * .4) { i.e = 1; i.ex = .55; i.vy = -190; i.vx = (i.x < S.px ? -1 : 1) * 70;
+        if (jogo && !bom) { const raspou = Math.abs(dx) < r + q + 20, n = (i.s > 80 ? 30 : 10) + (raspou ? 5 : 0); S.pts += n; S.fugiu++; S.fugiuR += G[i.k][1]; S.seq++; pop(i.x, chao() - 34, raspou ? `Raspou! +${n}` : `+${n}`, raspou ? '#ffd23f' : '#fff'); bip(660 + Math.min(S.seq, 12) * 30, .06, 'square', .025); if (S.seq % 15 === 0) { S.pts += 50; pop(W / 2, H * .46, `${S.seq} fugas seguidas! +50`, '#ffd23f', 24); festa(); } } }
+    } else { i.ex -= dt; if (i.e === 1) { i.vy += 700 * dt; i.y += i.vy * dt; i.x += i.vx * dt; i.r += dt * 5; } else { i.x += (S.px - i.x) * .3; i.y += (hy + 14 - i.y) * .3; } }
+  }
+  S.itens = S.itens.filter(i => !(i.e && i.ex <= 0));
+  if (S.tc <= 0 && tela !== 'caiu' && tela !== 'fim') S.cara = perto && jogo ? 'susto' : 'bem';
+}
+function mordeu(i) { const g = G[i.k]; S.gordo = Math.min(CHEIO, S.gordo + g[2]); S.limpo = false; S.seq = 0; S.mordeu++; S.mordeuR += g[1]; S.quem[i.k] = (S.quem[i.k] || 0) + 1; S.treme = .25; cara('come', .7); fala(g[4]); pop(lim(i.x, 70, W - 70), i.y - 30, '-' + reais(g[1]), '#ff4d4d', 24); bip(190, .2, 'sawtooth', .06, 70);
+  if (S.gordo >= CHEIO) { tela = 'caiu'; S.fimT = 1.7; fala('Ai... não cabe mais nada.'); bip(330, .7, 'sawtooth', .06, 60); } }
+function comeu(i) { S.gordo = Math.max(0, S.gordo - 1); S.pts += 20; cara('come', .5); pop(i.x, i.y - 30, '+20', '#b6f29b', 24); bip(523, .08, 'triangle', .1); setTimeout(() => bip(784, .12, 'triangle', .1), 80); }
+function festa() { if (!calmo) for (let n = 0; n < 40; n++) S.conf.push({ x: rnd(40, W - 40), y: H * .35, vx: rnd(-160, 160), vy: rnd(-340, -60), v: 1, c: tira(['#ef5b7d', '#ffd23f', '#3c9a4c', '#fff', '#3aa0e8']) }); }
+
+/* desenho */
+const bola = (a, b, r, c, l, w) => { x.beginPath(); x.arc(a, b, r, 0, 7); x.fillStyle = c; x.fill(); if (l) { x.strokeStyle = l; x.lineWidth = w; x.stroke(); } };
+const letra = (z, p = 700) => x.font = `${p} ${z}px Fredoka,"Baloo 2",sans-serif`;
+const contorno = (t, a, b, cor, w = 6) => { x.lineJoin = 'round'; x.lineWidth = w; x.strokeStyle = K; x.strokeText(t, a, b); x.fillStyle = cor; x.fillText(t, a, b); };
+const caixa = (a, b, w, h, r, cor, lw = 2.5) => { x.beginPath(); x.roundRect ? x.roundRect(a, b, w, h, r) : x.rect(a, b, w, h); x.fillStyle = cor; x.fill(); x.lineWidth = lw; x.strokeStyle = K; x.stroke(); };
+const nuvem = (a, b, s) => { x.fillStyle = '#ffffffb0'; x.beginPath(); x.arc(a, b, 20 * s, 0, 7); x.arc(a + 26 * s, b - 10 * s, 26 * s, 0, 7); x.arc(a + 56 * s, b, 20 * s, 0, 7); x.rect(a, b, 56 * s, 20 * s); x.fill(); };
+const pe = (a, b, s) => { x.save(); x.translate(a, b); x.scale(s, s); x.lineWidth = 4 / s * .8; x.strokeStyle = K; x.lineJoin = 'round'; x.fillStyle = '#8a5a30'; x.beginPath(); x.moveTo(-9, 0); x.quadraticCurveTo(-3, -40, -8, -78); x.lineTo(10, -78); x.quadraticCurveTo(5, -40, 12, 0); x.closePath(); x.fill(); x.stroke();
+  const f = [[-34, -92, 30], [34, -94, 30], [0, -122, 36], [0, -88, 30]]; f.forEach(c => bola(...c, '#3c9a4c', K, 7 / s * .8)); f.forEach(c => bola(...c, '#3c9a4c')); bola(-12, -132, 14, '#62b85f'); bola(-42, -98, 10, '#62b85f');
+  [[-34, -86], [6, -104], [36, -88], [-6, -76]].forEach(([p, q]) => bola(p, q, 7.5, '#ffd76a', K, 2.5)); x.restore(); };
+function cena() {
+  const m = S.mes % 12, g = chao();
+  x.fillStyle = CEU[m]; x.fillRect(0, 0, W, H);
+  bola(322, H * .2, 34, '#fff3b0'); bola(322, H * .2, 25, '#ffd23f');
+  const d = calmo ? 0 : S.t * 7; [[40, .24, .9], [230, .36, .65], [120, .5, .5]].forEach(([a, b, s], i) => nuvem((a + d * (1 + i * .3)) % (W + 120) - 90, H * b, s));
+  x.fillStyle = '#a9dd8c'; x.beginPath(); x.moveTo(0, g - 88); x.quadraticCurveTo(110, g - 150, 220, g - 92); x.quadraticCurveTo(320, g - 48, W, g - 116); x.lineTo(W, H); x.lineTo(0, H); x.fill();
+  pe(48, g - 34, .82); pe(358, g - 40, .7);
+  x.fillStyle = '#6cbf63'; x.beginPath(); x.moveTo(0, g - 40); x.quadraticCurveTo(200, g - 70, W, g - 38); x.lineTo(W, H); x.lineTo(0, H); x.fill();
+  x.fillStyle = '#b3713f'; x.fillRect(0, g + 6, W, H); x.fillStyle = '#4faf58'; x.fillRect(0, g - 6, W, 16);
+  x.fillStyle = K; x.fillRect(0, g + 10, W, 3.5);
+  x.fillStyle = '#9a5c30'; [[30, 34], [96, 54], [170, 30], [236, 58], [300, 36], [364, 50]].forEach(([a, b]) => { x.beginPath(); x.ellipse(a, g + b, 9, 4, 0, 0, 7); x.fill(); });
+}
+function bichim() {
+  const r = raio(), g = chao(), p = S.px, bal = calmo ? 0 : Math.sin(S.t * 9) * Math.min(3, Math.abs(S.vx) / 60) + Math.sin(S.t * 2.6);
+  x.fillStyle = '#0003'; x.beginPath(); x.ellipse((p + S.rastro[1]) / 2, g + 1, r * 1.5, 7, 0, 0, 7); x.fill();
+  [2, 1, 0].forEach(i => { const q = r * [.86, .7, .54][i]; bola(S.rastro[i], g - q + (calmo ? 0 : Math.sin(S.t * 9 - i) * Math.min(2.500, Math.abs(S.vx) / 80)), q, ['#f7ecc8', '#f5e8c0', '#f1e0b2'][i], '#cdb273', 4); });
+  bola(p, g - r, r, '#f9f0d2', '#cdb273', 4);
+  if (S.vis > 2) { x.strokeStyle = '#cdb273'; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.arc(p, g - r * 1.15, r * .62, .5, Math.PI - .5); x.stroke(); bola(p, g - r * .62 + 4, 2.5, '#cdb273'); }
+  const im = IMG[S.cara]; const s = 40 * 3, hy = g - r * 1.62 - 22 + bal;
+  if (im) { x.save(); x.translate(p, hy); x.rotate(lim(S.vx / 3200, -.22, .22)); x.scale(1 + S.vis * .012, 1); x.drawImage(im, -s / 2, -s * .6, s, s); x.restore(); }
+  if (S.tf > 0 && S.fala) { letra(15, 600); x.textAlign = 'center'; const w = x.measureText(S.fala).width + 24, a = lim(p - w / 2, 8, W - w - 8), b = g + 26; x.fillStyle = '#fff'; x.strokeStyle = K; x.lineWidth = 3; caixa(a, b, w, 34, 13, '#fff', 3); const q = lim(p, a + 20, a + w - 20); x.beginPath(); x.moveTo(q - 8, b + 1); x.lineTo(q, b - 12); x.lineTo(q + 8, b + 1); x.fillStyle = '#fff'; x.fill(); x.stroke(); x.fillStyle = K; x.fillText(S.fala, a + w / 2, b + 23); }
+}
+function pinta() {
+  x.setTransform(esc, 0, 0, esc, 0, 0);
+  if (S.treme > 0 && !calmo) { x.translate(W / 2 + rnd(-3, 3), H / 2 + rnd(-3, 3)); x.scale(1.03, 1.03); x.translate(-W / 2, -H / 2); }
+  cena();
+  const vivos = S.itens.filter(i => i.e < 2), comidos = S.itens.filter(i => i.e === 2);
+  for (const i of vivos) { const im = IMG[i.k]; x.save(); x.globalAlpha = i.e ? lim(i.ex / .55, 0, 1) : 1; x.translate(i.x, i.y); x.save(); x.rotate(i.r); if (im) x.drawImage(im, -i.s / 2, -i.s / 2, i.s, i.s); x.restore();
+    if (!i.e && i.k !== 'goiaba') { letra(13.5, 600); x.textAlign = 'center'; const n = G[i.k][0], w = x.measureText(n).width + 14, a = lim(0, 5 - i.x + w / 2, W - 5 - i.x - w / 2); caixa(a - w / 2, i.s / 2 + 3, w, 21, 8, '#fff', 2); x.fillStyle = K; x.fillText(n, a, i.s / 2 + 18); } x.restore(); }
+  bichim();
+  for (const i of comidos) { const z = i.s * i.ex / .18; if (IMG[i.k] && z > 0) x.drawImage(IMG[i.k], i.x - z / 2, i.y - z / 2, z, z); }
+  for (const c of S.conf) { x.globalAlpha = c.v; x.fillStyle = c.c; x.fillRect(c.x, c.y, 8, 11); } x.globalAlpha = 1;
+  x.textAlign = 'center';
+  for (const p of S.pop) { x.globalAlpha = lim(p.v * 2, 0, 1); letra(p.z); const w = x.measureText(p.t).width / 2 + 6; contorno(p.t, lim(p.x, w, W - w), p.y, p.cor); } x.globalAlpha = 1;
+  if (tela === 'jogo' || tela === 'parado') {
+    const m = S.mes % 12, ano = S.mes / 12 | 0; x.fillStyle = K; 
+    if (S.faixa > 0) { x.globalAlpha = lim(S.faixa * 3, 0, 1); letra(44); contorno(MES[m][0], W / 2, 142, '#fff', 9); letra(22, 600); contorno(MES[m][1] + (ano ? ` (ano ${ano + 1})` : ''), W / 2, 174, '#ffd23f', 6); x.globalAlpha = 1; }
+    else { letra(17, 600); const n = MES[m][0], w = x.measureText(n).width + 26; caixa(W / 2 - w / 2, 70, w, 28, 11, '#fff', 2.5); x.save(); x.beginPath(); x.rect(W / 2 - w / 2 + 4, 91, (w - 8) * S.tm / DUR, 4); x.fillStyle = '#ef5b7d'; x.fill(); x.restore(); x.fillStyle = K; x.fillText(n, W / 2, 88); }
+  }
+  if (tela !== 'inicio') { $('pts').textContent = S.pts; $('barra').style.width = S.gordo / CHEIO * 100 + '%'; $('barra').style.background = S.gordo > 6 ? '#e2433f' : S.gordo > 3 ? '#ffb02e' : '#3c9a4c'; }
+}
+
+/* telas */
+const mostra = t => { tela = t; $('inicio').hidden = t !== 'inicio'; $('parado').hidden = t !== 'parado'; $('fim').hidden = t !== 'fim'; $('hud').hidden = t === 'inicio' || t === 'fim'; };
+const recTxt = () => $('rec').textContent = recorde ? `Seu recorde: ${recorde} pontos` : '';
+const comeca = () => { ligaSom(); novo(); mostra('jogo'); };
+function acabou() {
+  const bateu = S.pts > recorde; if (bateu) { recorde = S.pts; guarda.poe('fin_foge_recorde', recorde); }
+  const m = S.mes % 12, ano = S.mes / 12 | 0;
+  $('total').textContent = S.pts; $('ate').textContent = `pontos. Você chegou até ${MES[m][0].toLowerCase()}${ano ? ` do ano ${ano + 1}` : ''}. ` + (bateu ? 'Novo recorde!' : `Recorde: ${recorde}.`);
+  $('fugiu').textContent = reais(S.fugiuR); $('mordeu').textContent = reais(S.mordeuR);
+  const [k, n] = Object.entries(S.quem).sort((a, b) => b[1] - a[1] || G[b[0]][1] - G[a[0]][1])[0];
+  $('vilao').textContent = `O que mais pegou o Bichim: ${G[k][0]}${n > 1 ? `, ${n} vezes` : ''}.`;
+  mostra('fim'); recTxt(); $('denovo').focus({ preventScroll: true });
+}
+const icoSom = () => { $('som').innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/>${mudo ? '<path d="M17 9l5 6M22 9l-5 6"/>' : '<path d="M17 8q3 4 0 8M20 5q5 7 0 14"/>'}</svg>`; $('som').setAttribute('aria-label', mudo ? 'Ligar o som' : 'Desligar o som'); };
+const pausar = () => { if (tela === 'jogo') { mostra('parado'); $('volta').focus({ preventScroll: true }); } };
+$('jogar').onclick = $('denovo').onclick = comeca; $('volta').onclick = () => { ligaSom(); mostra('jogo'); }; $('pausa').onclick = pausar;
+// dentro do app: avisa que abriu e pede para fechar
+const app = m => { if (parent !== self) parent.postMessage({ foge: m }, location.origin); else if (m === 'sair') location.href = './'; };
+document.querySelectorAll('.sair').forEach(b => b.onclick = () => app('sair'));
+$('som').onclick = () => { mudo = !mudo; guarda.poe('fin_foge_mudo', mudo ? '1' : '0'); icoSom(); };
+// o Bichim vai até onde está o dedo
+const dedo = e => { if (tela !== 'jogo' || e.target.closest('button')) return; if (e.type === 'pointermove' && e.pointerType !== 'mouse' && !e.buttons) return; const b = cv.getBoundingClientRect(); S.alvo = (e.clientX - b.left) / b.width * W; };
+addEventListener('pointerdown', dedo); addEventListener('pointermove', dedo);
+palco.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => { teclas[e.key] = 1; if (e.key.startsWith('Arrow') && tela === 'jogo') e.preventDefault(); if ((e.key === 'p' || e.key === 'Escape')) tela === 'jogo' ? pausar() : tela === 'parado' && mostra('jogo'); });
+addEventListener('keyup', e => { delete teclas[e.key]; if (tela === 'jogo' && /Arrow|^[ad]$/.test(e.key)) S.alvo = S.px; });
+addEventListener('blur', () => { for (const k in teclas) delete teclas[k]; });
+document.addEventListener('visibilitychange', () => document.hidden && pausar());
+icoSom(); recTxt();
+let ult = 0;
+const roda = t => { const dt = Math.min(.034, (t - ult) / 1000 || .016); ult = t; if (tela !== 'parado' && tela !== 'fim') { passo(dt); } pinta(); requestAnimationFrame(roda); };
+const comecaTudo = () => { requestAnimationFrame(roda); app('pronto'); };
+Promise.all([...Object.keys(D).map(k => carrega(k, '0 0 64 64', 224, 224, D[k])), ...Object.keys(ROSTO).map(k => carrega(k, '-32 -36 64 64', 360, 360, cabeca(k)))]).then(() => comecaTudo());
+document.fonts?.load('700 20px Fredoka').catch(() => { });
+if (location.hash === '#teste') window.fogeTeste = { get S() { return S; }, get tela() { return tela; }, passo };
+}
+</script></body></html>

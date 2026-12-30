@@ -1907,3 +1907,9 @@ body.com-net .toast { bottom: calc(var(--nav-h) + var(--safe-b) + 56px); }
 .sp-c { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.22); font-size: 14.5px; }
 .sp-c > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; } .sp-c span:first-child { overflow-wrap: anywhere; } .sp-c .num { white-space: nowrap; }
 .sp-c .d { font-size: 13.5px; padding-left: 12px; opacity: .85; } .sp-c p { margin: 6px 0 0; font-size: 13.5px; font-weight: 600; }
+/* joguinho "Foge, Bichim!" (v2.79): cobre a tela toda, abaixo da trava */
+#foge { position: fixed; inset: 0; z-index: 8000; background: #d93a62; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+#foge iframe { display: block; width: 100%; height: 100%; border: 0; }
+#foge iframe[hidden] { display: block; visibility: hidden; }
+#foge .espera { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 24px; }
+#foge .espera p { margin: 0; color: #fff; font-weight: 600; } #foge .espera .btn { padding: 0 32px; background: #fff; color: #14100f; } #foge .espera .spinner { border-color: #ffffff55; border-top-color: #fff; }
