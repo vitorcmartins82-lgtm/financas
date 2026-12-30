@@ -8926,7 +8926,6 @@
     const itens = [];
     (S.prev.pend || []).forEach(l => {
       if (!doModo(l) || isAjuste(l)) return;
-      if (l.tipo === 'transferencia' && S.caixa !== 'tudo' && (l.etiquetas || []).includes('emprestimo-obra')) return; // a dívida é só aviso, como no Início
       if (l.tipo === 'transferencia') { const v = (conta(l.conta_destino_id) ? 1 : 0) - (conta(l.conta_id) ? 1 : 0); if (v && S.caixa !== 'obra') itens.push({ ...l, sinal: v, mes: l.data < h ? mes0 : l.data.slice(0, 7) }); return; }
       if (!conta(l.conta_id)) return;
       itens.push({ ...l, sinal: l.tipo === 'receita' ? 1 : -1, mes: l.data < h ? mes0 : l.data.slice(0, 7) });
