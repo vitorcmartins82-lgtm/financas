@@ -8,7 +8,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { mandar, novoPar } from "./webpush.ts";
 import { texto } from "./texto.ts";
 
-const APP = "https://vitorcmartins82-lgtm.github.io/financas/";
+const APP = "https://bichim.vitorcmartins82.workers.dev/";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
