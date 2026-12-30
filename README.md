@@ -7,3 +7,4 @@ Sistema pessoal de finanças. Site estático (GitHub Pages) + Supabase (login, b
 - `supabase/`: migrações SQL na ordem aplicada.
 - Abra com `?demo` para testar com dados de exemplo salvos só no navegador.
 - Publicação: tudo que entra na `main` vai sozinho para o GitHub Pages (workflow "pages build and deployment").
+- Cloudflare (em preparação): `wrangler.jsonc` publica a mesma pasta como Worker `bichim`, sem build (`npx wrangler deploy`). `.assetsignore` diz o que não vai para o site.
