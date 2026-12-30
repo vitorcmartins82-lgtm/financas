@@ -6,3 +6,4 @@ Sistema pessoal de finanças. Site estático (GitHub Pages) + Supabase (login, b
 - `config.js`: URL do Supabase e chave publicável (pode ser pública; a segurança vem do login + RLS). Nunca coloque a service_role aqui.
 - `supabase/`: migrações SQL na ordem aplicada.
 - Abra com `?demo` para testar com dados de exemplo salvos só no navegador.
+- Publicação: tudo que entra na `main` vai sozinho para o GitHub Pages (workflow "pages build and deployment").
