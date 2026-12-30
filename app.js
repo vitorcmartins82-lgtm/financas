@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.77.0';
+  const VERSION = '2.78.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -6262,7 +6262,61 @@
       return `<button class="ln-b ${k} ${on ? 'on' : ''}" data-action="ln-lado" data-l="${k}" aria-expanded="${on}"><span>${ic} ${t}</span><b class="num">${fmt(L.tFeito)}</b><small>${ja}</small>${obra ? '' : `<u aria-hidden="true"><s style="width:${L.tFeito + L.tFalta ? Math.round(L.tFeito / (L.tFeito + L.tFalta) * 100) : 0}%"></s></u>`}${L.tFalta > 0.004 ? `<i>${vai} <b class="num">${fmt(L.tFalta)}</b></i>` : obra || S.mes < mesDe(hoje()) ? '' : '<i>nada mais neste mês</i>'}${L.atr ? `<i class="neg">${L.atr} atrasada${L.atr > 1 ? 's' : ''}</i>` : ''}</button>`; };
     return `<div class="ln-duo">${b('receber', '↓', 'Entradas', 'já entrou na conta', 'ainda vai entrar')}${b('pagar', '↑', 'Saídas', 'já saiu da conta', 'ainda vai sair')}</div>`;
   }
-  const lnCaixa = () => { const dv = dividaObra(); return `<div class="ln-cx"><span>${CXi()} ${esc(CX())} tem hoje</span><b class="num">${fmt(saldoObra())}</b>${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}</div>`; };
+  // v2.78 A CONTA DO MÊS: tinha + entrou − saiu = tem agora; com o que ainda falta, quanto deve ter no fim.
+  // Mesmos saldos do Início. O que não está em Entradas/Saídas (controle separado, acertos) vira a diferença "passou", para a conta sempre fechar.
+  function lnSaldo(mm, R) {
+    const m0 = mesDe(hoje()), { ini, fim } = mesRange(mm), k = S.caixa === 'obra' ? 'obra' : S.caixa === 'tudo' ? 'com' : 'sem', cs = apContas();
+    if (!cs.length) return null;
+    if (mm <= m0) {
+      if (cs.every(c => c.data_saldo_inicial && c.data_saldo_inicial > fim)) return null; // antes do primeiro saldo informado o app não sabe quanto tinha
+      const dep = mm === m0 ? [] : (S.movDep || {})[mm]; if (!dep) return { carrega: true };
+      const x = movContas(mm, S.lancMes, dep)[k], out = { tinha: x.veio, tem: r2(x.hoje), passou: r2(x.hoje - x.veio - R.receber.tFeito + R.pagar.tFeito) };
+      if (mm === m0 && S.caixa !== 'obra') { const f = lnFalta(mm, x.hoje); out.fim = f.fim; out.passa = r2(f.fim - x.hoje - R.receber.tFalta + R.pagar.tFalta); }
+      return out;
+    }
+    if (S.caixa === 'obra') return null; // o controle separado não tem previsão
+    const f = lnFalta(mm, cs.reduce((t, c) => t + (S.saldos[c.id] || 0), 0));
+    return { tinha: f.ini, fim: f.fim, passa: r2(f.fim - f.ini - R.receber.tFalta + R.pagar.tFalta) };
+  }
+  // do saldo de hoje até o fim do mês, com a mesma regra da previsão do Início: em "Só meu" o controle separado não conta
+  function lnFalta(mm, saldo) {
+    const ids = new Set(apContas().map(c => c.id)), idsO = obraIds(), tudo = lnVer() === 'tudo', { ini, fim } = mesRange(mm), F = { ini: saldo, fim: saldo };
+    (apItens(mm) || []).forEach(l => {
+      if (l.data > fim || (!tudo && (!noCaixa(l, idsO) || (l.tipo === 'transferencia' && (l.etiquetas || []).includes('emprestimo-obra'))))) return;
+      const v = +l.valor, sai = ids.has(l.conta_id) ? v : 0, d = l.tipo === 'receita' ? sai : (l.tipo === 'transferencia' && ids.has(l.conta_destino_id) ? v : 0) - sai;
+      F.fim += d; if (l.data < ini) F.ini += d;
+    });
+    return { ini: r2(F.ini), fim: r2(F.fim) };
+  }
+  // para saber quanto tinha num mês que já passou: o que aconteceu depois dele, mês a mês (o banco devolve no máximo 1.000 linhas por vez)
+  async function lnDepois(mm) {
+    const m0 = mesDe(hoje()); S.movDep = S.movDep || {}; S.lnDepL = S.lnDepL || {};
+    if (mm >= m0 || S.movDep[mm] || S.lnDepL[mm]) return;
+    const M = S.movDep, ms = []; for (let x = addMeses(mm, 1); x <= m0; x = addMeses(x, 1)) ms.push(x); S.lnDepL[mm] = true;
+    try { M[mm] = (await Promise.all(ms.map(x => { const r = mesRange(x); return api.lanc.range(r.ini, x === m0 ? hoje() : r.fim); }))).flat(); if (S.view === 'lancamentos' && S.mes === mm) render(); }
+    catch (e) { toast('Não consegui carregar o saldo deste mês. Confira a internet.'); }
+    finally { delete S.lnDepL[mm]; }
+  }
+  // cartão branco no alto, igual nos três filtros: saldo grande e, embaixo, a virada do mês e o fim do mês
+  function lnTopo(Q, mm) {
+    const m0 = mesDe(hoje()), nm = mesCurto(mm), ant = mesCurto(addMeses(mm, -1)), obra = S.caixa === 'obra', ic = obra ? CXi() + ' ' : '', dv = obra && mm === m0 ? dividaObra() : 0;
+    const V = v => `<b class="num ${v < -0.004 ? 'neg' : ''}">${fmt(v)}</b>`, cel = (t, v, go) => `<${go ? `button data-go="${go}"` : 'div'} class="ln-cel"><span>${t}</span>${V(v)}</${go ? 'button' : 'div'}>`;
+    const tem = obra ? saldoObra() : r2(apContas().reduce((t, c) => t + (S.saldos[c.id] || 0), 0));
+    let t, v, cs = [];
+    if (mm > m0) { if (!Q) return ''; t = Q.fim < -0.004 ? `Vai faltar no fim de ${nm}` : `Deve ter no fim de ${nm}`; v = Q.fim; cs = [cel(`Virada de ${ant}`, Q.tinha), cel('Tem hoje', tem)]; }
+    else if (mm < m0) {
+      if (Q && Q.carrega) return `<div class="ln-cx"><span>${ic}Fechou ${nm} com</span><b>…</b></div>`;
+      if (Q) { t = `${ic}Fechou ${nm} com`; v = Q.tem; cs = [cel(`Virada de ${ant}`, Q.tinha), cel('Tem hoje', tem)]; } else { t = obra ? `${ic}${esc(CX())} tem hoje` : 'Tem hoje na conta'; v = tem; }
+    } else { t = obra ? `${ic}${esc(CX())} tem hoje` : 'Tem hoje na conta'; v = tem; if (Q) { cs = [cel(`Virada de ${ant}`, Q.tinha)]; if (Q.fim !== undefined) cs.push(cel(Q.fim < -0.004 ? `Vai faltar no fim de ${nm}` : `Fim de ${nm}`, Q.fim, 'previsao')); } }
+    return `<div class="ln-cx"><span>${t}</span>${V(v)}${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}${cs.length ? `<div class="ln-cels">${cs.join('')}</div>` : ''}</div>`;
+  }
+  // por que virada + entradas − saídas não dá exatamente o saldo: diz o que passou pela conta e ficou fora da soma
+  function lnPassou(Q, mm) {
+    if (!Q || Q.carrega) return '';
+    const q = apContas().some(c => c.data_saldo_inicial > mesRange(mm).ini) ? 'Acertos e o que é de antes do seu primeiro saldo no app' : recurso('obra') && lnVer() === 'meu' && S.caixa !== 'obra' ? `${esc(CX())} e acertos` : 'Acertos de saldo', sg = v => `${v < 0 ? '−' : '+'} ${fmt(Math.abs(v))}`;
+    const n = [Math.abs(Q.passou || 0) > 0.009 && `${q}: <b class="num">${sg(Q.passou)}</b> no saldo, fora de Entradas e Saídas.`, Math.abs(Q.passa || 0) > 0.009 && `Reembolsos e outros que ainda vão passar pela conta: <b class="num">${sg(Q.passa)}</b> no fim do mês.`].filter(Boolean);
+    return n.length ? `<p class="ln-dica ln-passou">${n.join('<br>')}</p>` : '';
+  }
   const LN_VER = { meu: 'Só o seu dinheiro', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
   // as contas do controle separado, com saldo; o toque abre o extrato igual ao do banco
   const contasSep = () => S.contas.filter(c => c.ativa && contaObra(c.id) && !/^cart[aã]o/i.test(c.nome));
@@ -6286,6 +6340,7 @@
     if (busca) return cab;
     const nav = `${caixaSeg()}<div class="monthnav card" style="padding:8px"><button class="icon-btn" data-action="mes-ant" aria-label="Mês anterior" style="border:0;background:var(--card-2)">${ICON.back}</button><div class="m">${nomeMes(mm)}</div><button class="icon-btn" data-action="mes-prox" aria-label="Próximo mês" style="border:0;background:var(--card-2)">${ICON.next}</button></div>`;
     if (!R) return cab + nav + '<div class="loading" style="height:30vh"><div class="spinner"></div></div>';
+    const Q = lnSaldo(mm, R);
     let corpo;
     if (lado) {
       const L = R[lado], e = lado === 'receber', nEx = Object.keys(L.extra).length;
@@ -6295,9 +6350,9 @@
     } else {
       const nc = obra ? 0 : S.atual.filter(l => noCaixa(l) && isAClassificar(l, m)).length;
       corpo = `<p class="ln-dica">Toque em Entradas ou Saídas para ver a lista com as datas.</p>
-        ${obra && !tela ? '<button class="ln-link" data-go="caixaobra"><span>Cartão, trocar de lado e ajustes</span><em>abrir ›</em></button>' : obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `${mm >= mesDe(hoje()) ? cardAPagar(apItens(mm), mm) : ''}<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
+        ${obra && !tela ? '<button class="ln-link" data-go="caixaobra"><span>Cartão, trocar de lado e ajustes</span><em>abrir ›</em></button>' : obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
     }
-    return `${cab}${nav}${tela ? '' : lnFiltro()}${obra ? lnCaixa() : ''}${lnDuo(R)}${obra && !lado ? lnContasSep() : ''}${!obra && lnVer() === 'meu' && !lado ? lnFora(R) : ''}${corpo}`;
+    return `${cab}${nav}${tela ? '' : lnFiltro()}${lnTopo(Q, mm)}${lnDuo(R)}${lado ? '' : lnPassou(Q, mm)}${obra && !lado ? lnContasSep() : ''}${!obra && lnVer() === 'meu' && !lado ? lnFora(R) : ''}${corpo}`;
   }
   function lnResultado() {
     if (S.busca.length < 2) return '<div class="empty">Escreva pelo menos 2 letras.</div>';
@@ -6307,6 +6362,7 @@
   }
   function mountLn() {
     if (!S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'lancamentos' && lnNovo() && !S.lnBusca) render(); });
+    if (S.lancMes) lnDepois(S.mes);
     if (!S.lancMes && !S.lnCarga) { S.lnCarga = true; lnMes(S.mes).finally(() => { S.lnCarga = false; }); }
     const inp = $('#busca'); if (!inp) return; let tmr;
     inp.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(async () => {
