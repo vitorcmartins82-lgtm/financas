@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.79.0';
+  const VERSION = '2.79.1';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1066,7 +1066,6 @@
   // Login
   // =====================================================================
   function renderLogin() {
-    fogeFecha();
     $('#nav').classList.add('hidden');
     closeSheet(true);
     if (S.recovery) {
@@ -1146,7 +1145,6 @@
 
   const OBRA_VIEWS = ['lancamentos', 'cartoes', 'conta']; // telas que podem estar abertas "por dentro" do controle separado
   function go(view) {
-    fogeFecha();
     if (/^mais-/.test(view)) { S.maisG = view.slice(5); view = 'mais'; } else if (['painel', 'lancamentos', 'projetos'].includes(view)) S.maisG = ''; // ao voltar de uma tela, o Mais reabre no grupo de onde ela saiu
     if (jeitoNovo()) {
       const dentro = view === 'caixaobra' && recurso('obra'), sai = S.caixa === 'obra' && !dentro && !(view === 'cartoes' && S.view === 'lancamentos');
@@ -7198,14 +7196,14 @@
       return !!r && !!(new Uint8Array(r.response.authenticatorData)[32] & 4); // bit que diz que o aparelho conferiu a pessoa
     } finally { if (travaCtl === ctl) travaCtl = null; }
   }
-  const travaFundo = on => ['#app', '#nav', '#sheet-root', '#foge'].forEach(x => { const el = $(x); if (el) el.inert = on; });
+  const travaFundo = on => ['#app', '#nav', '#sheet-root'].forEach(x => { const el = $(x); if (el) el.inert = on; });
   // tampa: esconde a tela enquanto o app está em segundo plano, sem pedir nada ainda
   function travaTampa() {
     if ($('#trava')) return; const el = document.createElement('div'); el.id = 'trava'; el.innerHTML = '<img src="icons/icon.svg" alt="">';
     document.body.appendChild(el); travaFundo(true);
   }
   function travaTira(ok = false) {
-    if (travaCtl) travaCtl.abort(); const el = $('#trava'); if (el) el.remove(); travaFundo(false); if ($('#foge')) $('#app').inert = $('#nav').inert = true;
+    if (travaCtl) travaCtl.abort(); const el = $('#trava'); if (el) el.remove(); travaFundo(false);
     const f = travaFim; travaFim = null; if (f) f(ok);
   }
   // devolve true quando a pessoa destranca, e false se ela sair da conta
@@ -7331,22 +7329,8 @@
     toast(`${r.n} ${novo[k] ? 'ligado' : 'desligado'}`, 'Desfazer', () => trocarRecurso(k));
   }
   // ---------- joguinho "Foge, Bichim!" (v2.79) ----------
-  // fica em jogo.html, numa janela por cima do app: só baixa quando a pessoa abre, e some da memória ao fechar
-  function fogeAbre() {
-    if ($('#foge')) return; const el = document.createElement('div'); el.id = 'foge';
-    el.innerHTML = '<div class="espera"><div class="spinner"></div><p>Abrindo o jogo…</p><button class="btn">Fechar</button></div><iframe title="Foge, Bichim!" hidden></iframe>';
-    $('button', el).onclick = fogeFecha; $('iframe', el).src = `jogo.html${location.hash === '#teste' ? '#teste' : ''}`;
-    document.body.appendChild(el); document.documentElement.style.overflow = 'hidden'; $('#app').inert = $('#nav').inert = true;
-  }
-  function fogeFecha() {
-    const el = $('#foge'); if (!el) return; el.remove(); document.documentElement.style.overflow = '';
-    if (!$('#trava')) $('#app').inert = $('#nav').inert = false;
-  }
-  addEventListener('message', ev => {
-    const el = $('#foge'), fr = el && $('iframe', el); if (!fr || ev.source !== fr.contentWindow || ev.origin !== location.origin || !ev.data) return;
-    if (ev.data.foge === 'pronto') { $('.espera', el).remove(); fr.hidden = false; fr.focus(); }
-    if (ev.data.foge === 'sair') fogeFecha();
-  });
+  // jogo.html é uma tela à parte: só baixa quando a pessoa abre. Não pode ser janela (iframe) por cima do app: no iPhone o Bichim ficava parado (v2.79.1)
+  const fogeAbre = () => { location.href = 'jogo.html'; };
   function viewMais() {
     const tema = document.documentElement.dataset.theme;
     const row = (icone, titulo, meta, attrs, right = ICON.next) => `<div class="item" ${/role=/.test(attrs) ? '' : 'role="button"'} ${attrs}><div class="avatar" style="background:var(--card-2)">${icone}</div><div class="main"><div class="title">${titulo}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div><div class="right muted" style="${/switch/.test(right) ? 'flex:none' : 'width:20px'}">${right}</div></div>`;
