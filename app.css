@@ -1707,6 +1707,16 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ln-cx .ln-nt { margin-top: 8px; font-size: 12.5px; }
 .ln-pt { display: block; font-style: normal; font-size: 12.5px; line-height: 1.4; margin-top: 4px; }
 .ln-passou { margin-top: 12px; }
+.ln-vale { margin-top: 14px; }
+.ln-vt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 0; text-align: left; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.ln-cx .ln-vt > span:not(.lg) { flex: 1; min-width: 0; font: 600 17px Fredoka, Inter, system-ui, sans-serif; color: var(--text); overflow-wrap: anywhere; }
+.ln-cx .ln-vt small { display: block; font: 500 12.5px Inter, system-ui, sans-serif; } .ln-vt em { font-style: normal; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.ln-vu { display: block; height: 10px; border: 2px solid var(--text); border-radius: 9px; overflow: hidden; margin-top: 8px; } .ln-vu s { display: block; height: 100%; background: var(--text); }
+.ln-vf { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #9bc6ff; border: 2px solid var(--stk, #141414); border-radius: 14px; }
+.ln-cx .ln-vf span { font: 600 16px Fredoka, Inter, system-ui, sans-serif; color: #141414; } .ln-cx .ln-vf small { display: block; font: 500 12px Inter, system-ui, sans-serif; color: #141414; }
+.ln-cx .ln-vf b { font-size: clamp(19px, 6vw, 24px); color: #141414; white-space: nowrap; }
+.ln-vb { align-self: stretch; width: 100%; min-height: 44px; font-size: 15px; margin-top: 10px; background: #ffd23f; color: #141414; border: 2px solid var(--stk, var(--line)); font-weight: 600; } .ln-vb.confirmar { background: var(--cruz); color: #fff; }
+.ln-cx .ln-nt b { font-size: inherit; letter-spacing: 0; color: var(--text); }
 .ln-fora small { display: block; margin-top: 2px; font-weight: 500; font-size: 12.5px; color: var(--muted); }
 
 /* v2.57: para quem é o lançamento e parcelas planejadas do projeto */
