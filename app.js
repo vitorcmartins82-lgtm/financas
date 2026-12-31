@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.81.0';
+  const VERSION = '2.82.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -5924,13 +5924,14 @@
       const contas = S.contas.filter(c => c.ativa && !/^cart[aã]o/i.test(c.nome) && (P.modo === 'obra' ? contaObra(c.id) : P.modo === 'pessoal' ? noTotal(c) && !contaObra(c.id) : noTotal(c)));
       const abertoS = S.pbAberto === 'saldo', sep = NV && P.modo !== 'obra' ? contasSep() : [];
       const titulo = P.modo === 'obra' ? CX() : P.modo === 'pessoal' ? 'Seu dinheiro em conta' : `Em conta, com ${CXc().toLowerCase()}`;
+      const dele = NV && P.modo === 'pessoal' && temSep() ? saldoContasObra() : 0, junto = Math.abs(dele) > 0.004;
       let hero = '';
       if (bOn.includes('saldo')) {
         const dv = P.modo === 'pessoal' && !NV ? dividaObra() : 0;
         hero = `<section class="pl-saldo vasco pr-hero ${P.modo === 'obra' ? 'obra' : ''}">
-          <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${titulo}</span><b class="num pl-big">${fmt(P.saldoTotal)}</b>${P.modo === 'pessoal' && sepLinha(contas.map(c => c.id)) ? `<span class="sp-l num">${sepLinha(contas.map(c => c.id))}</span>` : ''}
+          <button class="pr-hb" data-action="pb-abrir" data-k="saldo"><span class="pl-k">${junto ? 'Total em conta' : titulo}</span><b class="num pl-big">${fmt(junto ? r2(P.saldoTotal + dele) : P.saldoTotal)}</b>${junto ? `<span class="sp-l num">${fmt(P.saldoTotal)} seu · ${fmt(dele)} ${CXi()} ${esc(CXc())}</span>` : ''}${P.modo === 'pessoal' && sepLinha(contas.map(c => c.id)) ? `<span class="sp-l num">${sepLinha(contas.map(c => c.id))}</span>` : ''}
             <span class="pr-logos">${contas.slice(0, 6).map(c => logoConta(c, 28)).join('')}<em>${abertoS ? 'fechar ▴' : `${contas.length} conta${contas.length !== 1 ? 's' : ''}${sep.length ? ` + ${esc(sep.map(c => c.nome).join(', '))}` : ''} ▾`}</em></span></button>
-          ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') + (sep.length ? `<div class="pr-sep"><span>${CXi()} ${esc(CX())} · não soma no seu dinheiro</span>${sep.map(c => `<button data-action="ver-conta" data-id="${c.id}">${logoConta(c, 28)}<span class="cn">${esc(c.nome)}</span><b class="num">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('')}</div>` : '') : ''}
+          ${abertoS ? R.saldo().replace(/^<section[^>]*>[\s\S]*?<div class="pl-contas">/, '<div class="pl-contas">').replace(/<\/section>[\s\S]*$/, '') + (sep.length ? `<div class="pr-sep"><span>${CXi()} ${esc(CX())} · ${junto ? 'já está no total acima' : 'não soma no seu dinheiro'}</span>${sep.map(c => `<button data-action="ver-conta" data-id="${c.id}">${logoConta(c, 28)}<span class="cn">${esc(c.nome)}</span><b class="num">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('')}</div>` : '') : ''}
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
       const onde = !NV && bOn.includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
@@ -6272,7 +6273,7 @@
     if (mm <= m0) {
       if (cs.every(c => c.data_saldo_inicial && c.data_saldo_inicial > fim)) return null; // antes do primeiro saldo informado o app não sabe quanto tinha
       const dep = mm === m0 ? [] : (S.movDep || {})[mm]; if (!dep) return { carrega: true };
-      const x = movContas(mm, S.lancMes, dep)[k], out = { tinha: x.veio, tem: r2(x.hoje), passou: r2(x.hoje - x.veio - R.receber.tFeito + R.pagar.tFeito) };
+      const MC = movContas(mm, S.lancMes, dep), x = MC[k], out = { obra: temSep() ? r2(MC.obra.hoje) : 0, tinha: x.veio, tem: r2(x.hoje), passou: r2(x.hoje - x.veio - R.receber.tFeito + R.pagar.tFeito) };
       if (mm === m0 && S.caixa !== 'obra') { const f = lnFalta(mm, x.hoje); Object.assign(out, lnMargem(f, r2(x.hoje), R)); }
       return out;
     }
@@ -6280,6 +6281,8 @@
     const f = lnFalta(mm, cs.reduce((t, c) => t + (S.saldos[c.id] || 0), 0));
     return { tinha: f.ini, ...lnMargem(f, f.ini, R) };
   }
+  // v2.82 TOTAL EM CONTA: o número grande soma o controle separado; logo embaixo, quanto é dele e quanto é seu
+  const temSep = () => recurso('obra') && S.caixa === 'pessoal' && S.contas.some(c => c.ativa && contaObra(c.id));
   // v2.80 MARGEM: base + vai entrar − vai sair = o que sobra. O controle separado que passa pela sua conta entra na soma, com o valor à vista
   const lnMargem = (f, base, R) => ({ base, fim: f.fim, sepE: f.sepE, sepS: f.sepS, volta: f.volta, devolve: f.devolve,
     entra: r2(R.receber.tFalta + f.sepE), sai: r2(R.pagar.tFalta + f.sepS), resto: r2(f.fim - base - R.receber.tFalta - f.sepE + R.pagar.tFalta + f.sepS) });
@@ -6317,13 +6320,23 @@
     const m0 = mesDe(hoje()), nm = mesCurto(mm), ant = mesCurto(addMeses(mm, -1)), obra = S.caixa === 'obra', ic = obra ? CXi() + ' ' : '', dv = obra && mm === m0 ? dividaObra() : 0;
     const V = v => `<b class="num ${v < -0.004 ? 'neg' : ''}">${fmt(v)}</b>`, cel = (t, v, go) => `<${go ? `button data-go="${go}"` : 'div'} class="ln-cel"><span>${t}</span>${V(v)}</${go ? 'button' : 'div'}>`;
     const tem = obra ? saldoObra() : r2(apContas().reduce((t, c) => t + (S.saldos[c.id] || 0), 0));
-    let t, v, cs = [], extra = '';
+    let t, v, cs = [], vir = '', divide = '';
     if (mm > m0) { if (!Q) return ''; t = `Virada de ${ant}`; v = Q.tinha; }
     else if (mm < m0) {
       if (Q && Q.carrega) return `<div class="ln-cx"><span>${ic}Fechou ${nm} com</span><b>…</b></div>`;
       if (Q) { t = `${ic}Fechou ${nm} com`; v = Q.tem; cs = [cel(`Virada de ${ant}`, Q.tinha), cel('Tem hoje', tem)]; } else { t = obra ? `${ic}${esc(CX())} tem hoje` : 'Tem hoje na conta'; v = tem; }
-    } else { t = obra ? `${ic}${esc(CX())} tem hoje` : 'Tem hoje na conta'; v = tem; if (Q) { if (Q.fim === undefined) cs = [cel(`Virada de ${ant}`, Q.tinha)]; else extra = `<small>Virada de ${ant}: <b class="num">${fmt(Q.tinha)}</b></small>`; } }
-    return `<div class="ln-cx"><span>${t}</span>${V(v)}${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}${extra}${cs.length ? `<div class="ln-cels">${cs.join('')}</div>` : ''}${Q && Q.fim !== undefined ? lnContaMargem(Q, mm) : ''}</div>`;
+    } else { t = obra ? `${ic}${esc(CX())} tem hoje` : 'Tem hoje na conta'; v = tem; if (Q) { if (Q.fim === undefined) cs = [cel(`Virada de ${ant}`, Q.tinha)]; else vir = `Virada de ${ant}`; } }
+    // com o controle separado: total − dele = seu. O dele não tem previsão, então nos meses que vêm vale o saldo de hoje
+    const dele = !temSep() ? 0 : mm < m0 && Q ? Q.obra : saldoContasObra(), junta = Math.abs(dele) > 0.004;
+    if (junta) {
+      const seu = v, ln = (sg, x, y, c = '') => `<div class="ln-cl ${c}"><span>${sg}${x}</span>${V(y)}</div>`;
+      t = mm > m0 ? `Virada de ${ant}, total em conta` : mm < m0 && Q ? `Fim de ${nm}, total em conta` : 'Total em conta hoje';
+      cs = []; v = r2(seu + dele);
+      vir = vir || (mm < m0 && Q ? `Virada de ${ant}` : '');
+      divide = `<div class="ln-cta">${ln(dele < 0 ? '+ ' : '− ', `${CXi()} ${esc(CX())}${mm > m0 ? ' (hoje)' : ''}`, Math.abs(dele))}${ln('= ', 'Seu dinheiro', seu, 'seu')}</div>`;
+    }
+    const virada = vir ? `<small>${vir}${junta ? ', só seu' : ''}: <b class="num">${fmt(Q.tinha)}</b></small>` : '';
+    return `<div class="ln-cx"><span>${t}</span>${V(v)}${dv > 0.009 ? `<small>Já contando ${fmt(dv)} que você ainda vai devolver</small>` : ''}${junta ? divide : ''}${virada}${cs.length ? `<div class="ln-cels">${cs.join('')}</div>` : ''}${Q && Q.fim !== undefined ? lnContaMargem(Q, mm) : ''}</div>`;
   }
   // por que virada + entradas − saídas não dá exatamente o saldo: diz o que passou pela conta e ficou fora da soma
   function lnPassou(Q, mm) {
@@ -6383,7 +6396,7 @@
     try { await api.lanc.marcarPagos(ids, true); await refresh(); toast(`${c.nome}: ${fmt(V.vem)} recebidos`, 'Desfazer', async () => { await api.lanc.marcarPagos(ids, false); await refresh(); }); }
     catch (e) { a.disabled = false; toast('Erro: ' + (e.message || e)); }
   }
-  const LN_VER = { meu: 'Só o seu dinheiro', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
+  const LN_VER = { meu: 'Entradas e saídas só suas', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
   // as contas do controle separado, com saldo; o toque abre o extrato igual ao do banco
   const contasSep = () => S.contas.filter(c => c.ativa && contaObra(c.id) && !/^cart[aã]o/i.test(c.nome));
   const lnContasSep = () => contasSep().map(c => `<button class="ln-link ln-conta" data-action="ver-conta" data-id="${c.id}">${logoConta(c, 30)}<span class="cn">${esc(c.nome)}<small>ver extrato</small></span><b class="num ${(S.saldos[c.id] || 0) < 0 ? 'neg' : ''}">${fmt(S.saldos[c.id] || 0)}</b><em>›</em></button>`).join('');
