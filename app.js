@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.82.1';
+  const VERSION = '2.83.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -1042,7 +1042,7 @@
     if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
-    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo'].includes(v)) S.view = v;
+    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo', 'gastos'].includes(v)) S.view = v;
     if (jeitoNovo()) { const d = v === 'caixaobra' && recurso('obra'); S.caixa = d ? 'obra' : 'pessoal'; if (d) { S.view = 'lancamentos'; S.lancMes = S.atual; } }
     if (!rbAbrir()) render(); rtConvite(); avAtualiza();
   }
@@ -1111,14 +1111,14 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gordura: viewGordura, humor: viewHumor, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gastos: viewGastos, gordura: viewGordura, humor: viewHumor, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
     if (jeitoNovo() && S.caixa !== 'pessoal' && !(S.caixa === 'obra' && OBRA_VIEWS.includes(S.view))) S.caixa = 'pessoal';
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
     if (/^proj(eto$|-(etapa|item|contar|comp|comp-ver|extras|montar)$)/.test(S.view) && soVe(pjPor(S.pjId))) soVer($('#app'));
-    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' || S.view === 'gastos' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     netFaixa();
@@ -1136,6 +1136,7 @@
     if (S.view === 'porcat' && !(S.pcHist && S.pcHist.ate === histAte())) carregarHist(histAte()).then(() => { if (S.view === 'porcat') render(); });
     if (S.view === 'fixas' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'fixas') render(); });
     if (S.view === 'humor' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'humor') render(); });
+    if (S.view === 'gastos' && !(S.pcHist && S.pcHist.ate === mesDe(hoje()))) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'gastos') render(); });
     if (S.view === 'gordura' && !S.pcHist) carregarHist(mesDe(hoje())).then(() => { if (S.view === 'gordura') render(); });
     if (S.view === 'separar') { const m0 = S.spMes || mesDe(hoje()); [0, -1, -2, -3].forEach(i => { const mm = addMeses(m0, i); if (!(S.spCache && S.spCache[mm])) carregarSeparar(mm); }); }
     if (S.view === 'agenda' && !(S.agCache && S.agCache[S.agMes || mesDe(hoje())])) carregarAgenda(S.agMes || mesDe(hoje()));
@@ -1155,6 +1156,7 @@
     if (view === 'caixaobra') view = recurso('obra') ? 'lancamentos' : 'projetos';
     if (view === 'porcat' && !['porcat', 'catdet'].includes(S.view)) { S.pcVolta = S.view === 'fixas' || S.view === 'categorias' || S.view === 'painel' || S.view === 'mais' || S.view === 'mes' ? S.view : 'lancamentos'; S.fatia = { ...S.fatia, pc: null }; }
     if (view === 'gordura' && S.view !== 'lancamentos') S.goVolta = 'mais';
+    if (view === 'gastos' && S.view !== 'gastos') S.gaMes = null;
     S.view = view;
     if (view !== 'lancamentos') { S.lnVer = null; S.lnBusca = false; S.busca = ''; S.buscaRes = null; }
     history.replaceState(null, '', '#' + (view === 'lancamentos' && jeitoNovo() && S.caixa === 'obra' ? 'caixaobra' : view));
@@ -3228,9 +3230,21 @@
     S.casaCache = S.casaCache || {};
     if (S.casaCache[mes] && !forcar) return;
     S.casaCache[mes] = { load: true, itens: [] };
-    try { const { ini, fim } = mesRange(mes); S.casaCache[mes] = { itens: await api.casa.gastos(S.casa.id, ini, fim) }; }
-    catch (e) { S.casaCache[mes] = { erro: e.message || String(e), itens: [] }; }
-    if (S.view === 'casa') render();
+    try { // os meus vêm daqui mesmo, no dia da compra (como em Categorias); da outra pessoa vem só o que o banco deixa ver
+      const { ini, fim } = mesRange(mes), m = catMap();
+      const [xs, deles] = await Promise.all([api.lanc.range(ini, mesRange(addMeses(mes, 2)).fim), api.casa.gastos(S.casa.id, ini, fim)]);
+      const meus = xs.map(comUso).filter(l => l.data >= ini && l.data <= fim && ehDaCasa(l) && !/^DUPLICADO:/i.test(l.observacao || '')).map(l => { const c = m[l.categoria_id], p = c && c.pai_id && m[c.pai_id];
+        return { id: l.id, user_id: S.casa.eu.user_id, quem: S.casa.eu.nome, data: l.data, venc: l._o ? l._o.data : null, valor: +l.valor, descricao: tagCartao(l) ? semCartao(l.descricao) : l.descricao, categoria: !c ? 'A classificar' : p ? `${p.nome} › ${c.nome}` : c.nome, icone: (c && c.icone) || (p && p.icone) || '🏷️', pago: (l._o || l).pago, meu: true }; });
+      const itens = [...meus, ...(deles || []).filter(x => !x.meu)].sort((a, b) => b.data.localeCompare(a.data));
+      S.casaCache[mes] = { itens }; S.casaTot = { ...S.casaTot, [mes]: r2(itens.reduce((t, x) => t + +x.valor, 0)) };
+    } catch (e) { S.casaCache[mes] = { erro: e.message || String(e), itens: [] }; }
+    if (['casa', 'gastos', 'painel'].includes(S.view) && !$('.sheet.show')) render();
+  }
+  // "Contas de casa em dezembro R$ X", para ver o valor mudar na hora em que marca
+  function casaResumo(mes) {
+    if (!S.casa) return ''; if (!(S.casaCache && S.casaCache[mes])) carregarCasa(mes);
+    const t = (S.casaTot || {})[mes];
+    return `<button class="ln-link ug-tot" data-action="ug-vercasa" data-m="${mes}"><span>🏠 Contas de casa em ${nomeMes(mes).split(' ')[0]}</span><em class="num">${t == null ? '…' : fmt(t)} ›</em></button>`;
   }
   function casaLinkConvite() {
     const app = location.origin + location.pathname;
@@ -3269,7 +3283,7 @@
     const linha = x => `<div class="item"${x.meu ? ` role="button" tabindex="0" data-action="editar" data-id="${x.id}"` : ''}>
         <div class="avatar" style="background:var(--card-2)">${esc(x.icone || '🏷️')}</div>
         <div class="main"><div class="title">${esc(x.descricao || x.categoria)}</div><div class="meta"><span class="cs-tag" style="color:${casaCor(x.user_id)}">${esc(x.meu ? 'você' : x.quem.split(' ')[0])}</span> · ${fmtCurto(x.data)} · ${esc(x.categoria)}</div></div>
-        <div class="right"><div class="amount num">${fmt(x.valor)}</div>${x.pago ? '' : '<span class="badge pend">a pagar</span>'}</div></div>`;
+        <div class="right"><div class="amount num">${fmt(x.valor)}</div>${x.pago ? '' : `<span class="badge pend">${x.venc ? 'fatura ' + fmtCurto(x.venc) : 'a pagar'}</span>`}</div></div>`;
     const lista = itens.map(linha).join('');
     const aberta = S.casaCatAberta;
     const sozinho = c.membros.length < 2;
@@ -3286,8 +3300,8 @@
         return `<button class="cs-c ${ab ? 'on' : ''}" data-action="casa-cat" data-k="${esc(k)}"><span>${esc(o.ic)} ${esc(k)} <em>${dentro.length}</em></span><b class="num">${fmt(o.v)}</b><i>${ab ? '▾' : '›'}</i></button>
           ${ab ? `<div class="cs-dentro">${subL.length > 1 ? `<div class="cs-subs">${subL.map(([n, v]) => `<span>${esc(n)} <b class="num">${fmt(v)}</b></span>`).join('')}</div>` : ''}<div class="list">${dentro.map(linha).join('')}</div></div>` : ''}`; }).join('')}</div>` : ''}
       <div class="section-title">Gastos da casa<small>${itens.length} no mês</small></div>
-      ${itens.length ? `<div class="list">${lista}</div>` : `<div class="card muted" style="font-size:14px;line-height:1.5">${cache && cache.load ? 'Carregando…' : `Nada da casa em ${nomeMes(mes)} ainda.<br>Ao lançar um gasto, toque em <b>🏠 Da casa</b>. Ou, em ⚙️, escolha as categorias que são sempre da casa (condomínio, luz, mercado…).`}</div>`}
-      <div class="faint" style="font-size:11.5px;margin:14px 4px 0;line-height:1.5">🔒 Aqui aparecem só os gastos marcados como da casa: data, valor, descrição, categoria e quem pagou. Saldo, contas, cartões e o resto dos gastos de cada um continuam privados. Se quiserem acertar alguma diferença, vocês combinam entre vocês.</div>`;
+      ${itens.length ? `<div class="list">${lista}</div>` : `<div class="card muted" style="font-size:14px;line-height:1.5">${cache && cache.load ? 'Carregando…' : `Nada da casa em ${nomeMes(mes)} ainda.<br>Em <b>Últimos gastos</b>, no Início, toque na 🏠. Ao lançar um gasto, toque em <b>🏠 Da casa</b>. Ou, em ⚙️, escolha as categorias que são sempre da casa (condomínio, luz, mercado…).`}</div>`}
+      <div class="faint" style="font-size:11.5px;margin:14px 4px 0;line-height:1.5">Compra no cartão conta no mês em que foi feita, não no mês em que a fatura vence.<br>🔒 Aqui aparecem só os gastos marcados como da casa: data, valor, descrição, categoria e quem pagou. Saldo, contas, cartões e o resto dos gastos de cada um continuam privados. Se quiserem acertar alguma diferença, vocês combinam entre vocês.</div>`;
   }
   function casaCriarSheet(entrar) {
     openSheet(`<h2><span>${entrar ? 'Entrar na casa' : 'Criar a nossa casa'}</span>${olhoBtn()}<button class="icon-btn" data-act="fechar" style="width:34px;height:34px">${ICON.x}</button></h2>
@@ -4934,13 +4948,42 @@
   // =====================================================================
   // Últimos gastos (v2.76): o que já foi gasto, conta e cartão juntos, do mais novo para o mais antigo.
   // Cartão entra no dia da compra, mesmo com a fatura por pagar; da compra parcelada, só a primeira parcela (as outras não são gasto novo).
+  const gastoFeito = (l, m, ids) => l.pago && l.data <= hoje() && !/^DUPLICADO:/i.test(l.observacao || '') && (S.caixa === 'pessoal' ? ehGasto(l, m, ids) : l.tipo === 'despesa' && noCaixa(l, ids) && contaNoFluxo(l, m, ids));
+  const maisNovo = (a, b) => b.data.localeCompare(a.data) || String(b.criado_em || '').localeCompare(String(a.criado_em || ''));
   function ultimosGastos(ids = obraIds(), m = catMap()) {
-    const h = hoje(), vis = new Map();
+    const vis = new Map();
     [S.hist, S.seguintes, S.cartAbertos, S.atual].forEach(xs => (xs || []).forEach(l => vis.set(l.id, l)));
-    return [...vis.values()].filter(l => l.tipo === 'despesa' && !/^DUPLICADO:/i.test(l.observacao || ''))
-      .map(l => (l.etiquetas || []).includes('fatura-paga') ? l : comUso(l))
-      .filter(l => { const n = l._o && (parcelaDe(l.descricao) || parcelaDe(l.observacao)); return l.pago && l.data <= h && !(n && +n.split('/')[0] > 1) && noCaixa(l, ids) && contaNoFluxo(l, m, ids); })
-      .sort((a, b) => b.data.localeCompare(a.data) || String(b.criado_em || '').localeCompare(String(a.criado_em || '')));
+    return [...vis.values()].map(comUso).filter(l => gastoFeito(l, m, ids)).sort(maisNovo);
+  }
+  const semCartao = t => String(t || '').replace(/^cart[aã]o [^:]{1,24}:\s*/i, '');
+  // uma linha de gasto: igual no Início e em Todos os gastos
+  function linhasGasto(xs, comDia = true) {
+    const m = catMap(), cm = contaMap(), h = hoje(), casa = S.casa && !casaSoVe(), cart = {}; try { listaCartoes().forEach(c => { cart[c.etiqueta] = c; }); } catch (e) {}
+    return xs.map(l => { const v = catVisual(l.categoria_id, m), tag = tagCartao(l), k = tag && cart[tag], co = cm[l.conta_id], sb = simboloLanc(l, m, cm, 40), on = casa && ehDaCasa(l);
+      const nome = tag ? semCartao(l.descricao) : l.descricao, onde = tag ? '💳 ' + (k ? k.nome : nomeCartao(tag)) : co ? co.nome : '', lb = k ? logoCartao(k, 16) : !tag && co ? logoConta(co, 16) : '';
+      const dia = l.data === h ? 'hoje' : l.data === addDays(h, -1) ? 'ontem' : fmtCurto(l.data), cat = (m[l.categoria_id] || {}).nome || 'A classificar';
+      return `<div class="pl-l" role="button" tabindex="0" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${lb ? `<span class="pl-lb">${lb}</span>` : ''}</span>
+          <span class="pl-lm"><b>${esc(nome || catLabel(l.categoria_id, m))}</b><small>${filaMarca(l)}${comDia ? dia + ' · ' : ''}${esc(onde)}</small>${comDia ? '' : `<small>${esc(cat)}</small>`}</span>
+          <b class="num">${fmt(+l.valor)}</b>${casa ? `<button class="ug-casa ${on ? 'on' : ''}" data-action="ug-casa" data-id="${l.id}" aria-pressed="${on}" aria-label="${on ? 'É da casa. Tocar para tirar' : 'Marcar como da casa'}">🏠</button>` : ''}</div>`; }).join('');
+  }
+  // cartão do Início (v2.83): fica logo abaixo do saldo
+  function cartaoGastos(P) {
+    const mes = mesDe(hoje()), casa = S.casa && !casaSoVe();
+    return `<section class="ug-card"><div class="ug-top"><h2>Últimos gastos</h2></div>
+      ${P.ultimos.length ? `<div class="pl-ult ug">${linhasGasto(P.ultimos.slice(0, 4))}</div>${casa ? '<p class="ug-dica">Toque na 🏠 se o gasto for da casa.</p>' + casaResumo(mes) : ''}<button class="pb-tudo" data-go="gastos"><span>🕑 Ver todos os gastos</span><em>›</em></button>` : '<p class="ug-dica">Nenhum gasto ainda. Toque no + para lançar o primeiro.</p>'}</section>`;
+  }
+  // Todos os gastos (v2.83): a mesma lista do Início, mês a mês, pelo dia em que gastou. Lançamentos segue o dia em que a conta é paga.
+  function viewGastos() {
+    const m0 = mesDe(hoje()), mes = S.gaMes || m0, m = catMap(), ids = obraIds(), H = S.pcHist && S.pcHist.lista, base = H || (mes === m0 ? ultimosGastos(ids, m) : null);
+    const xs = (base || []).filter(l => mesDe(l.data) === mes && gastoFeito(l, m, ids)).sort(maisNovo), casa = S.casa && !casaSoVe();
+    const soma = ls => r2(ls.reduce((t, l) => t + +l.valor, 0)), falta = H && mes === m0 && S.caixa === 'pessoal' ? r2(gastoMes(mes) - soma(xs)) : 0, dias = {};
+    xs.forEach(l => { (dias[l.data] = dias[l.data] || []).push(l); });
+    return `${topbar('Gastos', 'Pelo dia em que você gastou', '', 'painel')}
+      <div class="cs-mes"><button class="icon-btn" data-action="ga-mes" data-n="-1" aria-label="Mês anterior" ${mes <= addMeses(m0, -5) ? 'disabled style="visibility:hidden"' : ''}>‹</button><b>${nomeMes(mes)}</b><button class="icon-btn" data-action="ga-mes" data-n="1" aria-label="Próximo mês" ${mes >= m0 ? 'disabled style="visibility:hidden"' : ''}>›</button></div>
+      <div class="card cs-top"><div class="muted">${mes === m0 ? 'Já gastei no mês' : 'Gastei no mês'}</div><div class="cs-v num">${base ? fmt(soma(xs)) : '…'}</div><div class="muted" style="font-size:13px">Conta e cartão juntos.${falta > 0.004 ? ` Ainda faltam ${fmt(falta)} de contas do mês.` : ''}</div></div>
+      ${casa ? casaResumo(mes) + '<p class="ug-dica">Toque na 🏠 se o gasto for da casa. Toque no gasto para abrir.</p>' : ''}
+      ${!base ? '<div class="card empty" style="padding:22px">Carregando…</div>' : xs.length ? Object.keys(dias).sort().reverse().map(d => `<div class="ug-dia"><b>${d === hoje() ? 'Hoje' : d === addDays(hoje(), -1) ? 'Ontem' : fmtDia(d)}</b><span class="num">${fmt(soma(dias[d]))}</span></div><div class="card ug-bloco"><div class="pl-ult ug">${linhasGasto(dias[d], false)}</div></div>`).join('') : `<div class="card empty" style="padding:22px">Nenhum gasto em ${nomeMes(mes)}.</div>`}
+      <button class="ln-link" data-go="lancamentos" style="margin-top:16px"><span>Ver quando cada conta é paga</span><em>Lançamentos ›</em></button>`;
   }
   // marca ou desmarca "da casa" direto na lista: troca só a etiqueta, igual ao botão do lançamento
   async function casaMarcar(id) {
@@ -4948,8 +4991,8 @@
     const on = !ehDaCasa(l), auto = casaAuto(l.categoria_id), et = (l.etiquetas || []).filter(t => t !== 'casa' && t !== 'nao-casa');
     if (on && !auto) et.push('casa'); else if (!on && auto) et.push('nao-casa');
     await api.lanc.save({ id, etiquetas: et });
-    [S.hist, S.seguintes, S.atual, S.pend, S.posPend, S.lancMes, S.cartAbertos, S.usoAtual, S.buscaRes].forEach(xs => (xs || []).forEach(x => { if (x.id === id) { x.etiquetas = et; if (x._o) x._o.etiquetas = et; } }));
-    S.casaCache = {}; toast(!on ? 'Não é mais da casa' : tagCartao(l) && mesDe(l.data) !== mesDe(hoje()) ? `Marcado como da casa. Aparece em ${nomeMes(mesDe(l.data))}, quando a fatura vence` : 'Marcado como da casa');
+    [S.hist, S.seguintes, S.atual, S.pend, S.posPend, S.lancMes, S.cartAbertos, S.usoAtual, S.buscaRes, S.pcHist && S.pcHist.lista].forEach(xs => (xs || []).forEach(x => { if (x.id === id) { x.etiquetas = et; if (x._o) x._o.etiquetas = et; } }));
+    S.casaCache = {}; const mm = mesDe(comUso(l).data); toast(!on ? 'Não é mais da casa' : mm !== mesDe(hoje()) ? `Marcado como da casa, em ${nomeMes(mm)}` : 'Marcado como da casa');
   }
   function calcPainel() {
     const h = hoje(), m = catMap(), cm = contaMap(), ids = obraIds();
@@ -5368,12 +5411,12 @@
     { k: 'agenda', ic: '🗓️', n: 'Agenda', d: 'Os vencimentos dos próximos 7 dias', go: 'agenda' },
     { k: 'vasco', ic: '⚽', n: 'Cantinho do Vasco', d: 'Placar do mês, artilheiro dos gastos e a figurinha do dia', go: 'album' },
     { k: 'previsao', ic: '📅', n: 'Previsão do fim do mês', d: 'Quanto deve sobrar no último dia do mês', go: 'previsao' },
-    { k: 'ultimos', ic: '🕑', n: 'Últimos gastos', d: 'O que você gastou por último, na conta e no cartão', go: 'lancamentos' },
+    { k: 'ultimos', ic: '🕑', n: 'Últimos gastos', d: 'O que você gastou por último, na conta e no cartão', go: 'gastos' },
     { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'Saldo guardado, fora do dinheiro disponível', go: 'fgts' },
     { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto previu e quanto já gastou, com o ritmo do mês e a comida em casa x fora', go: 'orcamento' },
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
-  const BLOCOS_INICIO = ['saldo', 'apagar', 'cartoes', 'categorias', 'previsao', 'ultimos']; // v2.50: Início do jeito novo
+  const BLOCOS_INICIO = ['saldo', 'apagar', 'cartoes', 'categorias', 'previsao']; // os últimos gastos ficam num cartão próprio, logo abaixo do saldo; v2.50: Início do jeito novo
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
   // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
   const PAINEL_ESSENCIAL = ['saldo', 'categorias', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
@@ -5745,6 +5788,8 @@
     const nome = api.demo ? '' : ((S.user && S.user.user_metadata && S.user.user_metadata.nome) || (usaObraHa() && window.FIN_CONFIG && window.FIN_CONFIG.NOME) || '');
     const cab = (k, titulo, extra = '') => { const b = BLOCO[k]; return `<div class="pb-cab"><span class="pl-k">${titulo || b.n}</span>${extra}</div>`; };
     const ver = (k, txt = 'ver') => { const b = BLOCO[k]; return b.go ? `<button class="pb-ver" data-go="${b.go}">${txt} ›</button>` : `<button class="pb-ver" data-action="${b.act}"${b.c ? ` data-c="${b.c}"` : ''}>${txt} ›</button>`; };
+    // botão grande no fim do bloco, no lugar do "todas" pequenininho (v2.83)
+    const tudo = (ic, txt, attr) => `<button class="pb-tudo" ${attr}><span>${ic} ${txt}</span><em>›</em></button>`;
     let CATS = null; const cats = () => CATS || (CATS = catsDoMes(P));
     const R = {};
 
@@ -5780,7 +5825,8 @@
       const cs = cats(); if (!cs.length) return `<div class="pl-card pb-full">${cab('categorias', P.modo === 'obra' ? 'Saídas da obra no mês' : 'Categorias do mês')}<span class="faint">Sem gastos este mês.</span></div>`;
       const mx = Math.max(...cs.map(x => x.v + x.falta), 1), tot = cs.reduce((t, x) => t + x.v, 0) || 1;
       const lim = S.pbCatsTodas ? cs.length : 6;
-      return `<div class="pl-card pb-full">${cab('categorias', P.modo === 'obra' ? 'Saídas da obra no mês' : 'Categorias do mês', `<button class="pb-ver" data-action="ver-cat" data-id="">todas ›</button>`)}
+      return `<div class="pl-card pb-full">${cab('categorias', P.modo === 'obra' ? 'Saídas da obra no mês' : 'Categorias do mês')}
+        ${P.modo === 'obra' ? '' : `<div class="pb-rosca">${rosca(cs.filter(x => x.v > 0.004).map(x => ({ key: x.id || '_', nome: x.nome, icone: x.icone || '•', cor: x.cor, tot: x.v })), 'ini', 'gasto no mês', '', false)}</div>`}
         <div class="pb-cats">${cs.slice(0, lim).map(x => `
           <div class="pb-cat" role="button" ${x.id ? `data-action="ver-cat" data-id="${x.id}"` : P.modo === 'obra' ? `data-action="buscar" data-q="${esc(x.nome)}"` : ''}>
             <span class="pb-ci" style="background:${hexA(x.cor, .18)}">${esc(x.icone || '•')}</span>
@@ -5788,7 +5834,7 @@
               <span class="pb-cb"><i style="width:${(x.v / mx * 100).toFixed(1)}%;background:${x.cor}"></i><i class="falta" style="width:${(x.falta / mx * 100).toFixed(1)}%;background:${x.cor}"></i></span>
               <small>${x.v > 0.004 ? `${Math.round(x.v / tot * 100)}% do que saiu` : 'ainda não saiu nada'}${x.falta > 0.004 ? ` · falta ${fmt(x.falta)}` : ''}</small></span>
           </div>`).join('')}</div>
-        ${cs.length > 6 ? `<button class="pb-mais" data-action="pb-cats">${S.pbCatsTodas ? 'Mostrar menos' : `Mostrar as ${cs.length} categorias`}</button>` : ''}</div>`;
+        ${cs.length > 6 ? `<button class="pb-mais" data-action="pb-cats">${S.pbCatsTodas ? 'Mostrar menos' : `Mostrar as ${cs.length} categorias`}</button>` : ''}${tudo('📊', P.modo === 'obra' ? 'Abrir as categorias' : 'Abrir o desenho completo', 'data-action="ver-cat" data-id=""')}</div>`;
     };
 
     R.apagar = () => apBloco('pagar');
@@ -5799,14 +5845,14 @@
       try { cs = listaCartoes().filter(c => S.caixa === 'tudo' || (S.caixa === 'obra') === cartaoObra(c)).map(c => ({ c, R: resumoCartao(c) })); } catch (e) { return ''; }
       if (!cs.length) return '';
       const tot = cs.reduce((t, x) => t + (x.R.atual ? x.R.atual.tot : 0), 0);
-      return `<div class="pb-bloco">${cab('cartoes', `Cartões · ${fmt(tot)}`, ver('cartoes', 'ver tudo'))}
+      return `<div class="pb-bloco">${cab('cartoes', `Cartões · ${fmt(tot)}`)}
         <div class="pb-cc">${cs.map(({ c, R: r }) => { const f = r.atual, pct = c.limite ? Math.min(r.usado / c.limite * 100, 100) : null; return `
           <button class="pb-cartao" style="--cc:${c.cor || '#333'}" ${f ? `data-action="ver-fatura" data-tag="${esc(c.etiqueta)}" data-data="${f.data}"` : 'data-go="cartoes"'}>
             <span class="pb-cct"><span class="pb-ccm">${logoCartao(c, 24)}<b>${esc(c.nome)}</b></span>${c.final ? `<em>•${esc(c.final)}</em>` : ''}</span><span class="pb-ccb">${bandeiraSvg(c)}</span>
             <b class="num pb-ccv">${fmt(f ? f.tot : 0)}</b>
             <small>${f ? `${f.data < h ? 'venceu' : 'vence'} ${fmtCurto(f.data)} · ${f.fechada ? 'fechada' : 'aberta'}` : 'sem fatura em aberto'}</small>
             ${pct != null ? `<span class="pb-ccl"><i style="width:${pct.toFixed(1)}%;${pct >= 80 ? 'background:#fff' : ''}"></i></span><small>${Math.round(pct)}% do limite</small>` : ''}
-          </button>`; }).join('')}</div></div>`;
+          </button>`; }).join('')}</div>${tudo('💳', 'Abrir os cartões', 'data-go="cartoes"')}</div>`;
     };
 
     R.assinaturas = () => {
@@ -5866,15 +5912,7 @@
     R.metas = () => { const ms = S.metas || []; return `<div class="pl-card pb-full">${ms.map(metaLinha).join('') || '<span class="faint">Nenhuma meta ainda.</span>'}<button class="pl-link" data-go="metas">🏆 ${jeitoNovo() ? 'Ver em Projetos' : 'Ver e guardar nas metas'} ›</button><button class="pl-link" data-go="patrimonio">💎 Ver o patrimônio ›</button></div>`; };
     R.fgts = () => P.modo === 'obra' || !(typeof fgtsTotal === 'function' && fgtsTotal() > 0.004) ? '' : `<button class="pl-link" data-go="fgts">🏦 FGTS (guardado) <b class="num">${fmt(fgtsTotal())}</b> ›</button>`;
 
-    R.ultimos = () => {
-      const n = S.ultN || 8, xs = P.ultimos.slice(0, n), casa = S.casa && !casaSoVe(), cart = {}; try { listaCartoes().forEach(c => { cart[c.etiqueta] = c; }); } catch (e) {}
-      const ult = xs.map(l => { const v = catVisual(l.categoria_id, m), tag = tagCartao(l), k = tag && cart[tag], co = cm[l.conta_id], sb = simboloLanc(l, m, cm, 40), on = casa && ehDaCasa(l);
-        const nome = tag ? (l.descricao || '').replace(/^cart[aã]o [^:]{1,24}:\s*/i, '') : l.descricao, onde = tag ? '💳 ' + (k ? k.nome : nomeCartao(tag)) : co ? co.nome : '', lb = k ? logoCartao(k, 16) : !tag && co ? logoConta(co, 16) : '';
-        return `<div class="pl-l" role="button" tabindex="0" data-action="editar" data-id="${l.id}"><span class="pl-li" style="background:${sb ? 'transparent' : v.cor + '22'}">${sb || v.icone}${lb ? `<span class="pl-lb">${lb}</span>` : ''}</span>
-          <span class="pl-lm"><b>${esc(nome || catLabel(l.categoria_id, m))}</b><small>${filaMarca(l)}${l.data === h ? 'hoje' : l.data === addDays(h, -1) ? 'ontem' : fmtCurto(l.data)} · ${esc(onde)}</small><small>${esc((m[l.categoria_id] || {}).nome || 'A classificar')}</small></span>
-          <b class="num neg">−${fmt(+l.valor)}</b>${casa ? `<button class="ug-casa ${on ? 'on' : ''}" data-action="ug-casa" data-id="${l.id}" aria-pressed="${on}" aria-label="${on ? 'É da casa. Tocar para tirar' : 'Marcar como da casa'}">🏠</button>` : ''}</div>`; }).join('');
-      return ult ? `<div class="pb-bloco">${cab('ultimos', 'Últimos gastos', `${casa ? '<span class="ug-dica">Toque na 🏠 se for da casa</span>' : ''}${ver('ultimos', 'todos')}`)}<div class="pl-ult ug">${ult}</div>${P.ultimos.length > n ? '<button class="btn ghost" data-action="ug-mais" style="margin-top:6px">Ver mais</button>' : ''}</div>` : '';
-    };
+    R.ultimos = () => !P.ultimos.length ? '' : `<div class="pb-bloco">${cab('ultimos', 'Últimos gastos', `${S.casa && !casaSoVe() ? '<span class="ug-dica">Toque na 🏠 se for da casa</span>' : ''}`)}<div class="pl-ult ug">${linhasGasto(P.ultimos.slice(0, 8))}</div>${tudo('🕑', 'Ver todos os gastos', 'data-go="gastos"')}</div>`;
 
     const atras = (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + (P.modo === 'obra' ? '' : avisoEstranho() + (MER && cfgPainel().jeito !== 'completo' ? '' : avisoOrcamento()));
     const mes = nomeMes(mesDe(h)), sub = jeitoNovo() ? `dia ${+h.slice(8)} de ${+mesRange(mesDe(h)).fim.slice(8)}` : lemaDoDia(P);
@@ -5894,6 +5932,7 @@
         categorias: () => { const cs = cats().filter(x => x.v > 0.004).slice(0, 5); const o = P.modo === 'obra' ? [] : orcStatus();
           if (o.length) { const t = o[0], pc = Math.round(t.pct * 100); return { s: t.pct >= 1 ? `${esc(t.nome)} passou do limite` : `${esc(t.nome)}: ${pc}% do limite`, tom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', bar: Math.min(1, t.pct), barTom: t.pct >= 1 ? 'bad' : t.pct >= 0.8 ? 'warn' : 'ok', vis: `<span class="pr-bols">${bol(t.cor, t.icone, t.nome)}</span>` }; }
           if (!cs.length) return { s: 'Sem gastos ainda' };
+          if (NV && P.modo !== 'obra') return { s: `${esc(cs[0].nome)} na frente`, vis: miniRosca(cats().filter(x => x.v > 0.004)) };
           return { s: `${esc(cs[0].nome)} na frente`, vis: `<span class="pr-bols">${cs.map(c => bol(c.cor || '#94a3b8', c.icone || '🏷️', c.nome)).join('')}</span>` }; },
         apagar: () => apLinha('pagar'),
         areceber: () => apLinha('receber'),
@@ -5945,7 +5984,7 @@
           tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
         } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
       });
-      if (NV) return `${topo}${hero}${huInicio(P)}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' || huPesado() ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
+      if (NV) return `${topo}${hero}${huPesado() ? '' : cartaoGastos(P)}${huInicio(P)}${huPesado() ? cartaoGastos(P) : ''}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' || huPesado() ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
@@ -6075,7 +6114,7 @@
             <div class="bar-row ${g.c.id ? 'click' : ''}" ${g.c.id ? `role="button" data-action="ver-cat" data-id="${g.c.id}"` : (P.modo === 'obra' ? `role="button" data-action="buscar" data-q="${esc(g.c.nome)}"` : '')}><div style="font-size:19px">${esc(g.c.icone)}</div>
               <div><div class="n"><span>${esc(g.c.nome)}</span><span>${Math.round(g.v / totalG * 100)}%</span></div><div class="bar"><i style="width:${(g.v / maxG * 100).toFixed(1)}%;background:${g.c.cor}"></i></div></div>
               <div class="num" style="font-weight:650;font-size:14px">${fmt(g.v)}</div></div>`).join('') : '<div class="empty" style="padding:14px">Sem gastos este mês.</div>'}${P.modo !== 'obra' && P.gastos.length ? '<div class="faint" style="font-size:12px;margin-top:6px">Toque numa categoria para ver os lançamentos.</div>' : ''}</div>
-          <div class="section-title">Últimos gastos <button data-go="lancamentos">Ver todos</button></div>
+          <div class="section-title">Últimos gastos <button data-go="gastos">Ver todos</button></div>
           ${ultimos.length ? `<div class="list">${ultimos.map(l => itemLanc(l, { m, cm, showDate: true })).join('')}</div>` : `<div class="card empty" style="padding:22px"><div class="e">✍️</div>Toque no <b>+</b> para lançar o primeiro gasto.</div>`}
         </div>
       </div>`;
@@ -8654,6 +8693,12 @@
     return [...xs.slice(0, max - 1), { key: '_outras', nome: 'Outras', icone: '•••', cor: '#8b93a1', tot: resto.reduce((t, g) => t + g.tot, 0), n: resto.length }];
   }
   // rosca tocável: uma fatia por categoria; tocar mostra o valor no meio. g = de qual tela é a escolha (S.fatia[g])
+  // o desenho em miniatura, na linha de Categorias do Início
+  function miniRosca(xs) {
+    const t = xs.reduce((n, x) => n + x.v, 0) || 1; let a = 0; const topo = xs.slice(0, 5), resto = xs.slice(5).reduce((n, x) => n + x.v, 0);
+    const fs = [...topo.map(x => [x.cor || '#94a3b8', x.v]), ...(resto ? [['#94a3b8', resto]] : [])];
+    return `<span class="mini-ro" aria-hidden="true" style="background:conic-gradient(${fs.map(([c, v]) => { const i = a; a += v / t * 100; return `${c} ${i.toFixed(1)}% ${a.toFixed(1)}%`; }).join(',')})"></span>`;
+  }
   function rosca(arr, g, rotulo, extra = '', legenda = true) {
     const fs = fatiasDe(arr), tot = fs.reduce((t, x) => t + x.tot, 0), sel = fs.find(x => x.key === (S.fatia || {})[g]);
     const r = 80, C = 2 * Math.PI * r, gap = fs.length > 1 ? 2.5 : 0; let off = 0, segs = '', emo = '';
@@ -9481,9 +9526,10 @@
       case 'mt-padrao': salvarPainel(PAINEL_PADRAO); toast('Painel no padrão'); break;
       case 'pb-cats': S.pbCatsTodas = !S.pbCatsTodas; render(); break;
       case 'pb-mais': S.pbMais = !S.pbMais; if (!S.pbMais) S.pbAberto = null; render(); break;
-      case 'ug-mais': S.ultN = (S.ultN || 8) + 12; render(); break;
+      case 'ga-mes': S.gaMes = addMeses(S.gaMes || mesDe(hoje()), +a.dataset.n); render(); window.scrollTo(0, 0); break;
+      case 'ug-vercasa': S.casaMes = a.dataset.m; go('casa'); break;
       case 'ug-casa': { a.disabled = true; try { await casaMarcar(a.dataset.id); } catch (e) { toast(ehRede(e) ? 'Sem internet: marque quando o sinal voltar.' : 'Não consegui marcar: ' + (e.message || e)); } render(); break; }
-      case 'pb-abrir': S.apMes = null; S.ultN = 0; S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
+      case 'pb-abrir': S.apMes = null; S.pbAberto = S.pbAberto === a.dataset.k ? null : a.dataset.k; render(); break;
       case 'pb-jeito': salvarPainel({ ...cfgPainel(), jeito: a.dataset.j }); toast(a.dataset.j === 'completo' ? 'Painel completo' : 'Painel resumido'); break;
       case 'pb-dia': S.agMes = mesDe(a.dataset.d); S.agDia = a.dataset.d; go('agenda'); break;
       case 'ag-dia': S.agDia = S.agDia === a.dataset.d ? null : a.dataset.d; render(); break;

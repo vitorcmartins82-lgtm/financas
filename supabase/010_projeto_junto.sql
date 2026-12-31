@@ -220,25 +220,52 @@ begin
   delete from public.casa_membros where casa_id = p_casa and user_id = p_quem;
   update public.casas set codigo = public.junto_codigo() where id = p_casa;
 end $$;
+-- dia do gasto: a compra no cartão conta no dia em que foi feita, e não no vencimento da fatura (igual a usoDe no app.js)
+create or replace function public.gasto_dia(p_data date, p_tags text[], p_obs text, p_desc text)
+returns date language plpgsql immutable set search_path = public as $$
+declare antes date := (p_data - interval '1 month')::date; m text[]; n text[]; d date;
+begin
+  if not exists (select 1 from unnest(coalesce(p_tags, '{}')) t where t like 'cartao-%') then return p_data; end if;
+  if 'fatura-paga' = any(p_tags) then return antes; end if;
+  m := regexp_match(coalesce(p_obs, ''), 'parcela com data de (\d{2})/(\d{2})/(\d{4})', 'i');
+  if m is not null then d := make_date(m[3]::int, m[2]::int, m[1]::int);
+  else
+    m := regexp_match(coalesce(p_obs, ''), 'compra(?:\s+(?:em|de|dia))?\s+(\d{1,2})/(\d{1,2})(?:/(\d{4}))?', 'i');
+    if m is not null then
+      d := make_date(coalesce(m[3]::int, extract(year from p_data)::int), m[2]::int, m[1]::int);
+      if m[3] is null and d > p_data then d := (d - interval '1 year')::date; end if;
+      n := coalesce(regexp_match(coalesce(p_desc, ''), 'parcela (\d{1,2})/\d{1,2}', 'i'), regexp_match(coalesce(p_obs, ''), 'parcela (\d{1,2})/\d{1,2}', 'i'));
+      if n is not null then d := (d + make_interval(months => n[1]::int - 1))::date; end if;
+      while d > p_data loop d := (d - interval '1 year')::date; end loop;
+    else
+      m := regexp_match(coalesce(p_desc, ''), '\(compra dia (\d{1,2})\)', 'i');
+      d := case when m is null then antes else least(date_trunc('month', antes)::date + greatest(m[1]::int, 1) - 1, (date_trunc('month', antes) + interval '1 month - 1 day')::date) end;
+    end if;
+  end if;
+  return least(d, p_data);
+exception when others then return antes; -- data impossível na anotação
+end $$;
 -- quem só vê não põe os próprios gastos na casa
 create or replace function public.casa_gastos(p_casa uuid, p_ini date, p_fim date)
 returns table (id uuid, user_id uuid, quem text, data date, valor numeric, descricao text, categoria text, icone text, pago boolean, meu boolean)
 language sql stable security definer set search_path = public as $$
-  select l.id, l.user_id, m.nome, l.data, l.valor, l.descricao,
+  select l.id, l.user_id, m.nome, u.dia, l.valor, l.descricao,
          case when p.id is not null then p.nome || ' › ' || c.nome else coalesce(c.nome, 'A classificar') end,
          coalesce(nullif(c.icone, ''), p.icone, '🏷️'), l.pago, l.user_id = auth.uid()
   from public.casa_membros m
   join public.lancamentos l on l.user_id = m.user_id
+  cross join lateral (select public.gasto_dia(l.data, l.etiquetas, l.observacao, l.descricao) as dia) u
   left join public.categorias c on c.id = l.categoria_id
   left join public.categorias p on p.id = c.pai_id
   where m.casa_id = p_casa
     and m.papel <> 'ver'
     and public.casa_eh_membro(p_casa)
     and l.tipo = 'despesa'
-    and l.data between p_ini and p_fim
+    and l.data between p_ini and (p_fim + interval '2 months')::date + 3
+    and u.dia between p_ini and p_fim
     and not ('nao-casa' = any(l.etiquetas))
     and ('casa' = any(l.etiquetas) or l.categoria_id = any(m.cats) or c.pai_id = any(m.cats))
-  order by l.data desc, l.criado_em desc;
+  order by u.dia desc, l.criado_em desc;
 $$;
 
 create or replace function public.casa_entrar(p_codigo text, p_meu_nome text)
@@ -263,7 +290,7 @@ end $$;
 revoke all on function public.proj_papel_de(uuid), public.junto_codigo(), public.proj_limpo(jsonb, text), public.proj_so_ver(jsonb), public.proj_meus(), public.proj_compartilhar(jsonb, text),
   public.proj_convidar(uuid, text), public.proj_cancelar(uuid, text), public.proj_entrar(text, text), public.proj_salvar(uuid, jsonb, integer), public.proj_gastos(uuid), public.proj_mudar_papel(uuid, uuid, text),
   public.proj_tirar(uuid, uuid), public.proj_parar(uuid), public.proj_foto_liberada(text), public.casa_eh_dono(uuid), public.casa_convidar(uuid, text), public.casa_mudar_papel(uuid, uuid, text),
-  public.casa_tirar(uuid, uuid), public.casa_entrar(text, text) from public, anon, authenticated;
+  public.casa_tirar(uuid, uuid), public.casa_entrar(text, text), public.gasto_dia(date, text[], text, text) from public, anon, authenticated;
 grant execute on function public.proj_meus(), public.proj_compartilhar(jsonb, text), public.proj_convidar(uuid, text), public.proj_cancelar(uuid, text), public.proj_entrar(text, text), public.proj_salvar(uuid, jsonb, integer),
   public.proj_gastos(uuid), public.proj_mudar_papel(uuid, uuid, text), public.proj_tirar(uuid, uuid), public.proj_parar(uuid), public.proj_foto_liberada(text),
   public.casa_convidar(uuid, text), public.casa_mudar_papel(uuid, uuid, text), public.casa_tirar(uuid, uuid), public.casa_entrar(text, text) to authenticated;
