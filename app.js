@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.80.0';
+  const VERSION = '2.81.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -6332,6 +6332,57 @@
     const n = [Math.abs(Q.passou || 0) > 0.009 && `${q}: <b class="num">${sg(Q.passou)}</b> no saldo, fora de Entradas e Saídas.`].filter(Boolean);
     return n.length ? `<p class="ln-dica ln-passou">${n.join('<br>')}</p>` : '';
   }
+  // v2.81 VALE (benefício só de comida): um cartão por conta de vale, fora da margem. Valor total, sem dividir por tipo de gasto.
+  // Quanto caiu, quanto usou, quanto resta e quanto dá por semana até o próximo crédito.
+  function valeDados(c, mm) {
+    const h = hoje(), m0 = mesDe(h), { ini, fim } = mesRange(mm), saldo = S.saldos[c.id] || 0;
+    const d = l => l.conta_id === c.id ? (l.tipo === 'receita' ? +l.valor : -l.valor) : l.tipo === 'transferencia' && l.conta_destino_id === c.id ? +l.valor : 0;
+    const soma = xs => r2(xs.reduce((t, l) => t + Math.abs(d(l)), 0)), vira = xs => r2(xs.reduce((t, l) => t + d(l), 0));
+    const pend = x => (apItens(x) || []).filter(l => d(l) && !isAjuste(l)), cred = xs => xs.filter(l => d(l) > 0);
+    if (mm > m0) { // mês que vem em diante: só o que vai cair nele, porque o que sobrar antes ainda pode ser usado
+      const cai = cred(pend(mm)).filter(l => l.data >= ini && l.data <= fim); if (!cai.length) return null;
+      const d1 = cai.reduce((a, l) => l.data < a ? l.data : a, fim), ate = diaNoMes(addMeses(mm, 1), +d1.slice(8));
+      return { futuro: true, cai: soma(cai), base: soma(cai), de: d1, ate, dias: difDias(d1, ate) };
+    }
+    const vale = l => l.pago && d(l) && (!c.data_saldo_inicial || l.data >= c.data_saldo_inicial);
+    if (c.data_saldo_inicial && c.data_saldo_inicial > fim) return null;
+    const dep = mm === m0 ? [] : (S.movDep || {})[mm]; if (!dep) return null;
+    const xs = (S.lancMes || []).filter(l => vale(l) && l.data >= ini && l.data <= fim), ac = xs.filter(isAjuste), mov = xs.filter(l => !isAjuste(l));
+    const resta = r2(saldo - vira(dep.filter(l => vale(l) && l.data > fim))), R = { resta, caiu: soma(cred(mov)), usou: soma(mov.filter(l => d(l) < 0)), acerto: vira(ac), veio: r2(resta - vira(xs)) };
+    if (mm < m0) return xs.length || Math.abs(resta) > 0.004 ? { ...R, passado: true } : null;
+    if (!apItens(addMeses(m0, 1))) apCarregar(addMeses(m0, 1)); // o próximo crédito costuma ser no mês que vem
+    const cr = cred([...new Map([...pend(m0), ...pend(addMeses(m0, 1))].map(l => [l.id, l])).values()]).sort((a, b) => a.data.localeCompare(b.data));
+    const chegou = cr.filter(l => l.data <= h && !l.virtual), prox = cr.filter(l => l.data > h);
+    if (!xs.length && !cr.length && Math.abs(resta) < 0.005) return null;
+    const ate = prox.length ? prox[0].data : addDays(fim, 1);
+    return { ...R, chegou, vem: soma(chegou), prox: prox.length ? { data: ate, v: soma(prox.filter(l => l.data === ate)) } : null, base: resta, ate, dias: difDias(h, ate) };
+  }
+  const valeDia = s => `${+s.slice(8) === 1 ? '1º' : +s.slice(8)} de ${mesCurto(mesDe(s))}`;
+  function lnVales(mm) {
+    if (S.caixa === 'obra') return '';
+    return S.contas.filter(c => c.ativa && contaBenef(c) && !contaObra(c.id)).map(c => {
+      const V = valeDados(c, mm); if (!V) return '';
+      const l = (t, v) => Math.abs(v) > 0.004 ? `<div class="ln-cl"><span>${t}</span><b class="num">${fmt(Math.abs(v))}</b></div>` : '', sg = v => v < 0 ? '−' : '+', nm = mesCurto(mm);
+      const tot = V.futuro ? 0 : r2(V.usou + Math.max(0, V.resta)), pct = tot > 0 ? Math.round(V.usou / tot * 100) : 0;
+      const faixa = (t, sub, v) => `<div class="ln-vf"><span>${t}<small>${sub}</small></span>${v ? `<b class="num">${v}</b>` : ''}</div>`;
+      const semana = V.passado || !(V.base > 0.004) ? '' : V.dias > 7 ? faixa('Por semana', `${V.futuro && +V.de.slice(8) > 1 ? `de ${valeDia(V.de)} ` : ''}até ${valeDia(addDays(V.ate, -1))}`, fmt(Math.floor(V.base / V.dias * 700) / 100))
+        : faixa('Dá para usar tudo', V.dias <= 1 ? 'até hoje' : `até ${valeDia(addDays(V.ate, -1))} (${V.dias} dias)`, '');
+      const caiu = V.chegou && V.chegou.length ? `<button class="pay-btn ln-vb" data-action="ln-vale" data-id="${c.id}">Já caiu ${fmt(V.vem)}? Marcar</button>` : '';
+      return `<section class="ln-cx ln-vale"><button class="ln-vt" data-action="ver-conta" data-id="${c.id}">${logoConta(c, 30)}<span>${esc(c.nome)}<small>só para comida, fora da margem</small></span><em>extrato ›</em></button>
+        <span>${V.futuro ? `Vai cair em ${nm}` : V.passado ? `Sobrou em ${nm}` : 'Resta'}</span><b class="num ${!V.futuro && V.resta < -0.004 ? 'neg' : ''}">${fmt(V.futuro ? V.cai : V.resta)}</b>
+        ${tot > 0 ? `<u class="ln-vu" role="img" aria-label="${pct}% usado"><s style="width:${pct}%"></s></u>` : ''}
+        ${V.futuro ? '' : `<div class="ln-cta">${l(`${sg(V.veio)} Veio de ${mesCurto(addMeses(mm, -1))}`, V.veio)}${l('+ Caiu', V.caiu)}${l('− Usou', V.usou)}${l(`${sg(V.acerto)} Acerto de saldo`, V.acerto)}</div>`}${semana}${caiu}
+        ${V.prox ? `<small class="ln-nt">Próximo crédito: ${valeDia(V.prox.data)}, <b class="num">${fmt(V.prox.v)}</b></small>` : V.futuro ? '<small class="ln-nt">Sem contar o que sobrar do mês anterior.</small>' : ''}</section>`;
+    }).join('');
+  }
+  // marca de uma vez os créditos do vale que já chegaram no dia (dois toques, com Desfazer)
+  async function valeCaiu(a) {
+    if (!a.classList.contains('confirmar')) { a.classList.add('confirmar'); a.textContent = 'Confirmar que caiu?'; return; }
+    const c = contaMap()[a.dataset.id], V = c && valeDados(c, mesDe(hoje())), ids = V && V.chegou ? V.chegou.map(l => l.id) : []; if (!ids.length) return;
+    a.disabled = true;
+    try { await api.lanc.marcarPagos(ids, true); await refresh(); toast(`${c.nome}: ${fmt(V.vem)} recebidos`, 'Desfazer', async () => { await api.lanc.marcarPagos(ids, false); await refresh(); }); }
+    catch (e) { a.disabled = false; toast('Erro: ' + (e.message || e)); }
+  }
   const LN_VER = { meu: 'Só o seu dinheiro', obra: 'Os mesmos números que estão em Projetos', tudo: 'Tudo o que passou pela sua conta, como no banco' };
   // as contas do controle separado, com saldo; o toque abre o extrato igual ao do banco
   const contasSep = () => S.contas.filter(c => c.ativa && contaObra(c.id) && !/^cart[aã]o/i.test(c.nome));
@@ -6367,7 +6418,7 @@
       corpo = `<p class="ln-dica">Toque em Entradas ou Saídas para ver a lista com as datas.</p>
         ${obra && !tela ? '<button class="ln-link" data-go="caixaobra"><span>Cartão, trocar de lado e ajustes</span><em>abrir ›</em></button>' : obra ? `${listaCartoes().some(cartaoObra) ? '<button class="ln-link" data-go="cartoes"><span>💳 Cartão e fatura</span><em>ver ›</em></button>' : ''}<button class="ln-link" data-go="separar"><span>↔️ Trocar um gasto de lado</span><em>ver ›</em></button><button class="ln-link" data-go="controle"><span>⚙️ Nome e contas</span><em>mudar ›</em></button>` : `<button class="ln-link" data-action="abas-cat"><span>📊 Gasto do mês${gastoMes(mm) === null ? '' : `: <b class="num">${fmt(gastoMes(mm))}</b>`}</span><em>por categoria ›</em></button>${nc ? `<button class="ln-link" data-action="ver-classificar"><span>❓ ${nc} para classificar</span><em>ver ›</em></button>` : ''}`}`;
     }
-    return `${cab}${nav}${tela ? '' : lnFiltro()}${lnTopo(Q, mm)}${lnDuo(R, Q)}${lado ? '' : lnPassou(Q, mm)}${obra && !lado ? lnContasSep() : ''}${!obra && lnVer() === 'meu' && !lado && mm < mesDe(hoje()) ? lnFora(R) : ''}${corpo}`;
+    return `${cab}${nav}${tela ? '' : lnFiltro()}${lnTopo(Q, mm)}${lnDuo(R, Q)}${lado ? '' : lnPassou(Q, mm)}${lado ? '' : lnVales(mm)}${obra && !lado ? lnContasSep() : ''}${!obra && lnVer() === 'meu' && !lado && mm < mesDe(hoje()) ? lnFora(R) : ''}${corpo}`;
   }
   function lnResultado() {
     if (S.busca.length < 2) return '<div class="empty">Escreva pelo menos 2 letras.</div>';
@@ -6665,6 +6716,7 @@
       case 'ln-ver': S.lnVer = a.dataset.v; return render();
       case 'ln-lado': S.lnLado = S.lnLado === a.dataset.l ? null : a.dataset.l; return render();
       case 'ln-busca': { const on = !(S.lnBusca || S.busca); S.lnBusca = on; S.busca = ''; S.buscaRes = null; render(); if (on) $('#busca').focus(); return; }
+      case 'ln-vale': return valeCaiu(a);
       case 'ln-pessoa': return lnPessoa(a.dataset.id);
       case 'go-abrir': S.goMes = S.mes; S.goVolta = 'lancamentos'; return go('gordura');
       case 'go-mes': S.goMes = addMeses(S.goMes, +a.dataset.n); return render();
