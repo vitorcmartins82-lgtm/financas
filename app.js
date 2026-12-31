@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.84.0';
+  const VERSION = '2.85.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -2885,7 +2885,7 @@
   }
   function notaLinha() { // linha do Início, leva aos Troféus
     let N; try { N = notaBichim(jogo()); } catch (e) { return ''; } if (N.carregando) return '';
-    return `<button class="no-lin" data-action="bx-nota">${ART.bich(N.faixa[2], N.faixa[3])}<span><b>Nota do Bichim</b><small>${N.faixa[1]}</small></span><strong class="num">${N.nova ? `<small>semana ${N.n} de 4</small>` : N.v}</strong></button>`;
+    return `<button class="pr-r" data-action="bx-nota"><span class="pr-ic">${INI.nota.ic}</span><span class="pr-m"><b>${INI.nota.n}</b></span><span class="pr-seta">›</span></button>`;
   }
 
   // ---------- troféus do jeito novo: a estante (lado disciplinado) e os procurados (lado travesso) ----------
@@ -6063,8 +6063,9 @@
         const b = NV ? INI[k] : BLOCO[k];
         if (S.pbAberto === k) {
           let full = ''; try { full = R[k](); } catch (e) { console.warn('bloco', k, e); }
-          tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NV ? b.n : NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
-        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NV ? b.n : NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
+          tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NV ? b.n : NOME[k] || b.n}</span><em>fechar ▴</em></button>${NV && t.s && k !== 'apagar' && k !== 'areceber' ? `<p class="pr-frase ${t.tom || ''}">${t.s}</p>` : ''}${full}</div>`);
+        } else if (NV) tiles.push(`<button class="pr-r" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${b.ic}</span><span class="pr-m"><b>${b.n}</b></span>${t.tom === 'bad' ? '<i class="pr-sinal" role="img" aria-label="precisa de atenção"></i>' : ''}<span class="pr-seta">›</span></button>`); // v2.85: bloco fechado só com ícone e nome; a frase do mês aparece ao tocar, e o ponto vermelho marca o que é urgente
+        else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NV ? b.n : NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
         tileDe[k] = tiles[tiles.length - 1];
       });
       if (NV) {
@@ -6074,7 +6075,7 @@
         const partes = []; let lst = null;
         ordem.forEach(k => {
           if (k === 'saldo' || k === 'gastos' || k === 'bichim') { partes.push({ h: k === 'saldo' ? hero : k === 'gastos' ? cartaoGastos(P) : huInicio(P) + (calado ? '' : avisoEstranho()) }); lst = null; return; }
-          if (k === 'nota') { const n = notaLinha(); if (n) { partes.push({ h: n, mes: 1 }); lst = null; } return; }
+          if (k === 'nota') tileDe.nota = notaLinha();
           if (!tileDe[k]) return;
           if (!lst) partes.push(lst = { l: [], mes: 1 }); lst.l.push(tileDe[k]);
         });
