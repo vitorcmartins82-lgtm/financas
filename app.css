@@ -1950,3 +1950,6 @@ body.com-net .toast { bottom: calc(var(--nav-h) + var(--safe-b) + 56px); }
 .ar-off { width: 100%; padding: 8px 14px; cursor: pointer; } .ar-off em { flex: none; font-style: normal; font-weight: 700; font-size: 14.5px; }
 .ar-fim { margin: 20px 0 10px; } .ar-abre { margin-top: 18px; } .ar-esp { height: 14px; }
 @media (prefers-reduced-motion: reduce) { .ar-i { transition: none; } .ar-i.mov { animation: none; } }
+/* v2.85: blocos do Início limpos */
+.pr-sinal { flex: none; width: 13px; height: 13px; border-radius: 50%; background: #e11d2e; border: 2px solid #141414; }
+.pr-frase { margin: 4px 4px 2px; font-size: 14px; line-height: 1.4; color: var(--muted); } .pr-frase.bad { color: var(--red, #e11d2e); font-weight: 600; }
