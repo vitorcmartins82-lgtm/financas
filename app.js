@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '2.83.0';
+  const VERSION = '2.84.0';
   const CFG = window.FIN_CONFIG || {};
   const DEMO = new URLSearchParams(location.search).has('demo') || !CFG.SUPABASE_KEY;
 
@@ -933,6 +933,7 @@
     S.estHist = null;
     try { S.imports = (await api.meta.get('importacoes')) || []; } catch (e) { S.imports = S.imports || []; }
     try { const pc = await api.meta.get('painel'); if (pc) { S.painelCfg = pc; store.set('fin_painel', pc); } } catch (e) {}
+    try { S.inicio = S.iniSalvo = (await api.meta.get('inicio')) || null; } catch (e) {}
     carregarFigUrls();
     // completa o "nome no Pix" de quem ainda está sem (nomes conhecidos do extrato)
     if (S.rateio && S.rateio.pessoas) {
@@ -1042,7 +1043,7 @@
     if (MER) { const b = $('#nav [data-go="cartoes"]'); if (b) { b.dataset.go = 'jogo'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>Mapa'; } }
     const v = location.hash.replace('#', '');
     if (!S.contas.length && !store.get('fin_boas', 0)) S.view = 'boas';
-    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo', 'gastos'].includes(v)) S.view = v;
+    else if (['painel', 'jogo', 'recursos', 'boas', 'lancamentos', 'fixas', 'mais', 'contas', 'categorias', 'porcat', 'cartoes', 'previsao', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'mes', 'consorcio', 'fgts', 'montar', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'controle', 'projetos', 'proj-novo', 'gastos', 'arrumar'].includes(v)) S.view = v;
     if (jeitoNovo()) { const d = v === 'caixaobra' && recurso('obra'); S.caixa = d ? 'obra' : 'pessoal'; if (d) { S.view = 'lancamentos'; S.lancMes = S.atual; } }
     if (!rbAbrir()) render(); rtConvite(); avAtualiza();
   }
@@ -1111,14 +1112,14 @@
   // =====================================================================
   function render() {
     if (!S.ready) return;
-    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gastos: viewGastos, gordura: viewGordura, humor: viewHumor, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
+    const views = { painel: viewPainel, lancamentos: viewLancamentos, fixas: viewFixas, mais: viewMais, contas: viewContas, categorias: viewCategorias, porcat: viewPorCategoria, catdet: viewDetalhe, conta: viewConta, cartoes: viewCartoes, previsao: viewPrevisao, fechar: viewFechar, avisos: viewAvisos, rateio: viewRateio, album: viewAlbum, agenda: viewAgenda, separar: viewSeparar, mes: viewResumoMes, consorcio: viewConsorcio, fgts: viewFgts, montar: viewMontar, arrumar: viewArrumar, orcamento: viewOrcamento, controle: viewControle, importar: viewImportar, exportar: viewExportar, metas: viewMetas, patrimonio: viewPatrimonio, jogo: viewJogo, recursos: viewRecursos, boas: viewBoas, casa: viewCasa, gastos: viewGastos, gordura: viewGordura, humor: viewHumor, projetos: viewProjetos, 'proj-novo': viewProjNovo, 'proj-montar': viewProjMontar, projeto: viewProjeto, 'proj-extras': viewProjExtras, 'proj-etapa': viewProjEtapa, 'proj-contar': viewContar, 'rot-junto': viewRotJunto, 'proj-comp': viewCompartilhar, 'proj-comp-ver': viewCompVer, 'rot-recebido': viewRecebido, 'proj-item': viewProjItem, oi: viewOi };
     if (jeitoNovo() && S.caixa !== 'pessoal' && !(S.caixa === 'obra' && OBRA_VIEWS.includes(S.view))) S.caixa = 'pessoal';
     if (S.view === 'painel' && jeitoNovo() && S.oiVisto === false) { S.view = 'oi'; S.oiP = 0; }
     navJeito();
     const semRodape = S.view === 'montar' || (S.view === 'painel' && store.get('fin_visual', 'limpo') === 'limpo' && blocosOn().includes('vasco'));
     $('#app').innerHTML = (views[S.view] || viewPainel)() + (semRodape ? '' : rodapeVasco());
     if (/^proj(eto$|-(etapa|item|contar|comp|comp-ver|extras|montar)$)/.test(S.view) && soVe(pjPor(S.pjId))) soVer($('#app'));
-    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' || S.view === 'gastos' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
+    const navView = VIEWS_PROJ.includes(S.view) || (jeitoNovo() && S.caixa === 'obra') || (S.view === 'casa' && jeitoNovo()) ? (jeitoNovo() ? 'projetos' : 'mais') : (S.view === 'jogo' && jeitoNovo()) || S.view === 'gordura' || S.view === 'humor' ? 'mais' : S.view === 'mes' || S.view === 'montar' || S.view === 'arrumar' || S.view === 'gastos' ? 'painel' : ['contas', 'conta', 'categorias', 'fixas', 'fechar', 'avisos', 'rateio', 'album', 'agenda', 'separar', 'consorcio', 'fgts', 'orcamento', 'importar', 'exportar', 'metas', 'patrimonio', 'recursos', 'controle', 'casa'].includes(S.view) ? 'mais' : ['porcat', 'catdet'].includes(S.view) ? (S.view === 'catdet' && S.det && S.det.volta === 'categorias' ? 'mais' : 'lancamentos') : S.view;
     $$('#nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navView));
     $('#nav').classList.toggle('hidden', S.view === 'boas' || S.view === 'oi');
     netFaixa();
@@ -5416,8 +5417,89 @@
     { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto previu e quanto já gastou, com o ritmo do mês e a comida em casa x fora', go: 'orcamento' },
     { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta (reserva de emergência, viagem…)', go: 'metas' }
   ];
-  const BLOCOS_INICIO = ['saldo', 'apagar', 'cartoes', 'categorias', 'previsao']; // os últimos gastos ficam num cartão próprio, logo abaixo do saldo; v2.50: Início do jeito novo
   const BLOCO = Object.fromEntries(BLOCOS.map(b => [b.k, b]));
+  // v2.84: o Início do jeito novo na ordem da pessoa (meta "inicio" = {ordem, off}). Separado do "painel", que é do visual de antes.
+  // ini: já vem ligado. Sem nada guardado, a ordem é a desta lista.
+  const INICIO = [
+    { k: 'saldo', ic: '💰', n: 'Saldo em conta', d: 'O total e quanto tem em cada banco', ini: 1 },
+    { k: 'gastos', ic: '🕑', n: 'Últimos gastos', d: 'O que você gastou por último, na conta e no cartão', ini: 1 },
+    { k: 'bichim', ic: '🐛', n: 'O Bichim', d: 'As falas, as dicas e a pergunta do dia', ini: 1 },
+    { k: 'nota', ic: '🏅', n: 'Nota do Bichim', d: 'Como você está indo, de 0 a 1000', ini: 1 },
+    { k: 'apagar', ic: '🧾', n: 'A pagar', d: 'O que ainda vence no mês', ini: 1 },
+    { k: 'cartoes', ic: '💳', n: 'Cartões', d: 'Faturas, vencimento e limite', ini: 1 },
+    { k: 'categorias', ic: '🏷️', n: 'Categorias', d: 'Para onde o dinheiro foi no mês', ini: 1 },
+    { k: 'previsao', ic: '📅', n: 'Fim do mês', d: 'Quanto deve sobrar no último dia', ini: 1 },
+    { k: 'areceber', ic: '🤑', n: 'A receber', d: 'O que ainda vai entrar no mês' },
+    { k: 'fluxo', ic: '📊', n: 'Entrou e saiu', d: 'O que entrou e o que saiu no mês' },
+    { k: 'ifood', ic: '🍔', n: 'iFood', d: 'O saldo do vale, fora do seu dinheiro' },
+    { k: 'previsto', ic: '🎯', n: 'Previsto x gasto', d: 'Quanto você quis gastar e quanto já gastou' },
+    { k: 'metas', ic: '🏆', n: 'Metas', d: 'Quanto falta para cada meta' },
+    { k: 'agenda', ic: '🗓️', n: 'Próximos 7 dias', d: 'Os vencimentos da semana' },
+    { k: 'assinaturas', ic: '🔁', n: 'Assinaturas', d: 'Quanto elas custam por mês e por ano' },
+    { k: 'fgts', ic: '🏦', n: 'FGTS', d: 'O saldo guardado, fora do seu dinheiro' }
+  ];
+  const INI = Object.fromEntries(INICIO.map(b => [b.k, b]));
+  const iniPode = k => k === 'fgts' ? recurso('fgts') : k === 'ifood' ? S.contas.some(c => c.ativa && contaBenef(c)) : true;
+  function cfgInicio() {
+    const c = S.inicio || {}, ordem = [...new Set(c.ordem || [])].filter(k => INI[k]), off = (c.off || []).filter(k => INI[k]);
+    INICIO.forEach(b => { if (!ordem.includes(b.k)) { ordem.push(b.k); if (!b.ini) off.push(b.k); } }); // bloco que nascer depois entra no fim
+    return { ordem, off };
+  }
+  const iniOn = () => { const c = cfgInicio(); return c.ordem.filter(k => !c.off.includes(k) && iniPode(k)); };
+  const iniOff = () => { const c = cfgInicio(); return INICIO.map(b => b.k).filter(k => c.off.includes(k) && iniPode(k)); };
+  // muda na hora e grava em fila, para dois toques rápidos não chegarem trocados. Se não gravar, volta ao que estava guardado.
+  let iniFila = Promise.resolve();
+  function salvarInicio(c) {
+    S.inicio = c; render();
+    return iniFila = iniFila.then(async () => {
+      try { await api.meta.set('inicio', c || {}); S.iniSalvo = c; }
+      catch (e) { if (S.inicio === c) { S.inicio = S.iniSalvo || null; render(); } toast(ehRede(e) ? 'Sem internet: arrume o Início quando o sinal voltar.' : 'Não consegui salvar: ' + (e.message || e)); }
+    });
+  }
+  // on = os que aparecem, na ordem nova. O que está escondido, ou não vale para a pessoa agora, continua guardado como estava.
+  function iniPor(on) {
+    const c = cfgInicio(), resto = c.ordem.filter(k => !on.includes(k)), some = iniOn().filter(k => !on.includes(k));
+    return salvarInicio({ v: 1, ordem: [...on, ...resto], off: [...c.off.filter(k => !on.includes(k)), ...some] });
+  }
+  function iniMover(k, para) {
+    const on = iniOn(), i = on.indexOf(k); if (i < 0 || para < 0 || para >= on.length || para === i) return;
+    on.splice(para, 0, on.splice(i, 1)[0]); S.iniMov = k; iniPor(on);
+  }
+  function viewArrumar() {
+    const on = iniOn(), off = iniOff(), mov = S.iniMov; S.iniMov = null;
+    return `${topbar('Arrumar o Início', 'Do seu jeito', '', 'painel')}
+      <p class="ar-ex">Segure em <b>☰</b> e arraste, ou use as setas. O <b>✕</b> tira do Início sem apagar nada.</p>
+      <div class="section-title">Aparece no Início</div>
+      <div class="ar-l" id="ar-l">${on.map((k, i) => { const b = INI[k]; return `<div class="ar-i ${mov === k ? 'mov' : ''}" data-k="${k}"><span class="ar-h" aria-hidden="true">☰</span><span class="ar-n"><i>${b.ic}</i><b>${b.n}</b></span>
+        <button class="ar-b" data-action="ini-mover" data-k="${k}" data-n="-1" ${i ? '' : 'disabled'} aria-label="Subir ${b.n}">▲</button><button class="ar-b" data-action="ini-mover" data-k="${k}" data-n="1" ${i < on.length - 1 ? '' : 'disabled'} aria-label="Descer ${b.n}">▼</button><button class="ar-b x" data-action="ini-tirar" data-k="${k}" aria-label="Tirar ${b.n}">✕</button></div>`; }).join('') || '<p class="ar-ex">O Início está vazio. Escolha algo abaixo.</p>'}</div>
+      ${off.length ? `<div class="section-title">Dá para pôr também</div><div class="ar-l">${off.map(k => { const b = INI[k]; return `<button class="ar-i ar-off" data-action="ini-por" data-k="${k}"><span class="ar-n"><i>${b.ic}</i><span><b>${b.n}</b><small>${b.d}</small></span></span><em>+ Pôr</em></button>`; }).join('')}</div>` : ''}
+      <button class="btn bx-cheio ar-fim" data-go="painel">Ver como ficou</button>
+      ${(S.inicio || {}).ordem ? '<button class="btn ghost bx-cheio" data-action="ini-padrao">Voltar à ordem do app</button>' : ''}`;
+  }
+  // arrastar: enquanto o dedo está na tela as linhas só deslizam; a lista muda quando solta (no iPhone, trocar a linha de lugar no meio perde o dedo)
+  document.addEventListener('pointerdown', ev => {
+    const h = ev.target.closest && ev.target.closest('.ar-h'); if (!h || ev.button) return;
+    const el = h.closest('.ar-i'), xs = [...el.parentNode.children], de = xs.indexOf(el), id = ev.pointerId, y0 = ev.clientY + scrollY;
+    if (xs.length < 2) return; ev.preventDefault();
+    const box = xs.map(x => { const b = x.getBoundingClientRect(); return { m: b.top + scrollY + b.height / 2, h: b.height }; }), passo = box[1].m - box[0].m - (box[1].h - box[0].h) / 2;
+    let y = ev.clientY, para = de, vivo = true; el.classList.add('pega');
+    const mexe = () => {
+      const d = Math.max(box[0].m - box[de].m, Math.min(box[box.length - 1].m - box[de].m, y + scrollY - y0)), c = box[de].m + d;
+      para = box.filter((b, i) => i !== de && (i < de ? b.m < c - 1 : b.m <= c + 1)).length;
+      el.style.transform = `translateY(${d}px)`;
+      xs.forEach((x, i) => { if (i !== de) x.style.transform = i > de && i <= para ? `translateY(${-passo}px)` : i < de && i >= para ? `translateY(${passo}px)` : ''; });
+    };
+    const rola = () => { if (!vivo) return; const v = y < 90 ? -7 : y > innerHeight - 130 ? 7 : 0; if (v) { scrollBy(0, v); mexe(); } requestAnimationFrame(rola); };
+    const move = e => { if (e.pointerId !== id) return; y = e.clientY; mexe(); };
+    const fim = e => {
+      if (e.pointerId !== id) return; vivo = false;
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', fim); document.removeEventListener('pointercancel', fim);
+      el.classList.remove('pega'); xs.forEach(x => { x.style.transform = ''; });
+      if (e.type === 'pointerup') iniMover(el.dataset.k, para);
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', fim); document.addEventListener('pointercancel', fim);
+    requestAnimationFrame(rola);
+  });
   // v2.28: Painel enxuto. Só 5 blocos ligados de saída; o resto fica em "Escolher o que aparece".
   const PAINEL_ESSENCIAL = ['saldo', 'categorias', 'apagar', 'areceber', 'cartoes', 'previsao', 'ultimos'];
   const PAINEL_PADRAO = { v: 3, ordem: [...PAINEL_ESSENCIAL, ...BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k))], off: BLOCOS.map(b => b.k).filter(k => !PAINEL_ESSENCIAL.includes(k)), jeito: 'resumo' };
@@ -5920,7 +6002,7 @@
       ${caixaSeg()}`;
 
     // ---------- jeito RESUMIDO: só o número principal de cada bloco; toque abre o detalhe ----------
-    const NV = jeitoNovo(), bOn = NV ? BLOCOS_INICIO : blocosOn();
+    const NV = jeitoNovo(), bOn = NV ? iniOn() : blocosOn();
     if (NV || cfgPainel().jeito !== 'completo') {
       const ids = obraIds(), { fim } = mesRange(mesDe(h));
       // cada setor numa linha só: ícone + nome + um desenho/frase curta, sem valor em R$ (o valor aparece ao tocar)
@@ -5974,17 +6056,34 @@
         </section>${dv > 0.009 ? `<button class="pl-aviso" data-action="ver-pendentes" data-l="pagar">⚠️ Devolver à obra <b class="num">${fmt(dv)}</b></button>` : ''}`;
       }
       const onde = !NV && bOn.includes('categorias') && P.modo !== 'obra' ? cardOnde() : '';
-      const tiles = [];
+      const tiles = [], tileDe = {};
       bOn.filter(k => k !== 'saldo' && !(k === 'categorias' && P.modo !== 'obra' && !NV)).forEach(k => {
         let t = null; try { t = T[k] && T[k](); } catch (e) { console.warn('resumo', k, e); }
         if (!t) return;
-        const b = BLOCO[k];
+        const b = NV ? INI[k] : BLOCO[k];
         if (S.pbAberto === k) {
           let full = ''; try { full = R[k](); } catch (e) { console.warn('bloco', k, e); }
-          tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
-        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
+          tiles.push(`<div class="pr-open"><button class="pr-fechar" data-action="pb-abrir" data-k="${k}"><span>${b.ic} ${NV ? b.n : NOME[k] || b.n}</span><em>fechar ▴</em></button>${full}</div>`);
+        } else tiles.push(`<button class="pr-r ${t.cls || ''}" data-action="pb-abrir" data-k="${k}"><span class="pr-ic">${k === 'vasco' ? '<span class="cruz-t" aria-hidden="true"></span>' : b.ic}</span><span class="pr-m"><b>${NV ? b.n : NOME[k] || b.n}</b><small class="${t.tom || ''}">${t.s}</small>${t.bar != null ? `<span class="pr-bar ${t.barTom || ''}"><i style="width:${Math.max(4, t.bar * 100)}%"></i></span>` : ''}</span>${t.vis || ''}<span class="pr-seta">›</span></button>`);
+        tileDe[k] = tiles[tiles.length - 1];
       });
-      if (NV) return `${topo}${hero}${huPesado() ? '' : cartaoGastos(P)}${huInicio(P)}${huPesado() ? cartaoGastos(P) : ''}${falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' || huPesado() ? '' : avisoEstranho()}<div class="section-title">Seu mês</div>${notaLinha()}<div class="pr-lista">${tiles.join('')}</div>`;
+      if (NV) {
+        // cada bloco no lugar que a pessoa escolheu; as linhas vizinhas ficam na mesma lista
+        const calado = falasInicio(P)[0].m === 'calmo' || huHoje() === 'a' || huPesado(), ordem = [...bOn], ig = ordem.indexOf('gastos'), ib = ordem.indexOf('bichim');
+        if (huPesado() && ig >= 0 && ib > ig) { ordem.splice(ib, 1); ordem.splice(ig, 0, 'bichim'); } // em dias pesados o cuidado vem antes dos gastos
+        const partes = []; let lst = null;
+        ordem.forEach(k => {
+          if (k === 'saldo' || k === 'gastos' || k === 'bichim') { partes.push({ h: k === 'saldo' ? hero : k === 'gastos' ? cartaoGastos(P) : huInicio(P) + (calado ? '' : avisoEstranho()) }); lst = null; return; }
+          if (k === 'nota') { const n = notaLinha(); if (n) { partes.push({ h: n, mes: 1 }); lst = null; } return; }
+          if (!tileDe[k]) return;
+          if (!lst) partes.push(lst = { l: [], mes: 1 }); lst.l.push(tileDe[k]);
+        });
+        const abre = partes.map((x, i) => x.mes && !(i && partes[i - 1].mes) ? i : -1).filter(i => i >= 0); // "Seu mês" só quando as linhas do mês estão todas juntas
+        // sem o Bichim, quem avisa da conta atrasada é a linha de cima
+        const aviso = bOn.includes('bichim') ? '' : (P.atrasadas.length ? `<button class="pl-aviso" data-action="ver-pendentes">⏰ ${P.atrasadas.length} conta${P.atrasadas.length > 1 ? 's' : ''} atrasada${P.atrasadas.length > 1 ? 's' : ''} ›</button>` : '') + avisoEstranho();
+        return `${topo}${aviso}${partes.map((x, i) => (abre.includes(i) ? abre.length === 1 && i ? '<div class="section-title">Seu mês</div>' : '<div class="ar-esp"></div>' : '') + (x.l ? `<div class="pr-lista">${x.l.join('')}</div>` : x.h)).join('')}
+        <button class="pb-tudo ar-abre" data-go="arrumar"><span>🧩 Arrumar o Início do meu jeito</span><em>›</em></button>`;
+      }
       return `${topo}${atalhos()}${atras}${hero}${MER ? recadoPainel(P) : ''}${onde}<div class="pr-lista">${tiles.join('')}</div>
         <button class="pb-montar" data-go="montar">🧩 Escolher o que aparece no Painel</button>`;
     }
@@ -7512,7 +7611,8 @@
         recurso('rateio') ? row('📱', 'Dividir conta (rateio)', 'Quem já pagou a parte e cobrança pelo WhatsApp', 'data-go="rateio"') : '',
         recurso('album') ? row('🃏', 'Álbum do Gigante', `${figsOk().length || 'Nenhuma'} figurinha${figsOk().length === 1 ? '' : 's'} do Dinamite colada${figsOk().length === 1 ? '' : 's'}`, 'data-go="album"') : '',
         row('💾', 'Exportar tudo', store.get('fin_export', null) ? `Última cópia em ${fmtCurto(store.get('fin_export'))} · Excel ou cópia completa` : 'Planilha Excel ou cópia de segurança completa', 'data-go="exportar"')]],
-      config: ['⚙️', 'Configurações', 'Aparência, valores escondidos e recursos extras', () => [
+      config: ['⚙️', 'Configurações', 'Arrumar o Início, aparência e recursos extras', () => [
+        row('🧩', 'Arrumar o Início', 'Escolher o que aparece e em que ordem', 'data-go="arrumar"'),
         row(tema === 'dark' ? '🌙' : '☀️', 'Modo escuro', tema === 'dark' ? 'Ligado' : 'Desligado', 'data-action="tema"', `<span class="switch ${tema === 'dark' ? 'on' : ''}"></span>`),
         row('👁️', 'Esconder valores ao abrir', escondido ? 'Ligado · toque no olho para mostrar' : 'Desligado · abre mostrando', `data-action="hu-olho" role="switch" aria-checked="${escondido}"`, sw(escondido)),
         row('🧰', 'Recursos extras', `${RECURSOS.filter(r => recurso(r.k)).length} de ${RECURSOS.length} ligados · rateio, FGTS, álbum…`, 'data-go="recursos"'),
@@ -9521,6 +9621,10 @@
       case 'ag-mes': S.agMes = addMeses(S.agMes || mesDe(hoje()), +a.dataset.n); S.agDia = null; render(); break;
       case 'mt-lig': { const c = cfgPainel(), k = a.dataset.k; c.off = c.off.includes(k) ? c.off.filter(x => x !== k) : [...c.off, k]; if (!c.off.includes(k)) { c.ordem = c.ordem.filter(x => x !== k); const on = c.ordem.filter(x => !c.off.includes(x)); const ult = on[on.length - 1]; c.ordem.splice(ult ? c.ordem.indexOf(ult) + 1 : 0, 0, k); } salvarPainel(c); break; }
       case 'mt-mover': { const c = cfgPainel(), k = a.dataset.k, on = c.ordem.filter(x => !c.off.includes(x)), i = on.indexOf(k), j = i + +a.dataset.n; if (j < 0 || j >= on.length) break; [on[i], on[j]] = [on[j], on[i]]; c.ordem = [...on, ...c.ordem.filter(x => c.off.includes(x))]; salvarPainel(c); break; }
+      case 'ini-mover': { const k = a.dataset.k, n = +a.dataset.n; iniMover(k, iniOn().indexOf(k) + n); const bt = document.querySelectorAll(`.ar-b[data-k="${k}"]`)[n < 0 ? 0 : 1]; if (bt && !bt.disabled) bt.focus({ preventScroll: true }); break; }
+      case 'ini-tirar': { const k = a.dataset.k, era = S.inicio; iniPor(iniOn().filter(x => x !== k)); toast(`${INI[k].n} saiu do Início`, 'Desfazer', () => salvarInicio(era)); break; }
+      case 'ini-por': { const k = a.dataset.k; S.iniMov = k; iniPor([...iniOn(), k]); toast(`${INI[k].n} entrou no fim do Início`); break; }
+      case 'ini-padrao': { const era = S.inicio; salvarInicio(null); toast('O Início voltou à ordem do app', 'Desfazer', () => salvarInicio(era)); break; }
       case 'mt-todos': salvarPainel({ ordem: cfgPainel().ordem, off: [] }); toast('Tudo no Painel'); break;
       case 'mt-simples': salvarPainel({ ordem: ['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood', ...cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood'].includes(k))], off: cfgPainel().ordem.filter(k => !['saldo', 'fluxo', 'apagar', 'areceber', 'cartoes', 'obra', 'ifood'].includes(k)) }); toast('Painel só com o essencial'); break;
       case 'mt-padrao': salvarPainel(PAINEL_PADRAO); toast('Painel no padrão'); break;
