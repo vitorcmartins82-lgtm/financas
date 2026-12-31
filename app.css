@@ -1701,6 +1701,8 @@ h1 .lg, .ct-n .lg, .fe-n .lg { vertical-align: -.22em; }
 .ln-cta:not(:empty) { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1.5px solid var(--line); }
 .ln-cl { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .ln-cx .ln-cl span { font-size: 15px; } .ln-cx .ln-cl b { font-size: 17px; letter-spacing: 0; white-space: nowrap; }
+.ln-cx .ln-cl.seu span { color: var(--text); font-weight: 600; } .ln-cx .ln-cl.seu b { font-size: 20px; }
+.ln-cx .ln-cta + small { margin-top: 2px; }
 .ln-mg { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 10px 12px; text-align: left; font: inherit; background: #ffd23f; border: 2px solid var(--stk, #141414); border-radius: 14px; cursor: pointer; }
 .ln-cx .ln-mg span { font: 600 16px Fredoka, Inter, system-ui, sans-serif; color: #141414; } .ln-cx .ln-mg small { display: block; font: 500 12px Inter, system-ui, sans-serif; color: #141414; }
 .ln-cx .ln-mg b { font-size: clamp(19px, 6vw, 24px); color: #141414; white-space: nowrap; } .ln-mg.falta { background: #ff9db3; }
